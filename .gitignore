@@ -14,6 +14,7 @@ icon.png
 TestScene.tscn
 .tmp/
 references/
+/testclient/
 .tmp_gotoolchain/
 src/api/authapi
 src/api/build/
