@@ -195,7 +195,7 @@ static func decode_quest_text_frame(frame: Dictionary) -> Dictionary:
 			(out)["state"] = str(d.get("state", ""))
 			(out)["rewards"] = d.get("rewards", {})
 			if d.has("receipt_id"):
-			(out)["receipt_id"] = str(d.get("receipt_id", ""))
+				(out)["receipt_id"] = str(d.get("receipt_id", ""))
 		else:
 			(out)["reason"] = str(d.get("reason", ""))
 			(out)["error"] = str(d.get("error", d.get("reason", "")))
