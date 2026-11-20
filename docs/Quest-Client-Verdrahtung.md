@@ -14,9 +14,14 @@ Adds the 5 Quest-Codec functions (see Quest-Protokoll-V1.3.md §5). They mirror
 * **C2S** `_on_merchant_requested(npc_id)` (`:544-571`): builds the NPC_TALK
   Quest-Absicht, `net.send(Protocol.C2S.NPC_TALK, payload)`, then
   `merchant.quest_sent(payload, sent_seq)` (seq-Korrelation to the panel).
-  Trigger ist seit der NPC-Klick-Umstellung nur noch der Menüpunkt „Handel"
-  des Rechtsklick-Kontextmenüs (`_on_npc_menu_pick` → `_on_merchant_requested`);
-  Linksklick auf NPCs öffnet kein Panel mehr.
+  Trigger ist der Menüpunkt „Handel" des Rechtsklick-Kontextmenüs
+  (`_on_npc_menu_pick` → `_on_merchant_requested`) **oder** ein Doppelklick
+  mit Linksklick auf den friedlichen NPC (`npc_trade_requested` in
+  `tc_world.gd` → direkt `_on_merchant_requested`); ein einfacher Links-
+  klick öffnet weiterhin kein Panel. Doppelklick-Fenster: 450 ms / 12 px
+  (`DOUBLE_CLICK_MS`/`DOUBLE_CLICK_MOVE`, bewusst ohne
+  `OS.get_double_click_delay()` — in Godot 3.6 nicht verfügbar); Loot-Klick
+  hat Vorrang, ein dritter Klick öffnet nicht erneut.
 * **S2C** NPC_TEXT-Branch (`:889-902`):
   ```gdscript
   elif msg_type == Protocol.S2C.NPC_TEXT:

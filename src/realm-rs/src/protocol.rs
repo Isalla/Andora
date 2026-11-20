@@ -65,9 +65,9 @@ pub mod s2c {
     /// Reichweite/Bestand/Berechtigung bleiben ungeprüft (Mail-Inhalte laufen
     /// über die bestehende Mail-API, 18g).
     pub const WELCOME: i64 = 1;
-    pub const SPAWN: i64 = 2; // {id, kind, x, y, face}; kind player|npc; npc: extra {status, aggro, claimed, name}
+    pub const SPAWN: i64 = 2; // {id, kind, x, y, face}; kind player|npc; npc: extra {status, aggro, claimed, name, content_id, attackable}
     pub const DESPAWN: i64 = 3; // {id}
-    pub const STATE: i64 = 4; // {id, x, y, face}; Spieler + {hp, max_hp}; NPC zusätzlich {kind, status, aggro, claimed}
+    pub const STATE: i64 = 4; // {id, x, y, face}; Spieler + {hp, max_hp}; NPC zusätzlich {kind, status, aggro, claimed, attackable} — attackable je Tick, ein Rollenwechsel (Quest-Override) wirkt damit sofort, ohne neuen SPAWN
     pub const DAMAGE: i64 = 5; // {id, amount, from_id, hit} (hit: miss/dodge/parry/block/normal/crit)
     pub const KILL: i64 = 6; // {id, killer_id}
     pub const LOOT: i64 = 7; // {id, kind, x, y, claimed[, item_id, count | gold]} (Loot System V1)

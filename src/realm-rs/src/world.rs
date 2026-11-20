@@ -759,7 +759,15 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
                 }
                 q.send(&Frame::new(0, s2c::LOOT, payload));
             } else {
-                let (status, aggro, claimed, name, content_id) = {
+                // attackable: friedliche NPCs (z. B. Haendler) sind kein
+                // Angriffsziel; der Client nutzt das nur zur Klick-Route
+                // (Zielauswahl vs. Kontextmenue), die Rolle bleibt
+                // serverseitig (docs/Handelssystem.md). Das Feld liegt auf
+                // SPAWN UND STATE: SPAWN kommt nur beim ersten Sichtbarwerden,
+                // STATE je Tick — so erreicht ein Rollenwechsel (z. B. ein
+                // Quest-Override, der einen NPC voruebergehend angreifbar
+                // macht) den Client sofort und nicht erst bei neuer Sicht.
+                let (status, aggro, claimed, name, content_id, attackable) = {
                     let n = world.npcs.get(pid.as_str());
                     (
                         n.map(|n| n.status.key()).unwrap_or("alive"),
@@ -767,6 +775,7 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
                         n.map(|n| n.claimed_by.is_some()).unwrap_or(false),
                         n.map(|n| n.name.clone()).unwrap_or_default(),
                         n.map(|n| n.content_id.clone()).unwrap_or_default(),
+                        n.map(|n| n.attackable).unwrap_or(false),
                     )
                 };
                 if !q.entities.contains(pid) {
@@ -775,7 +784,7 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
                         s2c::SPAWN,
                         serde_json::json!({
                             "id": pid, "kind": "npc", "x": px, "y": py, "face": face,
-                            "extra": {"status": status, "aggro": aggro, "claimed": claimed, "name": name, "content_id": content_id}
+                            "extra": {"status": status, "aggro": aggro, "claimed": claimed, "name": name, "content_id": content_id, "attackable": attackable}
                         }),
                     ));
                     q.entities.insert(pid.clone());
@@ -786,7 +795,8 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
                     serde_json::json!({
                         "id": pid, "x": px, "y": py, "face": face,
                         "hp": hp, "max_hp": max_hp,
-                        "kind": "npc", "status": status, "aggro": aggro, "claimed": claimed
+                        "kind": "npc", "status": status, "aggro": aggro, "claimed": claimed,
+                        "attackable": attackable
                     }),
                 ));
             }
@@ -1013,6 +1023,53 @@ mod tests {
         )
     }
 
+    /// NPC-Fixture für Frame-Tests: Feldliste wie `npc.rs::tests::npc()`
+    /// (die ist dort privat), `attackable` hier parametrisiert — der
+    /// Rollenwechsel-Test braucht beide Zustände.
+    fn test_npc(id: &str, x: f64, y: f64, attackable: bool) -> crate::npc::Npc {
+        crate::npc::Npc {
+            id: id.into(),
+            spawn_id: 0,
+            content_id: id.into(),
+            name: id.into(),
+            kind: "normal".into(),
+            attackable,
+            aggressive: true,
+            aggro_range: 8.0,
+            attack_range: 1.5,
+            attack_duration_ms: 1500,
+            weapon_damage: 20,
+            weapon_skill: 1,
+            armor: 0,
+            max_hp: 100,
+            move_speed: 4.0,
+            respawn_ms: 300_000,
+            faction: None,
+            exp_reward: 100,
+            level: 1,
+            loot_table_id: None,
+            pack_id: None,
+            home_x: x,
+            home_y: y,
+            home_radius: 5.0,
+            leash_radius: 15.0,
+            status: crate::npc::NpcStatus::Alive,
+            hp: 100,
+            x,
+            y,
+            target_id: None,
+            last_attack: Instant::now(),
+            no_link_since: None,
+            return_started_at: None,
+            respawn_after: None,
+            claimed_by: None,
+            override_ctx: None,
+            effects: Vec::new(),
+            cooldowns: std::collections::BTreeMap::new(),
+            active_cast: None,
+        }
+    }
+
     #[test]
     fn tick_spawns_and_despawns_by_radius() {
         let mut w = World::new();
@@ -1038,6 +1095,48 @@ mod tests {
         }
         assert!(saw_despawn);
         assert!(!w.players["a"].entities.contains("b"));
+    }
+
+    /// Rollenwechsel ohne erneute Sicht: `attackable` liegt auf SPAWN UND
+    /// STATE. verliert ein bereits sichtbarer NPC die Angriffsbarkeit (z. B.
+    /// Ende eines Quest-Overrides), darf dafuer KEIN neuer SPAWN noetig sein —
+    /// der Client sieht die Aenderung im STATE desselben Ticks.
+    #[test]
+    fn npc_state_carries_attackable_without_respawn() {
+        let mut w = World::new();
+        let (a, mut ra) = test_player("a", 0.0, 0.0);
+        w.players.insert("a".into(), a);
+        w.npcs
+            .insert("npc_1".into(), test_npc("npc_1", 5.0, 0.0, true));
+        // Tick 1: NPC neu sichtbar → SPAWN und STATE tragen attackable=true.
+        world_tick(&mut w, 20.0);
+        let mut saw_spawn_atk = false;
+        let mut saw_state_atk = false;
+        while let Ok(m) = ra.try_recv() {
+            if m.contains("\"type\":2") && m.contains("\"attackable\":true") {
+                saw_spawn_atk = true;
+            }
+            if m.contains("\"type\":4") && m.contains("\"attackable\":true") {
+                saw_state_atk = true;
+            }
+        }
+        assert!(saw_spawn_atk, "SPAWN(extra) traegt attackable");
+        assert!(saw_state_atk, "STATE traegt attackable");
+        // Rollenwechsel (Override endet): zweiter Tick ohne Sichtwechsel.
+        w.npcs.get_mut("npc_1").unwrap().attackable = false;
+        world_tick(&mut w, 20.0);
+        let mut spawn_again = false;
+        let mut saw_state_lost = false;
+        while let Ok(m) = ra.try_recv() {
+            if m.contains("\"type\":2") {
+                spawn_again = true;
+            }
+            if m.contains("\"type\":4") && m.contains("\"attackable\":false") {
+                saw_state_lost = true;
+            }
+        }
+        assert!(!spawn_again, "kein neuer SPAWN fuer einen sichtbaren NPC");
+        assert!(saw_state_lost, "Rollenwechsel erreicht den Client im STATE");
     }
 
     #[test]
