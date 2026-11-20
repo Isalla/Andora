@@ -14,6 +14,7 @@ Grundstruktur (relativ zum Projektroot):
 - `deploy/` – Deployment-Artefakte
 - `docs/` – Projektdokumentation
 - `references/` – technische Referenzen und Bücher (derselbe Bestand wie der zentrale Ordner auf NAS-Ebene)
+- `testclient/` – ausschließlich **Funktionstest** des Realms (Godot 3.6: Frame-Pfade, Klick-Routung, Panels); kein Produktbestandteil und **kein Commit-Gegenstand** (per `.gitignore` aus dem Repository ausgeschlossen, Bearbeitungen bleiben lokal). Der produktive Client folgt später als **separates Projekt** und wird nicht aus dem Testclient abgeleitet oder in diesem Repository ausgebaut.
 - `.share/` und `.tmp/<projektname>/` auf NAS-Ebene – zentraler, projektübergreifender Bestand: Referenzen, Werkzeugablage, temporäre Arbeitsordner; siehe **GEMEINSAME BEREICHE AUF NAS-Ebene** unten
 
 Absolute Pfade werden nur dort verwendet, wo sie technisch tatsächlich notwendig sind; solche Pfade müssen konfigurierbar bzw. deploymentabhängig sein.
