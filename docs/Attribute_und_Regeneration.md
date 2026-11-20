@@ -19,6 +19,12 @@
   Weisheit→Max-Mana +20/Pkt, Glück→Crit +0,1 pp/Pkt (Aufschlag auf bestehenden
   Crit-Wurf, kein paralleles System), Ausdauer→Rüstungswert +0,2 %/Pkt (wirkt auf
   effektive Rüstung vor dem Cap) + Laufdauer +1 %/Pkt (vorbereitet, inaktiv).
+  Zusätzlich die Reduktionsschicht nach `Kampfsystem.md` §7 (Auftrag
+  `A2-Kampfsystem-Schadensreduktion`, `Projekt-Status.md` Eintrag 23):
+  Kraft→physische Schadensreduktion +0,5 %/Pkt, Intelligenz→magische
+  Schadensreduktion +0,3 %/Pkt, Ausdauer→Multiplikator +0,2 %/Pkt auf diese
+  Reduktion (eigener Kanal, nicht der Rüstungswert-Kanal); Caps 50 % physisch /
+  15 % magisch, berechnet in `combat/mod.rs`, Konstanten in `attributes.rs`.
   Die dokumentierte rassische Startverteilung in §2 ist in ihrer Anwendung auf
   angelegte Charaktere noch nicht implementiert. Die Datenbasis der Matrix ist
   seit R1 implementiert (Tabelle `race_definitions`, Migration 030, beim

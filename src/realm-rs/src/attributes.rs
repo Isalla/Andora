@@ -19,6 +19,11 @@
 //     (wirkt auf den Rüstungswert; Umrechnung in Schadensreduktion
 //      bleibt in Kampfsystem.md §7); Laufdauer +1 % / Punkt
 //     (vorbereitet, inaktiv — kein Bewegungssystem).
+//   - A2 Schadensreduktion (eigene Schicht, Regelstelle Kampfsystem.md §7):
+//     Kraft → physische Reduktion +0,5 %/Punkt, Intelligenz → magische
+//     Reduktion +0,3 %/Punkt, Ausdauer → Multiplikator +0,2 %/Punkt auf
+//     diese Reduktion (nicht auf den Rüstungswert — zwei Schichten, keine
+//     Doppelzählung). Berechnung und Caps in combat/mod.rs.
 // - Rassenverteilung (§2) folgt mit dem Rassensystem (keine Zahlen erfunden).
 // - Ausrüstungsboni (§3): additiver Hook, konkrete Items folgen separat.
 // - Alle Konstanten zentral hier (§11, datengetrieben, anpassbar ohne
@@ -80,6 +85,23 @@ pub const MAX_MANA_PER_POINT: i32 = 20;
 pub const CRIT_PERMILLE_PER_POINT: f64 = 1.0;
 pub const ARMOR_PERMILLE_PER_POINT: f64 = 2.0;
 pub const RUN_DURATION_PERCENT_PER_POINT: f64 = 1.0;
+
+// === Schadensreduktion durch Attribute und Fertigkeiten (A2) ===
+// Regelstelle docs/Kampfsystem.md §7; berechnet in combat/mod.rs
+// (attribute_skill_reduction). Eigene Caps dieser Schicht — die Klassen-Caps
+// der Rüstungsschicht (CombatCfg armor_cap_*) bleiben davon unberührt.
+// Werte als Promille je Punkt, damit keine Binärbruchteile summiert werden.
+pub const PHYS_RED_PERMILLE_PER_STRENGTH: f64 = 5.0;
+pub const MAGIC_RED_PERMILLE_PER_INTELLIGENCE: f64 = 3.0;
+/// Ausdauer wirkt hier als Multiplikator auf die Attributs-Grundreduktion —
+/// ein anderer Kanal als ARMOR_PERMILLE_PER_POINT (das hebt den Rüstungswert).
+pub const DEFENSE_RED_ENDURANCE_PERMILLE_PER_POINT: f64 = 2.0;
+/// Schild-Fertigkeit: 2 Punkte = +1 % → 5 Promille je Punkt.
+pub const SHIELD_RED_PERMILLE_PER_POINT: f64 = 5.0;
+/// Magische Fertigkeiten: 2 Punkte = +0,25 % → 1,25 Promille je Punkt.
+pub const MAGIC_SKILL_RED_PERMILLE_PER_POINT: f64 = 1.25;
+pub const DEFENSE_RED_CAP_PHYSICAL_PERCENT: f64 = 50.0;
+pub const DEFENSE_RED_CAP_MAGIC_PERCENT: f64 = 15.0;
 
 // === Abgeleitete Werte (f64, keine unnötige Rundung) ===
 

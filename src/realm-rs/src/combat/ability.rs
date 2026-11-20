@@ -416,6 +416,21 @@ fn apply_ability_effect(
             .map(|p| crate::attributes::magic_damage_multiplier(p.attributes.intelligence))
             .unwrap_or(1.0);
         let amount = (def.effect_value * mult).round() as i32;
+        // A2: magische Attribut-/Skill-Reduktion des Ziels (docs/Kampfsystem.md
+        // §7) — nur für Spieler als Ziel; Monster-/Boss-Rüstung ist nicht im
+        // Scope. DoT-Ticks laufen über process_effect_ticks und werden bewusst
+        // NICHT reduziert (Blutungsmechanik ausdrücklich außer Scope).
+        let amount = match world.players.get(target_id) {
+            Some(t) => {
+                let defense = crate::combat::attribute_skill_reduction(
+                    &t.attributes,
+                    crate::combat::SkillDefense::default(),
+                    crate::combat::DamageType::Magical,
+                );
+                crate::combat::apply_reduction(amount, defense)
+            }
+            None => amount,
+        };
         apply_damage(world, caster_id, target_id, amount, events, now);
         return;
     }
@@ -1282,6 +1297,113 @@ mod tests {
             .any(|e| matches!(e, CombatEvent::DamageApplied { amount: 35, .. })));
         assert_eq!(w.npcs["npc_1"].hp, 65);
         assert_eq!(w.players["a"].mana, 42); // 50 - 8
+    }
+
+    /// Blutender DoT (A2-Regression: außer Scope, darf nicht reduziert werden).
+    fn bleed_def() -> AbilityDef {
+        AbilityDef {
+            id: "bleed".into(),
+            name: "Blutung".into(),
+            exec_type: "instant".into(),
+            semantic_category: "dot".into(),
+            mana_cost: 5,
+            cooldown_ms: 0,
+            cooldown_persistent: false,
+            cast_time_ms: 0,
+            range: 15.0,
+            aoe_type: "single".into(),
+            aoe_radius: 0.0,
+            host_effect: true,
+            effect_kind: "dot".into(),
+            effect_value: 20.0,
+            duration_ms: 4000,
+            tick_ms: 1000,
+            effect_group: None,
+        }
+    }
+
+    /// Spieler mit Abwehr-Attributen als Ziel (Intelligenz 30 → 9 % magisch).
+    fn magic_target(id: &str) -> Player {
+        let mut p = make_player(id, 100, 50);
+        p.x = 2.0;
+        p.attributes.intelligence = 30;
+        p
+    }
+
+    /// A2 (docs/Kampfsystem.md §7): magischer Direktsschaden wird gegen Spieler
+    /// über die Attribut-/Skill-Schicht reduziert — serverautoritativ.
+    #[test]
+    fn direct_magic_damage_is_reduced_by_target_intelligence() {
+        let def = fire_bolt_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        w.players.insert("b".into(), magic_target("b"));
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            now,
+            wall,
+        );
+        // 35 Grundschaden × (1 − 0,09) = 31,85 → gerundet 32.
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { amount: 32, .. })));
+        assert_eq!(w.players["b"].hp, 68);
+    }
+
+    /// Ohne Intelligenz beim Ziel bleibt der volle Schaden (Kontrolle).
+    #[test]
+    fn direct_magic_damage_unreduced_without_intelligence() {
+        let def = fire_bolt_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut p = make_player("b", 100, 50);
+        p.x = 2.0;
+        w.players.insert("b".into(), p);
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            now,
+            wall,
+        );
+        assert_eq!(w.players["b"].hp, 65, "volle 35 Schaden");
+    }
+
+    /// A2 Scope-Grenze: DoT-Ticks (Blutungsmechanik) bleiben bewusst
+    /// unreduziert — auch gegen ein Ziel mit hoher magischer Reduktion.
+    #[test]
+    fn dot_ticks_stay_unreduced() {
+        let def = bleed_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        w.players.insert("b".into(), magic_target("b"));
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        start_ability(&mut w, &reg, "a", "bleed", Some("b"), None, None, now, wall);
+        assert_eq!(w.players["b"].hp, 100, "DoT richtet keinen Sofortsschaden");
+        assert_eq!(w.players["b"].effects.len(), 1);
+
+        // Erster Tick nach tick_ms: voller Wert 20 (nicht 20 × 0,91).
+        ability_tick(
+            &mut w,
+            &reg,
+            now + Duration::from_millis(1000),
+            wall,
+            100,
+            50.0,
+        );
+        assert_eq!(w.players["b"].hp, 80, "DoT-Tick läuft unreduziert");
     }
 
     #[test]

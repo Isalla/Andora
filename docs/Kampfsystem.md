@@ -164,6 +164,72 @@ Auch diese Werte sind Balancingwerte und später anpassbar.
 
 Der Rüstungswert selbst darf über den für die Klasse notwendigen Wert hinausgehen; begrenzt wird die daraus resultierende effektive Schadensreduktion.
 
+### Reduktion durch Attribute und Fertigkeiten
+
+> **Stand:** Vorläufige Balancing-Regel (Auftrag `A2-Kampfsystem-Schadensreduktion`);
+> alle Zahlenwerte sind wie die übrigen Kampfwerte an Praxistests anpassbar.
+> **Bestand:** Umgesetzt im Rust-Realm: Formel in
+> `src/realm-rs/src/combat/mod.rs` (`attribute_skill_reduction`,
+> `apply_reduction`), Konstanten in `src/realm-rs/src/attributes.rs`. Wirkt im
+> Spieler-vs-Spieler-Pfad, beim NPC-Schlag gegen einen Spieler (PvE) und bei
+> magischem Direktschaden gegen einen Spieler. Siehe `Projekt-Status.md`
+> Eintrag 23.
+
+Zusätzlich zur Rüstung gibt es eine **zweite, von der Rüstung unabhängige
+Reduktionsschicht** aus Attributen und Fertigkeiten. Sie wirkt auf den nach der
+Rüstungsreduktion verbleibenden Schaden, also **multiplikativ hinter** der
+Rüstungsschicht, und besitzt **eigene Obergrenzen**; die Klassen-Grenzen oben
+bleiben davon unberührt.
+
+Wirkung je Schadensart:
+
+* **Kraft:** +0,5 % physische Reduktion je Punkt; keine magische Wirkung.
+* **Intelligenz:** +0,3 % magische Reduktion je Punkt; keine physische Wirkung.
+* **Ausdauer:** +0,2 % je Punkt als **Multiplikator** auf die jeweilige
+  Attributs-Grundreduktion (physisch und magisch).
+* **Schild-Fertigkeit:** 2 Punkte = +1 % physische Reduktion.
+* **Magische Fertigkeiten:** 2 Punkte = +0,25 % magische Reduktion.
+
+Maßgebliche **Berechnungsreihenfolge** (die Reihenfolge ist Teil der Regel):
+
+1. Grundwert aus dem Attribut der Schadensart (Kraft oder Intelligenz),
+2. Multiplikation mit dem Ausdauer-Faktor (`1 + Ausdauer × 0,2 %`),
+3. **additive** Fertigkeitenanteile (Schild oder magische Fertigkeiten),
+4. Begrenzung: physisch **50 %**, magisch **15 %**.
+
+Beispiel: Kraft 40, Ausdauer 50, Schild 20 Punkte → `0,20 × 1,10 = 0,22`,
+danach `+ 0,10 = 0,32` → 32 % Reduktion. Würden die Fertigkeitenpunkte vor dem
+Ausdauer-Faktor addiert, ergäben sich 33 % — deshalb ist die Reihenfolge
+festgehalten.
+
+Beispiel über beide Schichten: 20 % Rüstungsreduktion und 20 %
+Attributsreduktion lassen aus 100 Schaden `100 × 0,8 × 0,8 = 64` werden. Die
+beiden Schichten werden **nicht** addiert.
+
+**Abgrenzung der Ausdauer:** Ausdauer verbessert zwei getrennte Kanäle —
++0,2 % je Punkt auf den **Rüstungswert** (`Attribute_und_Regeneration.md` §11,
+bestehend) und +0,2 % je Punkt als **Multiplikator** dieser neuen Schicht. Eine
+Doppelzählung desselben Effekts liegt nicht vor, weil beide auf verschiedene
+Größen wirken.
+
+**Ausnahmen und Bestandsgrenzen:**
+
+* **DoT-Ticks** (Blutung und vergleichbare Zeiteffekte) werden nicht reduziert;
+  die Blutungsmechanik ist für diese Regel ausdrücklich außer Scope.
+* **Monster und Bosse** erhalten keine Attributs-/Fertigkeitsreduktion. Ihre
+  Reduktion läuft weiterhin allein über den Rüstungswert; Monster- und
+  Boss-Rüstung sind nicht Teil dieser Regel.
+* Die **Fertigkeitenanteile sind derzeit 0**: Die Kampfskill-Progression (§4) ist
+  noch nicht implementiert und die Ausrüstungsführung
+  (`Ausruestungsfuehrung.md`, `Projekt-Status.md` Eintrag 20) führt Schild- und
+  Fertigkeitpunkte noch nicht — die `skills`-Tabelle trägt bislang nur den
+  Waffenskill. Die Formel nimmt diese Punkte als serverseitigen Input an und ist
+  vollständig getestet; gespeist werden sie, sobald der Realm diese Werte
+  autoritativ führt.
+* Berechnet wird ausschließlich **serverseitig**. Der Client darf Werte anzeigen,
+  ändert aber nichts am Schadenswert: maßgeblich ist der im Realm gesetzte
+  Zustand (Angriff, Reduktion, HP), nicht eine vom Client gemeldete Zahl.
+
 ---
 
 ## 8. Fähigkeiten

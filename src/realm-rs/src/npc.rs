@@ -519,7 +519,16 @@ pub fn npc_tick(
                         let cap = class_cap(cfg, &t.char_class);
                         let effective_armor =
                             crate::attributes::effective_armor(t.armor, t.attributes.endurance);
-                        resolve_attack(cfg, rng, dmg_weapon, skill, effective_armor, cap, 0, 0)
+                        let (res, raw) =
+                            resolve_attack(cfg, rng, dmg_weapon, skill, effective_armor, cap, 0, 0);
+                        // A2: Attribut-/Skill-Reduktion (physisch) des Spielers nach
+                        // der Rüstungsreduktion — PvE-Pfad (docs/Kampfsystem.md §7).
+                        let defense = crate::combat::attribute_skill_reduction(
+                            &t.attributes,
+                            crate::combat::SkillDefense::default(),
+                            crate::combat::DamageType::Physical,
+                        );
+                        (res, crate::combat::apply_reduction(raw, defense))
                     };
                     outcomes.push((id.clone(), tid, ax, ay, res, dmg));
                     if let Some(n) = world.npcs.get_mut(id) {
@@ -928,6 +937,60 @@ mod tests {
         );
         assert!(w.npcs["npc_1"].override_ctx.is_none());
         assert!(!w.npcs["npc_1"].effective_aggressive());
+    }
+
+    /// A2 (docs/Kampfsystem.md §7): Der PvE-Pfad — NPC schlägt Spieler — nutzt
+    /// dieselbe Attribut-/Skill-Reduktionsschicht wie PvP, serverautoritativ
+    /// nach der Rüstungsreduktion.
+    #[test]
+    fn npc_strike_is_reduced_by_defender_attributes() {
+        let now = Instant::now();
+
+        // Kontrolle: ohne Attributs-Reduktion voller Waffenschaden (20).
+        let mut w = World::new();
+        let (mut p, _rx) = player("p1", 100);
+        p.x = 1.0;
+        w.players.insert("p1".into(), p);
+        let mut n = npc("npc_1", 0.0, 0.0, "normal"); // weapon_damage 20
+        n.target_id = Some("p1".into());
+        n.last_attack = now - Duration::from_millis(2000);
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[0.8, 0.9]),
+            now + Duration::from_millis(1),
+            wall(),
+            1,
+            20.0,
+        );
+        assert_eq!(w.players["p1"].hp, 80, "Kontrolle: volle 20 Schaden");
+
+        // Kraft 40 → 20 % Reduktion → 16 Schaden.
+        let mut w = World::new();
+        let (mut p, _rx) = player("p1", 100);
+        p.x = 1.0;
+        p.attributes.strength = 40;
+        w.players.insert("p1".into(), p);
+        let mut n = npc("npc_1", 0.0, 0.0, "normal");
+        n.target_id = Some("p1".into());
+        n.last_attack = now - Duration::from_millis(2000);
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[0.8, 0.9]),
+            now + Duration::from_millis(1),
+            wall(),
+            1,
+            20.0,
+        );
+        assert_eq!(
+            w.players["p1"].hp, 84,
+            "Kraft 40 → 16 statt 20 Schaden (Reduktion serverseitig)"
+        );
     }
 
     /// §21 Boss: erster Schaden > 0 an einem freien Boss verleiht den Claim;

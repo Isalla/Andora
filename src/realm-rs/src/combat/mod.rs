@@ -114,6 +114,73 @@ pub fn armor_reduction_pct(cfg: &CombatCfg, armor: i32, class_cap: u32) -> u32 {
     raw.min(class_cap)
 }
 
+// === Schadensreduktion durch Attribute und Fertigkeiten (A2) ===
+// Zweite, von der Rüstung unabhängige Reduktionsschicht (Regelstelle
+// docs/Kampfsystem.md §7): wirkt multiplikativ auf den nach Rüstungsreduktion
+// verbleibenden Schaden und hat eigene Caps (physisch 50 %, magisch 15 %),
+// unabhängig von den Klassen-Caps der Rüstungsschicht.
+
+/// Schadensart für die Reduktionsschichten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DamageType {
+    Physical,
+    Magical,
+}
+
+/// Fertigkeitpunkte für die defensive Reduktion (Kampfsystem.md §4: Schilde
+/// bzw. magische Fertigkeiten). Injizierbarer Input: die Kampfskill-Progression
+/// (§4) ist noch nicht implementiert und die Ausrüstungsführung
+/// (`Ausruestungsfuehrung.md`, Projekt-Status Eintrag 20) ist beschlossen, aber
+/// nicht umgesetzt — die `skills`-Tabelle trägt derzeit nur den Waffenskill.
+/// Solange der Server diese Werte nicht autoritativ kennt, übergeben die
+/// Aufrufer 0 (bewusst kein erfundener Datenpfad); die Formel selbst ist
+/// serverseitig und vollständig getestet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SkillDefense {
+    pub shield_points: u32,
+    pub magic_points: u32,
+}
+
+/// Reine Funktion: Attribut-/Skill-Reduktion als Anteil (0.0..=Cap).
+/// Reihenfolge gemäß Auftrag: Attributs-Grundwert → Ausdauer multiplikativ →
+/// Fertigkeitpunkte additiv → Cap.
+pub fn attribute_skill_reduction(
+    attrs: &crate::attributes::Attributes,
+    defense: SkillDefense,
+    kind: DamageType,
+) -> f64 {
+    use crate::attributes as a;
+    let base = match kind {
+        DamageType::Physical => {
+            attrs.strength.max(0) as f64 * a::PHYS_RED_PERMILLE_PER_STRENGTH / 1000.0
+        }
+        DamageType::Magical => {
+            attrs.intelligence.max(0) as f64 * a::MAGIC_RED_PERMILLE_PER_INTELLIGENCE / 1000.0
+        }
+    };
+    let endurance_mult =
+        1.0 + attrs.endurance.max(0) as f64 * a::DEFENSE_RED_ENDURANCE_PERMILLE_PER_POINT / 1000.0;
+    let skill_add = match kind {
+        DamageType::Physical => {
+            defense.shield_points as f64 * a::SHIELD_RED_PERMILLE_PER_POINT / 1000.0
+        }
+        DamageType::Magical => {
+            defense.magic_points as f64 * a::MAGIC_SKILL_RED_PERMILLE_PER_POINT / 1000.0
+        }
+    };
+    let cap = match kind {
+        DamageType::Physical => a::DEFENSE_RED_CAP_PHYSICAL_PERCENT,
+        DamageType::Magical => a::DEFENSE_RED_CAP_MAGIC_PERCENT,
+    } / 100.0;
+    (base * endurance_mult + skill_add).clamp(0.0, cap)
+}
+
+/// Wendet eine Reduktion (Anteil, bereits gecappt) serverautoritativ auf den
+/// berechneten Schaden an: Rundung, nie unter 0.
+pub fn apply_reduction(dmg: i32, reduction: f64) -> i32 {
+    (dmg as f64 * (1.0 - reduction)).round().max(0.0) as i32
+}
+
 /// Physische Trefferauflösung (docs/Kampfsystem.md §5): reine Funktion mit
 /// injizierbarem RNG. Reihenfolge: Miss → Dodge → Parry → Block → Normal/Crit.
 /// Der Waffenskill reduziert die Miss-Chance (wesentlicher Bestandteil der
@@ -298,6 +365,15 @@ pub fn combat_tick(
                 damage_permille,
                 crit_bonus,
             );
+            // A2: Reduktionsschicht Attribute/Fertigkeiten (physisch) nach der
+            // Rüstungsreduktion; Skillwerte speist der Server, sobald
+            // Kampfskill-Progression (§4) und Ausrüstungsführung sie führen.
+            let defense = attribute_skill_reduction(
+                &t.attributes,
+                SkillDefense::default(),
+                DamageType::Physical,
+            );
+            let dmg = apply_reduction(dmg, defense);
             outcomes.push((
                 aid.clone(),
                 tid.clone(),
@@ -319,7 +395,10 @@ pub fn combat_tick(
                 continue;
             }
             // NPCs nutzen denselben Kampfkern; Rüstungs-Cap: Default
-            // (NPCs haben keine Klasse; vorläufig §7).
+            // (NPCs haben keine Klasse; vorläufig §7). Die Attribut/Skill-
+            // Reduktionsschicht (A2) greift hier bewusst nicht: Monster-/
+            // Boss-Rüstung ist nicht im Scope und Monster führen kein
+            // Attributeschema.
             let cap = cfg.armor_cap_default;
             let damage_permille = crate::attributes::melee_damage_permille(a.attributes.strength);
             let crit_bonus = crate::attributes::crit_bonus_permille(a.attributes.luck);
@@ -910,6 +989,223 @@ mod tests {
             target_id: target.into(),
             last_attack: now - Duration::from_millis(2000),
         });
+    }
+
+    // --- Schadensreduktion durch Attribute und Fertigkeiten (A2, §7) ---
+
+    fn approx(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    fn attrs(strength: i32, intelligence: i32, endurance: i32) -> crate::attributes::Attributes {
+        crate::attributes::Attributes {
+            strength,
+            intelligence,
+            endurance,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn strength_reduces_only_physical_damage() {
+        // Kraft 40 → 40 × 0,5 % = 20 % physisch; Intelligenz-Wirkung: keine.
+        let a = attrs(40, 0, 0);
+        let phys = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical);
+        let magic = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Magical);
+        assert!(approx(phys, 0.20), "physisch: {phys}");
+        assert!(approx(magic, 0.0), "magisch: {magic}");
+        // Umgekehrter Fall: Intelligenz 30 → 30 × 0,3 % = 9 % magisch.
+        let a = attrs(0, 30, 0);
+        let magic = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Magical);
+        let phys = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical);
+        assert!(approx(magic, 0.09), "magisch: {magic}");
+        assert!(approx(phys, 0.0), "physisch: {phys}");
+    }
+
+    #[test]
+    fn endurance_multiplies_the_attribute_reduction() {
+        // Kraft 40 → 20 %; Ausdauer 50 → ×1,10 → 22 %.
+        let a = attrs(40, 0, 50);
+        let r = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical);
+        assert!(approx(r, 0.22), "erwartet 0.22, bekommen {r}");
+        // Reiner Ausdauer-Wert ohne Grundreduktion bleibt 0 (Multiplikator auf 0).
+        let a = attrs(0, 0, 50);
+        let r = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical);
+        assert!(approx(r, 0.0), "erwartet 0.0, bekommen {r}");
+    }
+
+    #[test]
+    fn skill_points_add_after_the_endurance_multiplier() {
+        // Reihenfolge aus docs/Kampfsystem.md §7: Attribut → Ausdauer → Skills.
+        // Kraft 40, Ausdauer 50 → 0,22; Schild 20 Pkt → +0,10 → 0,32.
+        let a = attrs(40, 0, 50);
+        let defense = SkillDefense {
+            shield_points: 20,
+            magic_points: 0,
+        };
+        let r = attribute_skill_reduction(&a, defense, DamageType::Physical);
+        assert!(approx(r, 0.32), "erwartet 0.32, bekommen {r}");
+        // Würden die Punkte vor dem Multiplikator addiert, wäre es 0,33.
+        assert!(!approx(r, 0.33));
+    }
+
+    #[test]
+    fn magic_skill_points_add_to_magical_reduction() {
+        // Intelligenz 30 → 9 %; Ausdauer 50 → ×1,10 → 9,9 %;
+        // magische Skills 40 Pkt → 40 × 0,125 % = +5 % → 14,9 % (unter Cap 15 %).
+        let a = attrs(0, 30, 50);
+        let defense = SkillDefense {
+            shield_points: 0,
+            magic_points: 40,
+        };
+        let r = attribute_skill_reduction(&a, defense, DamageType::Magical);
+        assert!(approx(r, 0.149), "erwartet 0.149, bekommen {r}");
+    }
+
+    #[test]
+    fn reduction_is_capped_per_damage_type() {
+        // Physisches Cap 50 %.
+        let a = attrs(999, 0, 999);
+        let r = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical);
+        assert!(approx(r, 0.50), "Cap physisch: {r}");
+        // Magisches Cap 15 % — deutlich unter dem physischen Cap.
+        let a = attrs(0, 999, 999);
+        let r = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Magical);
+        assert!(approx(r, 0.15), "Cap magisch: {r}");
+        // Skillpunkte können das Cap nicht anheben.
+        let defense = SkillDefense {
+            shield_points: 10_000,
+            magic_points: 10_000,
+        };
+        let a = attrs(40, 40, 40);
+        let phys = attribute_skill_reduction(&a, defense, DamageType::Physical);
+        let magic = attribute_skill_reduction(&a, defense, DamageType::Magical);
+        assert!(approx(phys, 0.50), "Cap physisch mit Skills: {phys}");
+        assert!(approx(magic, 0.15), "Cap magisch mit Skills: {magic}");
+    }
+
+    #[test]
+    fn negative_or_missing_attributes_never_heal_damage() {
+        // Negativwerte (Test-/Debug-Zustand) dürfen die Reduktion nicht
+        // unter 0 drücken — sonst würde Schaden verstärkt.
+        let a = attrs(-50, -50, -50);
+        let phys = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical);
+        let magic = attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Magical);
+        assert!(approx(phys, 0.0), "physisch: {phys}");
+        assert!(approx(magic, 0.0), "magisch: {magic}");
+        // Ohne Attribute und ohne Skills: unveränderter Schaden.
+        let a = crate::attributes::Attributes::default();
+        assert!(approx(
+            attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical),
+            0.0
+        ));
+    }
+
+    #[test]
+    fn apply_reduction_rounds_and_never_goes_negative() {
+        assert_eq!(apply_reduction(100, 0.20), 80);
+        assert_eq!(apply_reduction(100, 0.0), 100);
+        assert_eq!(apply_reduction(35, 0.09), 32); // 31,85 → gerundet 32
+        assert_eq!(apply_reduction(3, 0.15), 3); // 2,55 → gerundet 3
+        assert_eq!(apply_reduction(100, 0.50), 50);
+        assert_eq!(apply_reduction(100, 1.0), 0);
+        assert_eq!(apply_reduction(0, 0.5), 0);
+        // Über 1 hinaus darf kein negativer Schaden entstehen.
+        assert_eq!(apply_reduction(100, 1.5), 0);
+    }
+
+    /// Integration: die Reduktionsschicht greift im Tick erst NACH der
+    /// Rüstungsreduktion und wirkt serverautoritativ auf den gesetzten HP-Wert.
+    #[test]
+    fn tick_applies_attribute_reduction_after_armor() {
+        let cfg = test_cfg(); // weapon_damage 100
+
+        // Vergleichsfall ohne Attributs-Reduktion: 100 Schaden.
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        combat_tick(
+            &mut w,
+            &cfg,
+            &crate::config::LootCfg::default(),
+            &crate::progression::ProgressionCfg::default(),
+            &groups(),
+            &crate::quest::QuestService::new(),
+            &mut ScriptedRng::from(&[0.8, 0.9]),
+            Instant::now() + Duration::from_millis(1),
+            wall(),
+            20.0,
+        );
+        assert_eq!(w.players["b"].hp, 900, "Kontrolle: volle 100 Schaden");
+
+        // Kraft 40 → 20 % Reduktion → 80 Schaden.
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, mut rb) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        b.attributes.strength = 40;
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        let now = Instant::now();
+        combat_tick(
+            &mut w,
+            &cfg,
+            &crate::config::LootCfg::default(),
+            &crate::progression::ProgressionCfg::default(),
+            &groups(),
+            &crate::quest::QuestService::new(),
+            &mut ScriptedRng::from(&[0.8, 0.9]),
+            now + Duration::from_millis(1),
+            wall(),
+            20.0,
+        );
+        assert_eq!(w.players["b"].hp, 920, "Kraft 40 → 80 statt 100 Schaden");
+        // Der Broadcast zeigt densen autoritativen Wert wie der Weltzustand.
+        let msgs = drain(&mut rb);
+        assert!(
+            msgs.iter()
+                .any(|m| m.contains("\"type\":5") && m.contains("\"amount\":80")),
+            "DAMAGE mit reduziertem Betrag: {msgs:?}"
+        );
+        assert!(
+            msgs.iter()
+                .any(|m| m.contains("\"type\":4") && m.contains("\"hp\":920")),
+            "STATE trägt bestätigte HP: {msgs:?}"
+        );
+    }
+
+    /// Rüstung und Attributs-Schicht sind multiplikativ hintereinander
+    /// (20 % Rüstung + 20 % Kraft → 100 × 0,8 × 0,8 = 64).
+    #[test]
+    fn armor_and_attribute_reduction_multiply() {
+        let cfg = test_cfg();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        b.armor = 10; // 10 Pkt × 2 % = 20 % Rüstungsreduktion
+        b.attributes.strength = 40; // + 20 % eigene Schicht
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        combat_tick(
+            &mut w,
+            &cfg,
+            &crate::config::LootCfg::default(),
+            &crate::progression::ProgressionCfg::default(),
+            &groups(),
+            &crate::quest::QuestService::new(),
+            &mut ScriptedRng::from(&[0.8, 0.9]),
+            Instant::now() + Duration::from_millis(1),
+            wall(),
+            20.0,
+        );
+        assert_eq!(w.players["b"].hp, 936, "erwartet 64 Schaden");
     }
 
     fn drain(rx: &mut mpsc::UnboundedReceiver<String>) -> Vec<String> {
