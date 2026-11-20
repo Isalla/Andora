@@ -341,6 +341,8 @@ Named/Champions und Bosse dürfen **meisterschaftsähnliche Varianten** oder Erw
 
 Dafür soll kein separates zweites Ability-System entstehen. Content/Lua definiert die jeweiligen Boss- und Phase-spezifischen Ability-Regeln; der Realm führt sie autoritativ aus.
 
+**Auslöser für die Ausgestaltung:** die Arbeit an Monsterfähigkeiten — Fähigkeitskatalog, Ability-AI (wann welche Fähigkeit auf welches Ziel), Monster-Ressourcen, Boss-Phasen-Varianten im Detail — beginnt mit der **Einbindung von Monstern als Spielwelt-Content**. Solange dieser Content nicht gesetzt ist, bleiben diese Punkte bewusst offen; das Ability-Grundgerüst (Abschnitte 1–15) ist dafür vollständig.
+
 ---
 
 ## Querverweise zu bestehenden Systemen

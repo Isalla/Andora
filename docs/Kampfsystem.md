@@ -524,7 +524,7 @@ Umsetzungsstand in Kürze:
 
 **Nicht Bestandteil von Combat V3** (bleiben offen): Claim/Ownership-Ability-Logik, Gruppensystem (V1-Design siehe `Gruppensystem.md`, Code-Implementierung im Realm-Server steht aus), Cleanse/Dispel, vollständige Channel-Regeln, Passive Fähigkeiten, Meisterschaft, Klassenfähigkeiten, endgültiges Balancing.
 
-> **Stand:** Combat V3 **umgesetzt** (Realm-Binär, 82 Unit-Tests grün); Probe-Fähigkeiten als Seed in Migration 010 (`fire_bolt`, `healing_light`, `soul_rend`, `frost_nova`, `choke`, `battle_shout`). NPC-Ausführung ihrer Lernfähigkeiten ist noch nicht verdrahtet und folgt mit den Boss-Fähigkeiten.
+> **Stand:** Combat V3 **umgesetzt** (Realm-Binär, 82 Unit-Tests grün); Probe-Fähigkeiten als Seed in Migration 010 (`fire_bolt`, `healing_light`, `soul_rend`, `frost_nova`, `choke`, `battle_shout`). NPC-Ausführung ihrer Lernfähigkeiten ist noch nicht verdrahtet und folgt mit den Boss-Fähigkeiten. Auslöser ist die Einbindung von Monstern als Spielwelt-Content (Katalog, Ausführungslogik, Fähigkeit-AI, Boss-Phasen-Varianten); bis dahin ist dieser Teil bewusst offen, nicht fehlend.
 
 ---
 
@@ -556,7 +556,7 @@ Folgende Bereiche sind mit Combat V3 umgesetzt oder werden separat ausgearbeitet
 * Klassenmechaniken und die konkrete Zuordnung von Haupt-/Nebenskills je Klasse
 * konkrete Schadens-, Duration-, Rüstungs- und Skill-Balancingwerte
 * Attribute und Kampfwerte (verbindliche Grundlagen: `Attribute_und_Regeneration.md`)
-* Gegner und deren Fähigkeiten (NPC-Ausführung der Fähigkeiten folgt mit den Boss-Fähigkeiten)
+* Gegner und deren Fähigkeiten (NPC-Ausführung der Fähigkeiten folgt mit den Boss-Fähigkeiten, gebunden an die Einbindung von Monstern als Spielwelt-Content)
 * normale Bosse
 * Raids und Raidbosse
 * detaillierte PvP-Mechaniken
