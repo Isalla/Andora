@@ -6,16 +6,34 @@ Alle Arbeitsregeln und Pfadangaben beziehen sich relativ auf diesen Projektroot.
 
 Bei jedem Job/Auftrag MUSS die Coding-KI `references/README.md` mit berücksichtigen und relevante Inhalte daraus in die Arbeit einbeziehen.
 
-Die Coding-KI arbeitet ausschließlich innerhalb des Projektroots, sofern ein Arbeitsauftrag nicht ausdrücklich etwas anderes erlaubt.
+Arbeitsbereich der Coding-KI ist der Projektroot. Dazu gehören seit dem Mehrprojektbetrieb auch die zentralen Bereiche auf NAS-Ebene (`<Projektroot>/../.share/`, `<Projektroot>/../.tmp/<projektname>/`) — siehe **GEMEINSAME BEREICHE AUF NAS-Ebene**. Alle übrigen Pfade außerhalb des Projektroots bleiben unberührt, sofern ein Arbeitsauftrag nicht ausdrücklich etwas anderes erlaubt.
 
 Grundstruktur (relativ zum Projektroot):
 
-- `.tmp/` – temporäre Projektdateien (einschließlich aller Toolchains, Downloads und temporärer Artefakte)
+- `.tmp/` – temporäre Projektdateien im Repository (Downloads, temporäre Artefakte, ältere Auftragsordner; `.tmp/go`/`.tmp/rust`/`.tmp/rustup` sind Verweise auf die zentrale Toolchain auf NAS-Ebene); neue Auftragsordner vorrangig auf NAS-Ebene, siehe unten
 - `deploy/` – Deployment-Artefakte
 - `docs/` – Projektdokumentation
-- `references/` – technische Referenzen und Bücher
+- `references/` – technische Referenzen und Bücher (derselbe Bestand wie der zentrale Ordner auf NAS-Ebene)
+- `.share/` und `.tmp/<projektname>/` auf NAS-Ebene – zentraler, projektübergreifender Bestand: Referenzen, Werkzeugablage, temporäre Arbeitsordner; siehe **GEMEINSAME BEREICHE AUF NAS-Ebene** unten
 
 Absolute Pfade werden nur dort verwendet, wo sie technisch tatsächlich notwendig sind; solche Pfade müssen konfigurierbar bzw. deploymentabhängig sein.
+
+GEMEINSAME BEREICHE AUF NAS-Ebene (VERBINDLICH)
+
+Der Projektroot liegt in einem Arbeitsverzeichnis des NAS, in dem auch andere Projekte liegen. Dieses Arbeitsverzeichnis ist die **NAS-Projektwurzel** = `<Projektroot>/..`. Referenzen und Werkzeugablage liegen bewusst zentral auf dieser Ebene: Es wird an mehreren Projekten gleichzeitig gearbeitet, und alle Projekte sollen von demselben Bücherbestand und denselben Werkzeugen profitieren. Diese Bereiche sind regulärer Teil des Arbeitsbereichs und keine Sondergenehmigung.
+
+- **Referenzbibliothek (zentral):** `<Projektroot>/../.share/references/` – Einstieg und Index ist `references/README.md` (Bücher-, Themen- und Kapitelindex; Unterordner `books/`, `game-design/`, `comic/`, `story/`). Alle Projekte greifen auf denselben Bestand zu; `references/` im Projektroot zeigt auf dieselben Daten. Bei technischen Aufgaben wird wie dort vorgegeben zuerst im Index nachgeschlagen.
+- **Zentrale Werkzeugablage:** `<Projektroot>/../.share/toolchain/` – dauerhaft wieder verwendbare Werkzeuge für alle Projekte: die Sprach-Toolchains `go/` (Go 1.27.1), `rust/` und `rustup/` (Cargo/Rustc 1.98.1) mit den Caches `go-mod-cache/` und `go-build-cache/` — von allen Projekten gemeinsam genutzt, die Build- und Testläufe von Go und Rust laufen hierüber; `iso_baker/` (Wunsch → Spec-JSON → 3D-Figur → Iso-Sprites, Godot 3.6; `bake.gd`, `builder.gd`, `wish_to_spec.gd`, `spec_schema.json`, `README.md` — dieselben Dateien wie in `tools/iso_baker/` im Projektroot). Änderungen am zentralen Bestand gelten sofort für alle Projekte.
+- **Temporäres Arbeitsverzeichnis dieses Projekts:** `<Projektroot>/../.tmp/pimmo/<aufgabe>/` – Standardablage für neue temporäre Arbeiten; jeder Auftrag bekommt ein eigenes Unterordner-Verzeichnis (Zwischendateien, Probe-Läufe, Exporte, Logs, Testausgaben, Screenshots, Entpack-Ordner, Auslage von MCP-Tools) und ist jederzeit löschbar. Wenn ein Werkzeug oder Skript ein Temp-Verzeichnis braucht, zeigen `TMPDIR`, `TEMP` und `TMP` hierher.
+
+Diese Pfade sind **nicht** bei jedem neuen Auftrag beim Nutzer nachzufragen; sie werden aus diesem Dokument übernommen. Fehlt ein Verzeichnis, wird es mit `mkdir -p` angelegt.
+
+Umgang mit dem zentralen Bestand:
+
+- `.share/references/` und `.share/toolchain/` sind **gemeinsame** Bestände: Was dort geändert wird, wirkt sofort in allen Projekten (es sind dieselben Daten). Pflege (Neuzugänge, Ordnung, Index, Werkzeug-Korrekturen) deshalb bewusst und projektneutral durchführen und in `references/README.md` dokumentieren.
+- Projektbezogene Auswertung, Exzerpte, Zwischenstände und Messreihen gehören **nicht** in den gemeinsamen Bestand, sondern in den Projektroot oder nach `<Projektroot>/../.tmp/pimmo/<aufgabe>/`.
+- Fremde `.share`-Unterordner (z. B. `referenz/`, `starfriend/`) und die `.tmp`-Ordner anderer Projekte werden nicht überschrieben, verschoben oder gelöscht; lesen ist erlaubt. Eigene neue Inhalte in `.share` kommen in thematische Unterordner.
+- `/home` (einschließlich `/home/pi`), `/tmp`, `/var/tmp`, `/dev/shm` und `/tmp/opencode` bleiben verbotene Schreibziele; diese Regel geht jeder Werkzeug-Empfehlung vor, die ein System-Temp-Verzeichnis vorschlägt.
 
 SYSTEMGRENZE / INSTALLATIONEN (VERBINDLICH)
 
@@ -30,7 +48,7 @@ Dazu gehören insbesondere:
 * Änderungen an `/etc`, systemd, Benutzern, Gruppen, Berechtigungen, Firewall, Netzwerk-, Mount- oder Betriebssystemkonfiguration,
 * sonstige Änderungen außerhalb des Projektroots, die den Host dauerhaft verändern.
 
-Fehlt für eine Aufgabe ein Werkzeug, muss zuerst nach einer projektlokalen Lösung unter `<Projektroot>/.tmp/` gesucht werden (vgl. TOOLCHAINEN / TEMPORÄRE AUSLEGER).
+Fehlt für eine Aufgabe ein Werkzeug, wird zuerst nach einer vorhandenen Lösung gesucht: projektlokal unter `<Projektroot>/.tmp/` (Go-, Rust-Toolchain), dann in der zentralen Werkzeugablage `<Projektroot>/../.share/toolchain/` (vgl. GEMEINSAME BEREICHE AUF NAS-Ebene und TOOLCHAINEN / TEMPORÄRE AUSLEGER). Erst wenn dort nichts passt, folgt die Rückfrage unten.
 
 Ist eine projektlokale Lösung nicht sinnvoll oder technisch nicht möglich, muss die Coding-KI **vor** jeder systemweiten Installation oder Änderung den Nutzer um ausdrückliche Zustimmung bitten und kurz erklären:
 
@@ -92,37 +110,56 @@ Für weitere Tool-Calls, Codeänderungen, Tests und Abschlussberichte müssen je
 
 TOOLCHAINEN / TEMPORÄRE AUSLEGER
 
-Die Projekt-Toolchains liegen unterhalb des Projektroots (relativ):
+Die Sprach-Toolchains (Go, Rust) liegen zentral auf NAS-Ebene unter
+`<Projektroot>/../.share/toolchain/` und werden von allen Projekten gemeinsam genutzt;
+die Projektwege `.tmp/…` sind Verweise dorthin und bleiben gültige Schreibweisen:
 
 Go-Toolchain:
-- Toolchain-Binary: `.tmp/go/go-toolchain/bin/go` (relativ zum Projektroot; aktuell go1.27.1, linux/arm64)
-- Mod-Cache: `.tmp/go-mod-cache`
-- Build-Cache: `.tmp/go-build-cache`
+- Toolchain-Binary: `<Projektroot>/../.share/toolchain/go/go-toolchain/bin/go` (aktuell go1.27.1, linux/arm64); projektbezogener Verweis: `.tmp/go/go-toolchain/bin/go`
+- Mod-Cache: `.share/toolchain/go-mod-cache` (Verweis: `.tmp/go-mod-cache`)
+- Build-Cache: `.share/toolchain/go-build-cache` (Verweis: `.tmp/go-build-cache`)
 
 Rust-Toolchain:
-- Rust-Installation (rustup, rustc, cargo): `.tmp/rust` bzw. `.tmp/rustup` (relativ zum Projektroot; Profil `minimal`, Toolchain `stable-aarch64-unknown-linux-gnu`)
-- Aktivierung: `source .tmp/rust/env.sh` (setzt `RUSTUP_HOME`, `CARGO_HOME`, `PATH` passend)
-- Direkter Aufruf ohne Aktivierung: `.tmp/rust/bin/cargo`, `.tmp/rust/bin/rustc`,
-  `.tmp/rust/bin/rustfmt`, `.tmp/rust/bin/clippy-driver` (relativ zum Projektroot).
-  Diese Pfade können in beliebigen Pfaden abgelegt werden, siehe unten.
-- Details: `docs/Temporäre_Dateien.md` (Abschnitt „Projekt-Toolchains in `.tmp/`")
+- Rust-Installation (rustup, rustc, cargo): `.share/toolchain/rust` bzw. `.share/toolchain/rustup` (Profil `minimal`, Toolchain `stable-aarch64-unknown-linux-gnu`); Verweise: `.tmp/rust`, `.tmp/rustup`
+- Aktivierung: `source .tmp/rust/env.sh` (vom Projektroot) oder zentral
+  `source <Projektroot>/../.share/toolchain/rust/env.sh` — dieselbe Datei,
+  pfadunabhängig; setzt `RUSTUP_HOME`, `CARGO_HOME`, `PATH` passend
+- Direkter Aufruf ohne Aktivierung: `.share/toolchain/rust/bin/cargo`,
+  `…/rust/bin/rustc`, `…/rust/bin/rustfmt`, `…/rust/bin/clippy-driver`
+  (entsprechend `.tmp/rust/bin/…` relativ zum Projektroot).
+- Details: `docs/Temporäre_Dateien.md` (Abschnitt „Projekt-Toolchains (zentral in `.share/toolchain/`)“)
 
-Jeder NEUE Coding-Auftrag (gofmt, vet, build, test für Go; cargo build/test für Rust, Downloads temporärer Toolchains) MUSS die jeweils passende projektinterne Toolchain unter `.tmp/` verwenden. Der systemweite Rust-Pfad `~/.cargo` wird NICHT verwendet.
+Zentrale Werkzeugablage (NAS-Ebene, von allen Projekten genutzt):
 
-**Rust-Aufruf ohne systemweite Suche:** Toolchains werden ausschließlich innerhalb des
-Projektroots unter `.tmp/` gesucht und verwendet. Für Rust ist die zu verwundende Binary
-`.tmp/rust/bin/cargo` (relativ zum Projektroot). Es darf NIE systemweit nach `cargo`/`rustc`
+- Sprach-Toolchains Go und Rust: `<Projektroot>/../.share/toolchain/{go,go-mod-cache,go-build-cache,rust,rustup}/` — gemeinsam genutzter Bestand, die Projektverweise `.tmp/go`, `.tmp/rust`, `.tmp/rustup` zeigen dorthin
+- Iso-Baker (Sprite-Werkzeug): `<Projektroot>/../.share/toolchain/iso_baker/` — Entwicklungsfassung im Projekt: `tools/iso_baker/`
+- Weitere Werkzeuge, die mehrere Projekte brauchen, werden zentral unter `<Projektroot>/../.share/toolchain/<werkzeug>/` abgelegt, statt sie pro Projekt zu duplizieren
+- Referenzbibliothek: `<Projektroot>/../.share/references/` — zentraler Bestand; `references/` im Projekt zeigt auf dieselben Daten
+- Neue temporäre Auftragsordner: `<Projektroot>/../.tmp/pimmo/<aufgabe>/`. Ältere Auftragsordner im Projekt-`.tmp/` bleiben, wo sie sind, und werden nicht verschoben.
+
+Jeder NEUE Coding-Auftrag (gofmt, vet, build, test für Go; cargo build/test für Rust, Downloads temporärer Toolchains) MUSS die zentrale Toolchain unter `<Projektroot>/../.share/toolchain/` verwenden (Go, Rust) — der projektinterne Pfad `.tmp/…` führt über die Verweise an denselben Ort. Der systemweite Rust-Pfad `~/.cargo` wird NICHT verwendet.
+
+**Rust-Aufruf ohne systemweite Suche:** Go-/Rust-Toolchains werden in der zentralen
+Ablage `<Projektroot>/../.share/toolchain/` gesucht (projektbezogene Verweise:
+`.tmp/rust`, `.tmp/go`), weitere Projektwerkzeuge ebenda unter `toolchain/`;
+systemweit wird nicht gesucht. Für Rust ist die zu verwendende Binary
+`.share/toolchain/rust/bin/cargo` (NAS-Ebene; gleichbedeutend
+`.tmp/rust/bin/cargo` relativ zum Projektroot). Es darf NIE systemweit nach `cargo`/`rustc`
 gesucht werden (`which cargo`, `find / -name cargo`, `/etc/environment` o. Ä.). Fehlt der
-Binary-Pfad, wird die Toolchain unter `.tmp/` verifiziert oder der Nutzer gefragt — nicht
-außerhalb des Projektroots.
+Binary-Pfad, wird die Toolchain in der zentralen Ablage verifiziert oder der Nutzer gefragt — nicht
+durch systemweite Suche.
 
 Regeln:
 - `/etc` und `/tmp` werden für Coden und Kompilieren NICHT benutzt.
-- Kurzlebige Arbeits- und Zwischendaten liegen ausschließlich unter `<Projektroot>/.tmp/`;
-  `/tmp`, `/var/tmp` und `/tmp/opencode` sind keine Schreibziele
+- Kurzlebige Arbeits- und Zwischendaten liegen im Auftragsordner `<Projektroot>/../.tmp/pimmo/<aufgabe>/`
+  (NAS-Ebene, Standard im Mehrprojektbetrieb) oder im Projekt unter `<Projektroot>/.tmp/`;
+  `/tmp`, `/var/tmp`, `/dev/shm`, `/tmp/opencode` und `/home` sind keine Schreibziele
   (Details: `docs/Temporäre_Dateien.md`).
-- Temporäre Toolchains, Downloads und temporäre Artefakte ohne Bestand landen ausschließlich in `.tmp/`
-  (relativ zum Projektroot, z. B. `.tmp/go` für eine neu geladene Toolchain).
+- Temporäre Toolchains, Downloads und Artefakte ohne Bestand kommen in den
+  Auftragsordner `<Projektroot>/../.tmp/pimmo/<aufgabe>/` oder ins projektinterne `.tmp/`.
+  Dauerhaft wieder verwendbare Werkzeuge — insbesondere die Sprach-Toolchains Go und Rust —
+  liegen bereits zentral unter `<Projektroot>/../.share/toolchain/` und werden dort
+  weiterverwendet, nicht pro Projekt neu bezogen.
 - Das Operating System des Projekts lässt sich über `.tmp/os-release` (relativ zum Projektroot)
   prüfen (aktuell Debian GNU/Linux 13 (trixie), ARM64). Diese Datei ersetzt das systemweite
   Auslesen aus `/etc/os-release`.
