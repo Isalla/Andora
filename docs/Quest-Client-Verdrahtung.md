@@ -14,6 +14,9 @@ Adds the 5 Quest-Codec functions (see Quest-Protokoll-V1.3.md §5). They mirror
 * **C2S** `_on_merchant_requested(npc_id)` (`:544-571`): builds the NPC_TALK
   Quest-Absicht, `net.send(Protocol.C2S.NPC_TALK, payload)`, then
   `merchant.quest_sent(payload, sent_seq)` (seq-Korrelation to the panel).
+  Trigger ist seit der NPC-Klick-Umstellung nur noch der Menüpunkt „Handel"
+  des Rechtsklick-Kontextmenüs (`_on_npc_menu_pick` → `_on_merchant_requested`);
+  Linksklick auf NPCs öffnet kein Panel mehr.
 * **S2C** NPC_TEXT-Branch (`:889-902`):
   ```gdscript
   elif msg_type == Protocol.S2C.NPC_TEXT:
