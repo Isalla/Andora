@@ -4264,6 +4264,8 @@ mod tests {
                     effects: Vec::new(),
                     cooldowns: std::collections::BTreeMap::new(),
                     active_cast: None,
+                    face: 0.0,
+                    behavior: Default::default(),
                 },
             );
         }
@@ -6754,6 +6756,8 @@ mod tests {
                     effects: Default::default(),
                     cooldowns: Default::default(),
                     active_cast: None,
+                    face: 0.0,
+                    behavior: Default::default(),
                 },
             );
             w.item_definitions.insert("hp_potion".into(), def);

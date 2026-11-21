@@ -703,7 +703,9 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
         if n.status == crate::npc::NpcStatus::Dead {
             continue; // tot → unsichtbar (Respawn kommt später)
         }
-        snap.push((n.id.clone(), "npc".into(), n.x, n.y, 0.0, n.hp, n.max_hp));
+        // face: Blickrichtung aus dem Verhalten (docs/NPC_Verhalten.md §5) —
+        // Feld existed bisher als konstant 0.0.
+        snap.push((n.id.clone(), "npc".into(), n.x, n.y, n.face, n.hp, n.max_hp));
     }
     for l in world.loot_drops.values() {
         snap.push((l.id.clone(), "loot".into(), l.x, l.y, 0.0, 0, 0));
@@ -1067,6 +1069,8 @@ mod tests {
             effects: Vec::new(),
             cooldowns: std::collections::BTreeMap::new(),
             active_cast: None,
+            face: 0.0,
+            behavior: Default::default(),
         }
     }
 
@@ -1137,6 +1141,32 @@ mod tests {
         }
         assert!(!spawn_again, "kein neuer SPAWN fuer einen sichtbaren NPC");
         assert!(saw_state_lost, "Rollenwechsel erreicht den Client im STATE");
+    }
+
+    /// docs/NPC_Verhalten.md §5: Die Blickrichtung eines NPCs (z. B. aus
+    /// Wander-/Patrol-Bewegung) liegt auf SPAWN und STATE — das Feld
+    /// existierte vorher als konstant 0.0; neue Message-IDs gibt es nicht.
+    #[test]
+    fn npc_state_carries_face() {
+        let mut w = World::new();
+        let (a, mut ra) = test_player("a", 0.0, 0.0);
+        w.players.insert("a".into(), a);
+        let mut n = test_npc("npc_1", 3.0, 0.0, true);
+        n.face = 1.25;
+        w.npcs.insert("npc_1".into(), n);
+        world_tick(&mut w, 20.0);
+        let mut spawn_face = false;
+        let mut state_face = false;
+        while let Ok(m) = ra.try_recv() {
+            if m.contains("\"type\":2") && m.contains("\"face\":1.25") {
+                spawn_face = true;
+            }
+            if m.contains("\"type\":4") && m.contains("\"face\":1.25") {
+                state_face = true;
+            }
+        }
+        assert!(spawn_face, "SPAWN traegt face");
+        assert!(state_face, "STATE traegt face");
     }
 
     #[test]

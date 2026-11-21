@@ -2462,6 +2462,9 @@ pub(crate) mod tests {
             no_link_ms: 5000,
             return_speed: 5.0,
             persist_interval_ms: 30000,
+            wander_speed_factor: 0.4,
+            idle_min_ms: 4000,
+            idle_max_ms: 12000,
         }
     }
 
@@ -4260,6 +4263,8 @@ pub(crate) mod tests {
                 effects: Vec::new(),
                 cooldowns: BTreeMap::new(),
                 active_cast: None,
+                face: 0.0,
+                behavior: Default::default(),
             },
         );
         world.item_definitions.insert("hp_potion".into(), def);
@@ -4635,6 +4640,8 @@ pub(crate) mod tests {
             effects: Vec::new(),
             cooldowns: std::collections::BTreeMap::new(),
             active_cast: None,
+            face: 0.0,
+            behavior: Default::default(),
         }
     }
 

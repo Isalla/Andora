@@ -258,7 +258,7 @@ async fn async_main() -> Result<(), String> {
         let defs = db::load_npc_definitions(&pool).await?;
         let spawns = db::load_npc_spawns(&pool).await?;
         let states = db::load_npc_states(&pool).await.unwrap_or_default();
-        npc::build_npcs(&defs, &spawns, &states)
+        npc::build_npcs(&defs, &spawns, &states, &npc_cfg)
     };
     log::info!("{} NPC-Instanzen geladen", npcs.len());
     // Content-Index for Quest-Reference-resolvability (the ACTUAL loaded

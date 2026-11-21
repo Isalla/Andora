@@ -1168,6 +1168,17 @@ pub struct NpcSpawnRow {
     pub aggressive: Option<bool>,
     pub respawn_ms: Option<i64>,
     pub pack_id: Option<String>,
+    /// Stehverhalten (docs/NPC_Verhalten.md §4, Migration 031):
+    /// `none` | `wander` | `patrol`; None/unbekannt → none (Loader validiert).
+    pub behavior: Option<String>,
+    /// Wander-Kreis-Radius in Metern (None → Default aus home/leash).
+    pub wander_radius: Option<f64>,
+    /// Standpause-Untergrenze in ms (None → Config-Default).
+    pub idle_min_ms: Option<i64>,
+    /// Standpause-Obergrenze in ms (None → Config-Default).
+    pub idle_max_ms: Option<i64>,
+    /// Patrol-Route als JSON-Feld von [x, y]-Paaren (None → keine Route).
+    pub patrol_json: Option<String>,
 }
 
 /// Lädt alle Monster-Definitionen (Content-Schicht).
@@ -1207,27 +1218,60 @@ pub async fn load_npc_definitions(pool: &Pool<MySql>) -> Result<Vec<NpcDefRow>, 
         .collect())
 }
 
+/// DB-Zeile für `load_npc_spawns` (16 Spalten; sqlx-Tupel-Limit ist 16,
+/// daher strukturbasierte Zeile wie `NpcDefSqlRow`).
+#[derive(Debug, Clone)]
+struct NpcSpawnSqlRow {
+    id: i64,
+    monster_id: String,
+    zone_id: i64,
+    home_x: f64,
+    home_y: f64,
+    home_radius: f64,
+    leash_radius: f64,
+    attackable: Option<bool>,
+    aggressive: Option<bool>,
+    respawn_ms: Option<i64>,
+    pack_id: Option<String>,
+    behavior: Option<String>,
+    wander_radius: Option<f64>,
+    idle_min_ms: Option<i32>,
+    idle_max_ms: Option<i32>,
+    patrol_json: Option<String>,
+}
+
+impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for NpcSpawnSqlRow {
+    fn from_row(row: &sqlx::mysql::MySqlRow) -> Result<Self, sqlx::Error> {
+        use sqlx::Row;
+        Ok(NpcSpawnSqlRow {
+            id: row.try_get("id")?,
+            monster_id: row.try_get("monster_id")?,
+            zone_id: row.try_get("zone_id")?,
+            home_x: row.try_get("home_x")?,
+            home_y: row.try_get("home_y")?,
+            home_radius: row.try_get("home_radius")?,
+            leash_radius: row.try_get("leash_radius")?,
+            attackable: row.try_get("attackable")?,
+            aggressive: row.try_get("aggressive")?,
+            respawn_ms: row.try_get("respawn_ms")?,
+            pack_id: row.try_get("pack_id")?,
+            behavior: row.try_get("behavior")?,
+            wander_radius: row.try_get("wander_radius")?,
+            idle_min_ms: row.try_get("idle_min_ms")?,
+            idle_max_ms: row.try_get("idle_max_ms")?,
+            patrol_json: row.try_get("patrol_json")?,
+        })
+    }
+}
+
 /// Lädt alle Monster-Spawns (Content-Schicht, zone/zone_id >= 0).
 pub async fn load_npc_spawns(pool: &Pool<MySql>) -> Result<Vec<NpcSpawnRow>, String> {
     let mut conn = pool.acquire().await.map_err(|e| format!("pool: {e}"))?;
-    let rows = sqlx::query_as::<
-        _,
-        (
-            i64,
-            String,
-            i64,
-            f64,
-            f64,
-            f64,
-            f64,
-            Option<bool>,
-            Option<bool>,
-            Option<i64>,
-            Option<String>,
-        ),
-    >(
+    let rows = sqlx::query_as::<_, NpcSpawnSqlRow>(
         "SELECT id, monster_id, zone_id, home_x, home_y, home_radius, leash_radius, \
-         attackable, aggressive, respawn_ms, pack_id FROM monster_spawns ORDER BY id",
+         attackable, aggressive, respawn_ms, pack_id, \
+         behavior, wander_radius, idle_min_ms, idle_max_ms, patrol_json \
+         FROM monster_spawns ORDER BY id",
     )
     .persistent(false)
     .fetch_all(&mut *conn)
@@ -1235,35 +1279,24 @@ pub async fn load_npc_spawns(pool: &Pool<MySql>) -> Result<Vec<NpcSpawnRow>, Str
     .map_err(|e| format!("Spawns laden: {e}"))?;
     Ok(rows
         .into_iter()
-        .map(
-            |(
-                id,
-                monster_id,
-                zone_id,
-                home_x,
-                home_y,
-                home_radius,
-                leash_radius,
-                attackable,
-                aggressive,
-                respawn_ms,
-                pack_id,
-            )| {
-                NpcSpawnRow {
-                    id,
-                    monster_id,
-                    zone_id,
-                    home_x,
-                    home_y,
-                    home_radius,
-                    leash_radius,
-                    attackable,
-                    aggressive,
-                    respawn_ms,
-                    pack_id,
-                }
-            },
-        )
+        .map(|r| NpcSpawnRow {
+            id: r.id,
+            monster_id: r.monster_id,
+            zone_id: r.zone_id,
+            home_x: r.home_x,
+            home_y: r.home_y,
+            home_radius: r.home_radius,
+            leash_radius: r.leash_radius,
+            attackable: r.attackable,
+            aggressive: r.aggressive,
+            respawn_ms: r.respawn_ms,
+            pack_id: r.pack_id,
+            behavior: r.behavior,
+            wander_radius: r.wander_radius,
+            idle_min_ms: r.idle_min_ms.map(|v| v as i64),
+            idle_max_ms: r.idle_max_ms.map(|v| v as i64),
+            patrol_json: r.patrol_json,
+        })
         .collect())
 }
 

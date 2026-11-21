@@ -72,6 +72,92 @@ pub struct ContextOverride {
     pub expires_at: Option<Instant>,
 }
 
+/// Verhaltenstyp (Content, je Spawn — docs/NPC_Verhalten.md §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BehaviorKind {
+    /// Steht still (Standard; Händler, Quest-NPCs, feste Posten).
+    None,
+    /// Zufälliges Ziel im Wander-Kreis um Home, danach Standpause.
+    Wander,
+    /// Feste, zyklische Wegpunkt-Route mit Pause je Wegpunkt.
+    Patrol,
+}
+
+/// Laufzeitphase des Verhaltens (docs/NPC_Verhalten.md §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BehaviorPhase {
+    /// Steht still, wartet bis `next_move_at`.
+    Idle,
+    /// Bewegt sich geradlinig zur Zielposition.
+    Moving,
+}
+
+/// Obergrenze des Verhaltensradius als Teil der Leash
+/// (docs/NPC_Verhalten.md §6.1: Wandern löst nie allein Evade/Return aus).
+pub const WANDER_LEASH_FACTOR: f64 = 0.9;
+
+/// Stehverhalten: Content-Definition (Typ, Radius, Pausen, Route) plus
+/// RAM-only-Laufzeit (Phase, Ziel, Timer, Patrol-Index) —
+/// docs/NPC_Verhalten.md §3/§8. Wird aus `monster_spawns` (Migration 031)
+/// über `build_npcs` validiert aufgebaut; die Laufzeit ist nie persistiert.
+#[derive(Debug, Clone)]
+pub struct BehaviorState {
+    pub kind: BehaviorKind,
+    /// Wander-Kreis-Radius um Home (bereits auf 0.9 × leash geclampt).
+    pub wander_radius: f64,
+    /// Standpause-Untergrenze in ms (min <= max, vom Loader ggf. vertauscht).
+    pub idle_min_ms: u64,
+    /// Standpause-Obergrenze in ms.
+    pub idle_max_ms: u64,
+    /// Patrol-Route (absolute Weltkoordinaten, nur gültige Wegpunkte).
+    pub patrol_points: Vec<(f64, f64)>,
+    // Laufzeit (RAM only)
+    pub phase: BehaviorPhase,
+    pub dest: Option<(f64, f64)>,
+    pub next_move_at: Option<Instant>,
+    pub patrol_index: usize,
+}
+
+impl Default for BehaviorState {
+    fn default() -> Self {
+        Self {
+            kind: BehaviorKind::None,
+            wander_radius: 0.0,
+            idle_min_ms: 0,
+            idle_max_ms: 0,
+            patrol_points: Vec::new(),
+            phase: BehaviorPhase::Idle,
+            dest: None,
+            next_move_at: None,
+            patrol_index: 0,
+        }
+    }
+}
+
+impl BehaviorState {
+    fn idle_min(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.idle_min_ms)
+    }
+
+    /// Zufällige Standpause zwischen min und max — verbraucht GENAU einen
+    /// RNG-Wert und nur bei echter Verhaltens-Entscheidung (§6.4).
+    fn idle_roll(&self, rng: &mut dyn CombatRng) -> std::time::Duration {
+        let r = rng.next().clamp(0.0, 1.0);
+        let span = self.idle_max_ms.saturating_sub(self.idle_min_ms) as f64;
+        std::time::Duration::from_millis((self.idle_min_ms as f64 + span * r) as u64)
+    }
+
+    /// Kampf-Reset (Respawn/Rückkehr-Ankunft): zurück in den Idle, Route von
+    /// vorn, erste Standpause läuft ab `now` — OHNE RNG-Verbrauch
+    /// (docs/NPC_Verhalten.md §2/§3). Bei Typ `none` wirkungslos harmlos.
+    pub fn reset_idle(&mut self, now: Instant) {
+        self.phase = BehaviorPhase::Idle;
+        self.dest = None;
+        self.patrol_index = 0;
+        self.next_move_at = Some(now + self.idle_min());
+    }
+}
+
 /// Statische Definition + Home-/Leash-Werte eines NPCs (Content-Schicht).
 /// Wird aus monster_definitions + monster_spawns (Migration 009) gelesen.
 #[derive(Debug, Clone)]
@@ -130,6 +216,13 @@ pub struct Npc {
     pub cooldowns: std::collections::BTreeMap<String, std::time::SystemTime>,
     /// Aktiver Cast-Zustand (Combat V3, für künftige NPC-AI).
     pub active_cast: Option<crate::combat::ability::ActiveCast>,
+    /// Blickrichtung in Radiant — während `Moving` die Bewegungsrichtung,
+    /// sonst zuletzt gesetzter Wert (docs/NPC_Verhalten.md §5); liegt auf
+    /// SPAWN/STATE im NPC-Zweig (Feld existed vorher, war konstant 0.0).
+    pub face: f64,
+    /// Stehverhalten (Definition aus Content + RAM-Laufzeit,
+    /// docs/NPC_Verhalten.md).
+    pub behavior: BehaviorState,
 }
 
 impl Npc {
@@ -213,7 +306,133 @@ pub fn aggro_trigger(world: &mut World, npc_id: &str, attacker_id: &str, npc_cfg
     }
 }
 
-/// Baut aus Content (Definitions + Spawns, Migration 009) und dem
+/// Content-Wert `behavior` parsen (docs/NPC_Verhalten.md §4): NULL/leer →
+/// `none`; Groß-/Kleinschreibung egal; unbekannter Wert warnt und fällt auf
+/// `none` zurück (stillstehen ist immer der sichere Zustand).
+fn parse_behavior_kind(raw: Option<&str>, spawn_id: i64) -> BehaviorKind {
+    let Some(t) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return BehaviorKind::None;
+    };
+    match t.to_ascii_lowercase().as_str() {
+        "none" => BehaviorKind::None,
+        "wander" => BehaviorKind::Wander,
+        "patrol" => BehaviorKind::Patrol,
+        other => {
+            log::warn!(
+                "Spawn {spawn_id}: unbekanntes behavior '{other}' → none (erlaubt: none|wander|patrol)"
+            );
+            BehaviorKind::None
+        }
+    }
+}
+
+/// Patrol-Route validieren (docs/NPC_Verhalten.md §4): JSON-Feld von
+/// [x, y]-Paaren; ungültiges JSON → Warnung + leere Route; Punkte ohne
+/// Endlichkeitswert oder außerhalb von `cap` (0.9 × leash) um Home werden
+/// mit Warnung verworfen.
+fn parse_patrol_points(spawn: &db::NpcSpawnRow, cap: f64) -> Vec<(f64, f64)> {
+    let Some(raw) = spawn
+        .patrol_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Vec::new();
+    };
+    let pts: Vec<[f64; 2]> = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => {
+            log::warn!(
+                "Spawn {}: patrol_json ungültig ({e}) → keine Route (erwartet: [[x,y],[x,y],…])",
+                spawn.id
+            );
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    for [x, y] in pts {
+        if !x.is_finite() || !y.is_finite() {
+            log::warn!(
+                "Spawn {}: patrol-Wegpunkt [{x}, {y}] nicht endlich → verworfen",
+                spawn.id
+            );
+            continue;
+        }
+        if dist(x, y, spawn.home_x, spawn.home_y) > cap {
+            log::warn!(
+                "Spawn {}: patrol-Wegpunkt ({x}, {y}) außerhalb von {} m um Home → verworfen",
+                spawn.id,
+                cap
+            );
+            continue;
+        }
+        out.push((x, y));
+    }
+    out
+}
+
+/// Verhaltens-Zustand aus Spawn-Content aufbauen (docs/NPC_Verhalten.md §4):
+/// Defaults aus `NpcCfg` (Pausen) bzw. Home-/Leash-Geometrie (Radius),
+/// Clamps und Vertauschungen warnend, Rückfall `none`. Die Laufzeit startet
+/// im Idle ohne Termin — der erste Tick setzt die erste Standpause.
+fn build_behavior(spawn: &db::NpcSpawnRow, npc_cfg: &NpcCfg) -> BehaviorState {
+    let cap = spawn.leash_radius * WANDER_LEASH_FACTOR;
+    let wander_radius = match spawn.wander_radius {
+        Some(v) if v.is_finite() && v >= 0.0 => {
+            if v > cap {
+                log::warn!(
+                    "Spawn {}: wander_radius {v} > 0.9 × leash ({cap}) → geclampt",
+                    spawn.id
+                );
+            }
+            v.min(cap)
+        }
+        Some(_) => {
+            log::warn!(
+                "Spawn {}: wander_radius negativ/ungültig → 0 (steht still)",
+                spawn.id
+            );
+            0.0
+        }
+        None => spawn.home_radius.min(cap).max(0.0),
+    };
+    let mut idle_min = spawn
+        .idle_min_ms
+        .unwrap_or(npc_cfg.idle_min_ms as i64)
+        .max(0) as u64;
+    let mut idle_max = spawn
+        .idle_max_ms
+        .unwrap_or(npc_cfg.idle_max_ms as i64)
+        .max(0) as u64;
+    if idle_min > idle_max {
+        log::warn!(
+            "Spawn {}: idle_min_ms {idle_min} > idle_max_ms {idle_max} → vertauscht",
+            spawn.id
+        );
+        std::mem::swap(&mut idle_min, &mut idle_max);
+    }
+    let mut kind = parse_behavior_kind(spawn.behavior.as_deref(), spawn.id);
+    let mut patrol_points = parse_patrol_points(spawn, cap);
+    if kind == BehaviorKind::Patrol && patrol_points.len() < 2 {
+        log::warn!(
+            "Spawn {}: patrol braucht >= 2 gültige Wegpunkte ({} übrig) → none",
+            spawn.id,
+            patrol_points.len()
+        );
+        patrol_points.clear();
+        kind = BehaviorKind::None;
+    }
+    BehaviorState {
+        kind,
+        wander_radius,
+        idle_min_ms: idle_min,
+        idle_max_ms: idle_max,
+        patrol_points,
+        ..Default::default()
+    }
+}
+
+/// Baut aus Content (Definitions + Spawns, Migration 009 + 031) und dem
 /// persistenten Zustand (monster_instances) die NPC-Instanzen.
 ///
 /// State-Regeln (dokumentiert in docs/Kampfsystem.md §21/Boss-System.md §6):
@@ -226,10 +445,15 @@ pub fn aggro_trigger(world: &mut World, npc_id: &str, attacker_id: &str, npc_cfg
 ///   - contentverändernde Felder
 ///     (attackable/aggressive/respawn_ms) ziehen Spawn-Overrides vor der
 ///     Definition, damit der Runtime-Zustand rekonstruierbar bleibt.
+///
+/// Verhaltensfelder (docs/NPC_Verhalten.md §4): der Loader validiert
+/// warnend und klemmt/verwirft — ein fehlerhaftes Verhalten macht den NPC
+/// nie unbenutzbar (Rückfall ist immer `none` = stillstehen).
 pub fn build_npcs(
     defs: &[db::NpcDefRow],
     spawns: &[db::NpcSpawnRow],
     states: &[db::NpcStateRow],
+    npc_cfg: &NpcCfg,
 ) -> std::collections::HashMap<String, Npc> {
     let defs: std::collections::HashMap<_, _> = defs.iter().map(|d| (d.id.clone(), d)).collect();
     let states: std::collections::HashMap<_, _> = states.iter().map(|s| (s.spawn_id, s)).collect();
@@ -245,6 +469,7 @@ pub fn build_npcs(
             .unwrap_or_else(|| default_respawn_ms(&def.kind));
         let attackable = spawn.attackable.unwrap_or(def.attackable);
         let aggressive = spawn.aggressive.unwrap_or(def.aggressive);
+        let behavior = build_behavior(spawn, npc_cfg);
 
         let mut n = Npc {
             id: npc_id(spawn.id),
@@ -286,6 +511,8 @@ pub fn build_npcs(
             effects: Vec::new(),
             cooldowns: std::collections::BTreeMap::new(),
             active_cast: None,
+            face: 0.0,
+            behavior,
         };
         if let Some(st) = states.get(&spawn.id) {
             n.status = match st.status.as_str() {
@@ -335,7 +562,10 @@ pub fn expire_overrides(world: &mut World, now: Instant) {
 ///   1. Kontext-Überschreibungen auslaufen lassen (§19)
 ///   2. Respawn: tote NPCs, deren Timer abgelaufen ist, auferstehen lassen (§21)
 ///   3. Evade/Return: kehrenden NPCs bewegen; Ankunft = voller Reset (§20)
-///   4. Aggro aus Entfernung + Verfolgung; Angriff aufs Ziel (§18/§21)
+///   4. Aggro aus Entfernung + Verfolgung; Angriff aufs Ziel (§18/§21),
+///      danach Stehverhalten: Idle/Wander/Patrol für Alive-NPCs ohne
+///      Ziel (docs/NPC_Verhalten.md — niedrigprioritärster
+///      Bewegungstreiber, läuft nur ohne Kampfziel)
 ///   5. Evade-Auslöser (Leash / ohne gültigen Kampfbezug) (§20)
 ///
 /// NPC-Angriffe nutzen dieselbe Schadensauflösung wie Spieler
@@ -372,6 +602,8 @@ pub fn npc_tick(
                 crate::combat::effects::clear_all(&mut n.effects);
                 crate::combat::cooldowns::reset_all(&mut n.cooldowns);
                 n.active_cast = None;
+                // Verhalten: an Home, Idle, Route von vorn (NPC_Verhalten §2/§3).
+                n.behavior.reset_idle(now);
             }
         }
     }
@@ -402,6 +634,9 @@ pub fn npc_tick(
                 crate::combat::effects::clear_all(&mut n.effects);
                 crate::combat::cooldowns::reset_all(&mut n.cooldowns);
                 n.active_cast = None;
+                // Verhalten: Rückkehr-Ankunft = Idle an Home, Patrol-Index 0
+                // (docs/NPC_Verhalten.md §2.3); kein RNG-Verbrauch.
+                n.behavior.reset_idle(now);
                 returned.push(id.clone());
             }
         }
@@ -549,6 +784,27 @@ pub fn npc_tick(
         }
     }
 
+    // 4.6) Stehverhalten (docs/NPC_Verhalten.md): nur Alive-NPCs ohne Ziel;
+    //    Kampf (§18/§20) hat Vorrang — mit target_id pausiert das Verhalten
+    //    vollständig. Deterministisch über aufsteigenden Instanz-Key;
+    //    RNG nur bei echten Entscheidungen (§6.4/§6.5).
+    let mut behavior_ids: Vec<String> = world
+        .npcs
+        .values()
+        .filter(|n| {
+            n.status == NpcStatus::Alive
+                && n.target_id.is_none()
+                && n.behavior.kind != BehaviorKind::None
+        })
+        .map(|n| n.id.clone())
+        .collect();
+    behavior_ids.sort();
+    for id in behavior_ids {
+        if let Some(n) = world.npcs.get_mut(&id) {
+            behavior_step(n, npc_cfg, rng, now, tick_ms);
+        }
+    }
+
     // 5) Evade-Auslöser (Leash / kein gültiger Kampfbezug) VOR Schadens-
     //    anwendung — so sind NPCs, die gerade ausweichen, nicht mehr Ziel
     //    desselben Ticks.
@@ -652,6 +908,93 @@ pub fn npc_tick(
     }
 }
 
+/// Ein Verhaltens-Schritt eines NPCs (docs/NPC_Verhalten.md §3).
+///
+/// Zustandsmaschine `Idle ⇄ Moving`:
+///   - Idle ohne Zeitschranke (Neustart, Kampf-Reset) → Pause neu setzen,
+///     kein RNG-Verbrauch;
+///   - Idle mit abgelaufener Zeitschranke → neues Ziel entscheiden
+///     (wander: 2 RNG-Werte für Winkel/Radius; patrol: nächster Wegpunkt,
+///     zyklisch) → Moving, Bewegung noch im selben Tick;
+///   - Moving → geradliniger Schritt mit `move_speed × wander_speed_factor`;
+///     `face` folgt der Bewegungsrichtung; Ankunft → Idle mit zufälliger
+///     Standpause (1 RNG-Wert).
+///
+/// Die Verhaltens-Ziele liegen durch Loader-Clamp (§4/§6) stets innerhalb
+/// von 0.9 × leash_radius — Wandern löst niemals allein Evade/Return aus.
+fn behavior_step(
+    n: &mut Npc,
+    npc_cfg: &NpcCfg,
+    rng: &mut dyn CombatRng,
+    now: Instant,
+    tick_ms: u64,
+) {
+    let b = &mut n.behavior;
+    if b.kind == BehaviorKind::None {
+        return;
+    }
+    if b.phase == BehaviorPhase::Idle {
+        match b.next_move_at {
+            // Frischer Idle (Neustart/Reset): erste Pause läuft — kein RNG.
+            None => {
+                b.next_move_at = Some(now + b.idle_min());
+                return;
+            }
+            // Noch nicht dran: stillstehen, kein RNG.
+            Some(t) if now < t => return,
+            Some(_) => {}
+        }
+        // Entscheidung: neues Ziel gemäß Verhaltenstyp.
+        let dest = match b.kind {
+            BehaviorKind::Wander => {
+                let ang = rng.next().clamp(0.0, 1.0) * std::f64::consts::TAU;
+                // sqrt verteilt Punkte gleichmäßig über die Kreisfläche.
+                let r = rng.next().clamp(0.0, 1.0).sqrt() * b.wander_radius;
+                (n.home_x + ang.cos() * r, n.home_y + ang.sin() * r)
+            }
+            BehaviorKind::Patrol => {
+                if b.patrol_points.is_empty() {
+                    // Defensive: build_behavior setzt `patrol` ohne Route auf
+                    // none zurück — sollte nie eintreten, bleibt harmlos.
+                    b.next_move_at = Some(now + b.idle_min());
+                    return;
+                }
+                let (x, y) = b.patrol_points[b.patrol_index % b.patrol_points.len()];
+                b.patrol_index = (b.patrol_index + 1) % b.patrol_points.len();
+                (x, y)
+            }
+            BehaviorKind::None => return,
+        };
+        b.dest = Some(dest);
+        b.phase = BehaviorPhase::Moving;
+    }
+    // Moving (auch direkt nach einer Entscheidung im selben Tick).
+    if b.phase != BehaviorPhase::Moving {
+        return;
+    }
+    let Some((dx, dy)) = b.dest else {
+        b.phase = BehaviorPhase::Idle;
+        return;
+    };
+    let step = n.move_speed * npc_cfg.wander_speed_factor * (tick_ms as f64 / 1000.0);
+    let (nx, ny) = move_toward(n.x, n.y, dx, dy, step);
+    let (ddx, ddy) = (nx - n.x, ny - n.y);
+    if ddx != 0.0 || ddy != 0.0 {
+        n.face = ddy.atan2(ddx);
+    }
+    n.x = nx;
+    n.y = ny;
+    // Ankunft (Schrittweite ≥ Restdistanz → move_toward landet exakt):
+    // Idle mit neuer zufälliger Standpause.
+    if dist(n.x, n.y, dx, dy) <= 1e-6 {
+        n.x = dx;
+        n.y = dy;
+        b.phase = BehaviorPhase::Idle;
+        b.dest = None;
+        b.next_move_at = Some(now + b.idle_roll(rng));
+    }
+}
+
 /// Broadcastet den aktuellen NPC-Zustand (SPAWN, falls noch nicht sichtbar,
 /// plus STATE) an alle Spieler in AOFB (§20: auch "returning" sichtbar).
 /// Tote NPCs sind unsichtbar (Despawn durch world_tick über Sichtbarkeit).
@@ -666,7 +1009,7 @@ pub fn broadcast_state(world: &mut World, npc_id: &str, aofb: f64) {
             "id": n.id,
             "x": n.x,
             "y": n.y,
-            "face": 0.0,
+            "face": n.face,
             "hp": n.hp,
             "max_hp": n.max_hp,
             "kind": n.kind,
@@ -714,6 +1057,9 @@ mod tests {
             no_link_ms: 5000,
             return_speed: 5.0,
             persist_interval_ms: 30000,
+            wander_speed_factor: 0.4,
+            idle_min_ms: 4000,
+            idle_max_ms: 12000,
         }
     }
 
@@ -838,6 +1184,8 @@ mod tests {
             effects: Vec::new(),
             cooldowns: std::collections::BTreeMap::new(),
             active_cast: None,
+            face: 0.0,
+            behavior: Default::default(),
         }
     }
 
@@ -1197,5 +1545,498 @@ mod tests {
             .get("npc_1")
             .is_some_and(|n| n.status == NpcStatus::Alive && n.effective_attackable());
         assert!(!ok);
+    }
+
+    // ------------------------------------------------------------------
+    // Stehverhalten (docs/NPC_Verhalten.md)
+    // ------------------------------------------------------------------
+
+    /// Friedlicher Wander-NPC (wie ein Stadt-Bürger): move_speed 4.0 ×
+    /// Faktor 0.4 → 1.6 m/s; Tick 100 ms → Schritt 0.16 m.
+    fn wander_npc_with(idle_min_ms: u64, idle_max_ms: u64, at: Instant) -> Npc {
+        let mut n = npc("npc_1", 0.0, 0.0, "normal");
+        n.aggressive = false;
+        n.attackable = false;
+        n.behavior = BehaviorState {
+            kind: BehaviorKind::Wander,
+            wander_radius: 4.0,
+            idle_min_ms,
+            idle_max_ms,
+            phase: BehaviorPhase::Idle,
+            dest: None,
+            next_move_at: Some(at),
+            patrol_index: 0,
+            ..Default::default()
+        };
+        n
+    }
+
+    fn def_row(id: &str) -> db::NpcDefRow {
+        db::NpcDefRow {
+            id: id.into(),
+            name: id.into(),
+            kind: "normal".into(),
+            attackable: true,
+            aggressive: true,
+            aggro_range: 8.0,
+            attack_range: 1.5,
+            attack_duration_ms: 1500,
+            weapon_damage: 10,
+            weapon_skill: 1,
+            armor: 0,
+            max_hp: 100,
+            move_speed: 4.0,
+            respawn_ms: None,
+            faction: None,
+            exp_reward: 100,
+            level: 1,
+            loot_table_id: None,
+        }
+    }
+
+    fn spawn_row(id: i64) -> db::NpcSpawnRow {
+        db::NpcSpawnRow {
+            id,
+            monster_id: "m1".into(),
+            zone_id: 0,
+            home_x: 0.0,
+            home_y: 0.0,
+            home_radius: 5.0,
+            leash_radius: 15.0,
+            attackable: None,
+            aggressive: None,
+            respawn_ms: None,
+            pack_id: None,
+            behavior: None,
+            wander_radius: None,
+            idle_min_ms: None,
+            idle_max_ms: None,
+            patrol_json: None,
+        }
+    }
+
+    /// §6.4: `none` bewegt nichts und verbraucht KEINE Zufallszahlen — ein
+    /// Script-RNG ohne Werte würde bei jedem Zugriff panic("exhausted").
+    #[test]
+    fn behavior_none_moves_nothing_and_consumes_no_rng() {
+        let mut w = World::new();
+        let mut n = npc("npc_1", 0.0, 0.0, "normal");
+        n.aggressive = false;
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            Instant::now() + Duration::from_secs(600),
+            wall(),
+            100,
+            20.0,
+        );
+        assert_eq!((w.npcs["npc_1"].x, w.npcs["npc_1"].y), (0.0, 0.0));
+    }
+
+    /// §3 wander: erst Standpause, dann zufälliges Ziel im Kreis — Winkel-
+    /// und Radius-Werte sind durch den Script-RNG exakt bestimmt; ein
+    /// Bewegungsschritt läuft noch im Entscheidungs-Tick; `face` folgt der
+    /// Richtung (§5).
+    #[test]
+    fn wander_waits_then_picks_destination_inside_radius() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = wander_npc_with(1000, 1000, t0);
+        n.behavior.next_move_at = Some(t0 + Duration::from_millis(500));
+        insert(&mut w, n);
+        // Vor Ablauf der Pause: keine Bewegung, kein RNG (leerer Script-RNG).
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0 + Duration::from_millis(100),
+            wall(),
+            100,
+            20.0,
+        );
+        assert_eq!((w.npcs["npc_1"].x, w.npcs["npc_1"].y), (0.0, 0.0));
+        assert_eq!(w.npcs["npc_1"].behavior.phase, BehaviorPhase::Idle);
+        // Nach der Pause: Winkel 0.25 × TAU = +Y, Radius sqrt(0.25) × 4 = 2.
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[0.25, 0.25]),
+            t0 + Duration::from_millis(600),
+            wall(),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        let (dx, dy) = n.behavior.dest.expect("Ziel gewählt");
+        assert!(
+            dx.abs() < 1e-9 && (dy - 2.0).abs() < 1e-9,
+            "Ziel (+Y, r=2), got {dx},{dy}"
+        );
+        assert!(
+            dist(n.home_x, n.home_y, dx, dy) <= 4.0 + 1e-9,
+            "Ziel innerhalb wander_radius (§6.1)"
+        );
+        assert!(
+            (n.x - 0.0).abs() < 1e-9 && (n.y - 0.16).abs() < 1e-9,
+            "got {}",
+            n.y
+        );
+        assert!(
+            (n.face - std::f64::consts::FRAC_PI_2).abs() < 1e-6,
+            "face folgt der Bewegungsrichtung"
+        );
+    }
+
+    /// §3: Ankunft im Moving → Idle mit neuer zufälliger Standpause
+    /// (1 RNG-Wert: min 1000 + 2000 × 0.5 = 2000 ms).
+    #[test]
+    fn wander_arrival_switches_to_idle_with_new_pause() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = wander_npc_with(1000, 3000, t0);
+        n.y = 1.0;
+        n.behavior.phase = BehaviorPhase::Moving;
+        n.behavior.dest = Some((0.0, 1.1));
+        n.behavior.next_move_at = None;
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[0.5]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!(n.behavior.phase, BehaviorPhase::Idle);
+        assert!(n.behavior.dest.is_none());
+        assert!((n.y - 1.1).abs() < 1e-9, "Ziel wird exakt erreicht");
+        assert_eq!(
+            n.behavior.next_move_at,
+            Some(t0 + Duration::from_millis(2000)),
+            "neue Standpause aus idle_roll"
+        );
+    }
+
+    /// §3 patrol: feste Route, Index rückt je Entscheidung weiter und wählt
+    /// nach dem letzten Wegpunkt zyklisch den ersten.
+    #[test]
+    fn patrol_walks_route_cyclically() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = npc("npc_1", 0.0, 0.0, "normal");
+        n.aggressive = false;
+        n.attackable = false;
+        n.behavior = BehaviorState {
+            kind: BehaviorKind::Patrol,
+            patrol_points: vec![(3.0, 0.0), (6.0, 0.0)],
+            idle_min_ms: 0,
+            idle_max_ms: 0,
+            phase: BehaviorPhase::Idle,
+            next_move_at: Some(t0),
+            ..Default::default()
+        };
+        insert(&mut w, n);
+        // Tick 1: Entscheidung Wegpunkt (3,0), Index → 1; Schritt 1.6 m.
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            1000,
+            20.0,
+        );
+        {
+            let n = &w.npcs["npc_1"];
+            assert_eq!(n.behavior.dest, Some((3.0, 0.0)));
+            assert_eq!(n.behavior.patrol_index, 1);
+            assert!((n.x - 1.6).abs() < 1e-9, "got {}", n.x);
+        }
+        // Tick 2: Restdistanz 1.4 < Schrittweite → Ankunft → Idle (Pause 0,
+        // ein RNG-Wert für den Roll).
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[0.0]),
+            t0 + Duration::from_millis(1000),
+            wall(),
+            1000,
+            20.0,
+        );
+        assert_eq!(w.npcs["npc_1"].x, 3.0);
+        assert_eq!(w.npcs["npc_1"].behavior.phase, BehaviorPhase::Idle);
+        // Tick 3: nächster Wegpunkt (6,0), Index wählt zyklisch zurück auf 0.
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0 + Duration::from_millis(2000),
+            wall(),
+            1000,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!(n.behavior.dest, Some((6.0, 0.0)));
+        assert_eq!(
+            n.behavior.patrol_index, 0,
+            "zyklisch: nach dem letzten kommt der erste"
+        );
+    }
+
+    /// §2: ein Kampfziel pausiert das Verhalten vollständig — die
+    /// Combat-Verfolgung (§18/§20) läuft unverändert, Verhaltens-Ziel und
+    /// -Zeitschranke bleiben unangetastet.
+    #[test]
+    fn combat_target_pauses_behavior_without_cancelling_it() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let (mut p, _rx) = player("p1", 100);
+        p.x = 50.0;
+        w.players.insert("p1".into(), p);
+        let mut n = wander_npc_with(1000, 1000, t0);
+        n.behavior.next_move_at = Some(t0); // Pause wäre abgelaufen
+        n.target_id = Some("p1".into()); // aktives Kampfziel → Verhalten pausiert
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert!(
+            (n.x - 0.4).abs() < 1e-9,
+            "Verfolgung unverändert, got {}",
+            n.x
+        );
+        assert_eq!(n.behavior.phase, BehaviorPhase::Idle);
+        assert!(
+            n.behavior.dest.is_none(),
+            "keine Verhaltens-Entscheidung im Kampf"
+        );
+        assert_eq!(
+            n.behavior.next_move_at,
+            Some(t0),
+            "Zeitschranke unangetastet"
+        );
+    }
+
+    /// §2: Rückkehr-Ankunft = Idle an Home, Patrol-Index 0, neue Pause —
+    /// ohne RNG-Verbrauch (leerer Script-RNG als Beweis).
+    #[test]
+    fn return_arrival_resets_behavior_to_idle_at_start() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = npc("npc_1", 5.0, 0.0, "normal");
+        n.status = NpcStatus::Returning;
+        n.behavior = BehaviorState {
+            kind: BehaviorKind::Patrol,
+            patrol_points: vec![(3.0, 0.0), (6.0, 0.0)],
+            idle_min_ms: 2000,
+            idle_max_ms: 2000,
+            phase: BehaviorPhase::Moving,
+            dest: Some((10.0, 10.0)),
+            next_move_at: None,
+            patrol_index: 2,
+            ..Default::default()
+        };
+        insert(&mut w, n);
+        // Return-Schritt 5 m/s × 1 s = 5 m → exakt Home → Ankunft = Reset.
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            1000,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!(n.status, NpcStatus::Alive);
+        assert_eq!(n.behavior.phase, BehaviorPhase::Idle);
+        assert!(n.behavior.dest.is_none());
+        assert_eq!(
+            n.behavior.patrol_index, 0,
+            "Route beginnt nach Rückkehr von vorn"
+        );
+        assert_eq!(
+            n.behavior.next_move_at,
+            Some(t0 + Duration::from_millis(2000))
+        );
+    }
+
+    /// §2: Respawn behält die Content-Konfiguration, startet aber Idle an
+    /// Home mit frischer Pause — kein RNG.
+    #[test]
+    fn respawn_resets_behavior_and_keeps_content_config() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = npc("npc_1", 8.0, 0.0, "normal");
+        n.status = NpcStatus::Dead;
+        n.respawn_after = Some(wall());
+        n.behavior = BehaviorState {
+            kind: BehaviorKind::Wander,
+            wander_radius: 4.0,
+            idle_min_ms: 3000,
+            idle_max_ms: 3000,
+            phase: BehaviorPhase::Moving,
+            dest: Some((8.0, 0.0)),
+            next_move_at: Some(t0),
+            patrol_index: 1,
+            ..Default::default()
+        };
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall() + Duration::from_millis(1),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!(n.status, NpcStatus::Alive);
+        assert_eq!((n.x, n.y), (n.home_x, n.home_y), "Respawn an Home");
+        assert_eq!(
+            n.behavior.kind,
+            BehaviorKind::Wander,
+            "Content-Konfiguration bleibt"
+        );
+        assert_eq!(n.behavior.wander_radius, 4.0);
+        assert_eq!(n.behavior.phase, BehaviorPhase::Idle);
+        assert!(n.behavior.dest.is_none());
+        assert_eq!(n.behavior.patrol_index, 0);
+        assert_eq!(
+            n.behavior.next_move_at,
+            Some(t0 + Duration::from_millis(3000))
+        );
+    }
+
+    /// §4: Loader-Validierung — unbekannte Typen, ungültiges JSON, zu
+    /// wenige Wegpunkte, Radius-Clamp, Pausen-Vertauschung; Rückfall ist
+    /// immer stillstehen, der NPC bleibt benutzbar.
+    #[test]
+    fn build_npcs_validates_behavior_content() {
+        let defs = [def_row("m1")];
+        let spawns = [
+            {
+                let mut s = spawn_row(1);
+                s.behavior = Some("Spazieren".into());
+                s
+            },
+            {
+                let mut s = spawn_row(2);
+                s.behavior = Some("wander".into());
+                s
+            },
+            {
+                let mut s = spawn_row(3);
+                s.behavior = Some("wander".into());
+                s.wander_radius = Some(50.0);
+                s
+            },
+            {
+                let mut s = spawn_row(4);
+                s.behavior = Some("wander".into());
+                s.wander_radius = Some(-2.0);
+                s
+            },
+            {
+                let mut s = spawn_row(5);
+                s.idle_min_ms = Some(9000);
+                s.idle_max_ms = Some(1000);
+                s
+            },
+            {
+                let mut s = spawn_row(6);
+                s.behavior = Some("patrol".into());
+                s.patrol_json = Some("[[3,0],[6,0]]".into());
+                s
+            },
+            {
+                let mut s = spawn_row(7);
+                s.behavior = Some("patrol".into());
+                s.patrol_json = Some("[[3,0],[20,0]]".into());
+                s
+            },
+            {
+                let mut s = spawn_row(8);
+                s.behavior = Some("patrol".into());
+                s.patrol_json = Some("quatsch".into());
+                s
+            },
+        ];
+        let built = build_npcs(&defs, &spawns, &[], &npc_cfg());
+        let b = |id: i64| {
+            built
+                .get(&npc_id(id))
+                .expect("Spawn gebaut")
+                .behavior
+                .clone()
+        };
+        assert_eq!(b(1).kind, BehaviorKind::None, "unbekanntes behavior → none");
+        assert_eq!(
+            b(2).wander_radius,
+            5.0,
+            "Default: min(home 5, 0.9×leash 13.5)"
+        );
+        assert_eq!(
+            (b(2).idle_min_ms, b(2).idle_max_ms),
+            (4000, 12000),
+            "Config-Defaults"
+        );
+        assert_eq!(b(3).wander_radius, 13.5, "clamp auf 0.9 × leash");
+        assert_eq!(b(4).wander_radius, 0.0, "negativ → 0");
+        assert_eq!(
+            (b(5).idle_min_ms, b(5).idle_max_ms),
+            (1000, 9000),
+            "min > max → vertauscht"
+        );
+        let p6 = b(6);
+        assert_eq!(p6.kind, BehaviorKind::Patrol);
+        assert_eq!(p6.patrol_points, vec![(3.0, 0.0), (6.0, 0.0)]);
+        assert_eq!(
+            b(7).kind,
+            BehaviorKind::None,
+            "< 2 gültige Wegpunkte → none"
+        );
+        assert!(
+            b(7).patrol_points.is_empty(),
+            "unbenutzbare Route wird geleert"
+        );
+        assert_eq!(b(8).kind, BehaviorKind::None, "ungültiges JSON → none");
+    }
+
+    /// §5: `face` liegt auf STATE (broadcast_state) — reine Darstellung,
+    /// kein neuer Nachrichtentyp.
+    #[test]
+    fn broadcast_state_carries_face() {
+        let mut w = World::new();
+        let (p, mut rx) = player("a", 100);
+        w.players.insert("a".into(), p);
+        let mut n = npc("npc_1", 1.0, 0.0, "normal");
+        n.face = 1.25;
+        insert(&mut w, n);
+        broadcast_state(&mut w, "npc_1", 20.0);
+        let m = rx.try_recv().expect("STATE-Frame");
+        assert!(m.contains("\"face\":1.25"), "face liegt auf STATE, got {m}");
     }
 }

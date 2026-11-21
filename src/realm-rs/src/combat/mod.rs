@@ -1637,6 +1637,8 @@ mod tests {
             effects: Vec::new(),
             cooldowns: std::collections::BTreeMap::new(),
             active_cast: None,
+            face: 0.0,
+            behavior: Default::default(),
         }
     }
 

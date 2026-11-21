@@ -841,6 +841,8 @@ mod tests {
             effects: Vec::new(),
             cooldowns: BTreeMap::new(),
             active_cast: None,
+            face: 0.0,
+            behavior: Default::default(),
         }
     }
 

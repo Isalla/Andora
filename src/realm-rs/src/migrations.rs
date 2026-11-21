@@ -335,8 +335,8 @@ mod tests {
     /// Lifecycle-Metadaten-Migration (021), Händler-Migration (022) und
     /// des atomaren Trade-Commit-Nachweises (023) sowie des Serverautoritat-
     /// wetter-Migration (027), der Briefkasten-Positions-Migration (028),
-    /// der Ausrüstungs-Achsen-Migration (029) und der Rassetabellen-Migration
-    /// mit Startwertmatrix (030).
+    /// der Ausrüstungs-Achsen-Migration (029), der Rassetabellen-Migration
+    /// mit Startwertmatrix (030) und der NPC-Verhaltens-Migration (031).
     /// Nur Dateiebene — es wird keine Migration ausgeführt und keine
     /// Datenbank berührt.
     #[test]
@@ -346,11 +346,11 @@ mod tests {
         let nums: Vec<u32> = files.iter().map(|f| f.num).collect();
         assert_eq!(
             nums,
-            (1..=30).collect::<Vec<_>>(),
-            "Migrationen 001–030 lückenlos"
+            (1..=31).collect::<Vec<_>>(),
+            "Migrationen 001–031 lückenlos"
         );
         let last = files.last().expect("mindestens eine Migration");
-        assert_eq!((last.num, last.tag.as_str()), (30, "race_definitions"));
-        assert_eq!(last.file, "030_race_definitions.sql");
+        assert_eq!((last.num, last.tag.as_str()), (31, "npc_behavior"));
+        assert_eq!(last.file, "031_npc_behavior.sql");
     }
 }

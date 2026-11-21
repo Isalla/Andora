@@ -228,6 +228,15 @@ pub struct NpcCfg {
     pub return_speed: f64,
     /// Intervall in ms zwischen periodischen Persistenz-Flushes.
     pub persist_interval_ms: u64,
+    /// Verhaltens-Geschwindigkeit je move_speed (docs/NPC_Verhalten.md §7):
+    /// Wander-/Patrol-Tempo = `move_speed` × Faktor. Vorläufiger Balancingwert.
+    pub wander_speed_factor: f64,
+    /// Untergrenze der Standpause in ms, sofern Content nichts setzt
+    /// (docs/NPC_Verhalten.md §7).
+    pub idle_min_ms: u64,
+    /// Obergrenze der Standpause in ms, sofern Content nichts setzt
+    /// (docs/NPC_Verhalten.md §7).
+    pub idle_max_ms: u64,
 }
 
 /// Spieler-Persistenz Stufe B (docs/Player_Persistenz.md §33/§34/§37):
@@ -507,6 +516,11 @@ pub fn npc_config(env: &HashMap<String, String>) -> NpcCfg {
         no_link_ms: num1(env, "NPC_NO_LINK_MS", 5000),
         return_speed: numf(env, "NPC_RETURN_SPEED", 5.0),
         persist_interval_ms: num1(env, "NPC_PERSIST_INTERVAL_MS", 30000),
+        // Stehverhalten (docs/NPC_Verhalten.md §7) — vorläufige Defaults,
+        // je Spawn per Content-Spalten (Migration 031) übersteuerbar.
+        wander_speed_factor: numf(env, "NPC_WANDER_SPEED_FACTOR", 0.4),
+        idle_min_ms: num1(env, "NPC_IDLE_MIN_MS", 4000),
+        idle_max_ms: num1(env, "NPC_IDLE_MAX_MS", 12000),
     }
 }
 
