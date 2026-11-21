@@ -1179,6 +1179,10 @@ pub struct NpcSpawnRow {
     pub idle_max_ms: Option<i64>,
     /// Patrol-Route als JSON-Feld von [x, y]-Paaren (None → keine Route).
     pub patrol_json: Option<String>,
+    /// Flucht unter diesem Prozentanteil der Max-HP im Kampf
+    /// (docs/NPC_Verhalten.md §13, Migration 032): gültig 1–99;
+    /// None/außerhalb → flieht nie (Loader validiert warnend).
+    pub flee_below_pct: Option<i32>,
 }
 
 /// Lädt alle Monster-Definitionen (Content-Schicht).
@@ -1218,7 +1222,7 @@ pub async fn load_npc_definitions(pool: &Pool<MySql>) -> Result<Vec<NpcDefRow>, 
         .collect())
 }
 
-/// DB-Zeile für `load_npc_spawns` (16 Spalten; sqlx-Tupel-Limit ist 16,
+/// DB-Zeile für `load_npc_spawns` (17 Spalten; sqlx-Tupel-Limit ist 16,
 /// daher strukturbasierte Zeile wie `NpcDefSqlRow`).
 #[derive(Debug, Clone)]
 struct NpcSpawnSqlRow {
@@ -1238,6 +1242,8 @@ struct NpcSpawnSqlRow {
     idle_min_ms: Option<i32>,
     idle_max_ms: Option<i32>,
     patrol_json: Option<String>,
+    /// TINYINT in der DB (Migration 032); sqlx dekodiert das als i8.
+    flee_below_pct: Option<i8>,
 }
 
 impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for NpcSpawnSqlRow {
@@ -1260,6 +1266,7 @@ impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for NpcSpawnSqlRow {
             idle_min_ms: row.try_get("idle_min_ms")?,
             idle_max_ms: row.try_get("idle_max_ms")?,
             patrol_json: row.try_get("patrol_json")?,
+            flee_below_pct: row.try_get("flee_below_pct")?,
         })
     }
 }
@@ -1270,7 +1277,7 @@ pub async fn load_npc_spawns(pool: &Pool<MySql>) -> Result<Vec<NpcSpawnRow>, Str
     let rows = sqlx::query_as::<_, NpcSpawnSqlRow>(
         "SELECT id, monster_id, zone_id, home_x, home_y, home_radius, leash_radius, \
          attackable, aggressive, respawn_ms, pack_id, \
-         behavior, wander_radius, idle_min_ms, idle_max_ms, patrol_json \
+         behavior, wander_radius, idle_min_ms, idle_max_ms, patrol_json, flee_below_pct \
          FROM monster_spawns ORDER BY id",
     )
     .persistent(false)
@@ -1296,6 +1303,7 @@ pub async fn load_npc_spawns(pool: &Pool<MySql>) -> Result<Vec<NpcSpawnRow>, Str
             idle_min_ms: r.idle_min_ms.map(|v| v as i64),
             idle_max_ms: r.idle_max_ms.map(|v| v as i64),
             patrol_json: r.patrol_json,
+            flee_below_pct: r.flee_below_pct.map(|v| v as i32),
         })
         .collect())
 }

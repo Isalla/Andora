@@ -315,15 +315,26 @@ In diesem Auftrag wird **keine Clientimplementierung** festgelegt.
 
 ---
 
-## 15. Gameplay-Auswirkungen (bewusst offen)
+## 15. Gameplay-Auswirkungen (teilweise entschieden – Rest bewusst offen)
 
-Es wird **nicht** festgelegt, ob Wetter oder Tageszeit später Auswirkungen haben auf:
+Drei Verknüpfungen sind **umgesetzt** (serverautoritativ im Realm; Grundlage
+`Kampfsystem.md` §§18–21, Wetter-Migration 027):
 
-* Kampf
-* Sichtweite
+* **Aggro-/Erkennungsradius:** Wetterfaktoren (Nebel/Sturm) verkleinern den
+  Aggro-Radius von Kreaturen – der Client entscheidet das nie.
+* **Sichtweite:** der Around-Of-Fetch-Radius (was ein Spieler über welche
+  Entfernung überhaupt sieht) wird vom Wetterfaktor verkleinert.
+* **Respawnzeiten:** die Wetter-Respawn-Komponente skaliert die effektive
+  Respawn-Dauer von Gegnern (Contentwerte bleiben die Basis).
+
+Für die folgenden Punkte ist **weiterhin nicht festgelegt**, ob Wetter oder
+Tageszeit Auswirkungen haben:
+
+* Kampf (Schadens-/Heilungsregeln)
 * Bewegung
-* Spawnraten
-* Monster
+* Spawnraten (Mengen, nicht Zeiten)
+* Monster-Verhaltenspläne (nachtaktiv, Ruhe bei Sturm – Richtung bereits
+  notiert in `NPC_Verhalten.md` §9/§10 Punkt 2)
 * Ressourcen
 * Quests
 * Events

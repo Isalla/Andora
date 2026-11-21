@@ -96,14 +96,16 @@ pub enum BehaviorPhase {
 /// (docs/NPC_Verhalten.md §6.1: Wandern löst nie allein Evade/Return aus).
 pub const WANDER_LEASH_FACTOR: f64 = 0.9;
 
-/// Stehverhalten: Content-Definition (Typ, Radius, Pausen, Route) plus
-/// RAM-only-Laufzeit (Phase, Ziel, Timer, Patrol-Index) —
-/// docs/NPC_Verhalten.md §3/§8. Wird aus `monster_spawns` (Migration 031)
-/// über `build_npcs` validiert aufgebaut; die Laufzeit ist nie persistiert.
+/// Stehverhalten: Content-Definition (Typ, Radius, Pausen, Route, Flucht-
+/// schwelle) plus RAM-only-Laufzeit (Phase, Ziel, Timer, Patrol-Index,
+/// Flucht-Flag) — docs/NPC_Verhalten.md §3/§8 und Teil II. Wird aus
+/// `monster_spawns` (Migrationen 031 + 032) über `build_npcs` validiert
+/// aufgebaut; die Laufzeit ist nie persistiert.
 #[derive(Debug, Clone)]
 pub struct BehaviorState {
     pub kind: BehaviorKind,
-    /// Wander-Kreis-Radius um Home (bereits auf 0.9 × leash geclampt).
+    /// Wander-Kreis-Radius um das Wander-Zentrum (bereits auf 0.9 × leash
+    /// geclampt; Zentrum je nach Pack-Zugehörigkeit Home oder Lager-Punkt).
     pub wander_radius: f64,
     /// Standpause-Untergrenze in ms (min <= max, vom Loader ggf. vertauscht).
     pub idle_min_ms: u64,
@@ -111,11 +113,26 @@ pub struct BehaviorState {
     pub idle_max_ms: u64,
     /// Patrol-Route (absolute Weltkoordinaten, nur gültige Wegpunkte).
     pub patrol_points: Vec<(f64, f64)>,
+    /// Harte Obergrenze jedes Verhaltens-Ziels als Abstand von der je NPC
+    /// eigenen Home-Position (0,9 × leash_radius; docs/NPC_Verhalten.md §6.1).
+    /// Default unendlich, damit von Hand gesetzte Test-Fixtures nicht
+    /// unbeabsichtigt clampt; `build_behavior` setzt immer den echten Wert.
+    pub cap: f64,
+    /// Wander-Zentrum (Solo: Home-Position; Wandern im Pack: Lager-Punkt =
+    /// Home des Anführers, docs/NPC_Verhalten.md §12).
+    pub camp: (f64, f64),
+    /// Flucht-Schwelle in Prozent der Max-HP (Content, Migration 032;
+    /// 0 = flieht nie; Boss/Named immer 0, docs/NPC_Verhalten.md §13).
+    pub flee_pct: u8,
     // Laufzeit (RAM only)
     pub phase: BehaviorPhase,
     pub dest: Option<(f64, f64)>,
     pub next_move_at: Option<Instant>,
     pub patrol_index: usize,
+    /// Aktive Flucht (Kampf-Schicht, docs/NPC_Verhalten.md §13): sticky,
+    /// solange das Ziel existiert; wird vom Kampf-Zweig in `npc_tick`
+    /// gesetzt/geprüft, vom Verhaltens-Zweig nie berührt.
+    pub fleeing: bool,
 }
 
 impl Default for BehaviorState {
@@ -126,10 +143,14 @@ impl Default for BehaviorState {
             idle_min_ms: 0,
             idle_max_ms: 0,
             patrol_points: Vec::new(),
+            cap: f64::INFINITY,
+            camp: (0.0, 0.0),
+            flee_pct: 0,
             phase: BehaviorPhase::Idle,
             dest: None,
             next_move_at: None,
             patrol_index: 0,
+            fleeing: false,
         }
     }
 }
@@ -371,11 +392,13 @@ fn parse_patrol_points(spawn: &db::NpcSpawnRow, cap: f64) -> Vec<(f64, f64)> {
     out
 }
 
-/// Verhaltens-Zustand aus Spawn-Content aufbauen (docs/NPC_Verhalten.md §4):
-/// Defaults aus `NpcCfg` (Pausen) bzw. Home-/Leash-Geometrie (Radius),
-/// Clamps und Vertauschungen warnend, Rückfall `none`. Die Laufzeit startet
-/// im Idle ohne Termin — der erste Tick setzt die erste Standpause.
-fn build_behavior(spawn: &db::NpcSpawnRow, npc_cfg: &NpcCfg) -> BehaviorState {
+/// Verhaltens-Zustand aus Spawn-Content aufbauen (docs/NPC_Verhalten.md §4
+/// und Teil II): Defaults aus `NpcCfg` (Pausen) bzw. Home-/Leash-Geometrie
+/// (Radius, Kappe, Solo-Lagerpunkt), Clamps und Vertauschungen warnend,
+/// Rückfall `none`. Die Laufzeit startet im Idle ohne Termin — der erste
+/// Tick setzt die erste Standpause. `def_kind` steuert die Boss-/Named-
+/// Flucht-Ausnahme (§13).
+fn build_behavior(spawn: &db::NpcSpawnRow, npc_cfg: &NpcCfg, def_kind: &str) -> BehaviorState {
     let cap = spawn.leash_radius * WANDER_LEASH_FACTOR;
     let wander_radius = match spawn.wander_radius {
         Some(v) if v.is_finite() && v >= 0.0 => {
@@ -422,17 +445,39 @@ fn build_behavior(spawn: &db::NpcSpawnRow, npc_cfg: &NpcCfg) -> BehaviorState {
         patrol_points.clear();
         kind = BehaviorKind::None;
     }
+    // Flucht-Schwelle (docs/NPC_Verhalten.md §13, Migration 032): gültig 1–99;
+    // Boss/Named ignoriert die Angabe stets (Boss-Reset bleibt die einzige
+    // Rückkehr-Mechanik, Boss-System.md).
+    let mut flee_pct: u8 = 0;
+    if let Some(v) = spawn.flee_below_pct {
+        if !(1..=99).contains(&v) {
+            log::warn!(
+                "Spawn {}: flee_below_pct {v} außerhalb 1–99 → Flucht aus",
+                spawn.id
+            );
+        } else if def_kind == "boss" || def_kind == "named" {
+            log::warn!(
+                "Spawn {}: flee_below_pct {v} bei Art '{def_kind}' ignoriert (flieht nie)",
+                spawn.id
+            );
+        } else {
+            flee_pct = v as u8;
+        }
+    }
     BehaviorState {
         kind,
         wander_radius,
         idle_min_ms: idle_min,
         idle_max_ms: idle_max,
         patrol_points,
+        cap,
+        camp: (spawn.home_x, spawn.home_y),
+        flee_pct,
         ..Default::default()
     }
 }
 
-/// Baut aus Content (Definitions + Spawns, Migration 009 + 031) und dem
+/// Baut aus Content (Definitions + Spawns, Migration 009 + 031 + 032) und dem
 /// persistenten Zustand (monster_instances) die NPC-Instanzen.
 ///
 /// State-Regeln (dokumentiert in docs/Kampfsystem.md §21/Boss-System.md §6):
@@ -469,7 +514,7 @@ pub fn build_npcs(
             .unwrap_or_else(|| default_respawn_ms(&def.kind));
         let attackable = spawn.attackable.unwrap_or(def.attackable);
         let aggressive = spawn.aggressive.unwrap_or(def.aggressive);
-        let behavior = build_behavior(spawn, npc_cfg);
+        let behavior = build_behavior(spawn, npc_cfg, &def.kind);
 
         let mut n = Npc {
             id: npc_id(spawn.id),
@@ -537,6 +582,36 @@ pub fn build_npcs(
         }
         npcs.insert(n.id.clone(), n);
     }
+    // Lager-Punkte für wandernde Packs (docs/NPC_Verhalten.md §12): Zentrum
+    // ist die Home-Position des Anführers (kleinster Spawn-Key des Packs,
+    // unabhängig vom Status). Solo-Spawns, Patrol-Packs und Packs mit nur
+    // einem Mitglied behalten die eigene Home-Position (V1-Verhalten).
+    let mut pack_members: std::collections::BTreeMap<String, Vec<i64>> = Default::default();
+    for spawn in spawns {
+        if let Some(p) = &spawn.pack_id {
+            pack_members.entry(p.clone()).or_default().push(spawn.id);
+        }
+    }
+    let mut camps: Vec<(String, (f64, f64))> = Vec::new();
+    for n in npcs.values() {
+        if n.behavior.kind != BehaviorKind::Wander {
+            continue;
+        }
+        if let Some(members) = n.pack_id.as_ref().and_then(|p| pack_members.get(p)) {
+            if let Some(&leader) = members.iter().min() {
+                if members.len() >= 2 {
+                    if let Some(l) = npcs.get(&npc_id(leader)) {
+                        camps.push((n.id.clone(), (l.home_x, l.home_y)));
+                    }
+                }
+            }
+        }
+    }
+    for (id, camp) in camps {
+        if let Some(n) = npcs.get_mut(&id) {
+            n.behavior.camp = camp;
+        }
+    }
     npcs
 }
 
@@ -560,9 +635,11 @@ pub fn expire_overrides(world: &mut World, now: Instant) {
 ///
 /// Reihenfolge (deterministisch, `now` + `wall_now` injizierbar):
 ///   1. Kontext-Überschreibungen auslaufen lassen (§19)
-///   2. Respawn: tote NPCs, deren Timer abgelaufen ist, auferstehen lassen (§21)
+///   2. Respawn: tote NPCs, deren Timer abgelaufen ist, auferstehen lassen
+///      (§21), mit Respawn-Streuung innerhalb home_radius (V2, §14)
 ///   3. Evade/Return: kehrenden NPCs bewegen; Ankunft = voller Reset (§20)
-///   4. Aggro aus Entfernung + Verfolgung; Angriff aufs Ziel (§18/§21),
+///   4. Aggro aus Entfernung + Verfolgung; Angriff aufs Ziel (§18/§21);
+///      Flucht unter Content-Schwelle ersetzt Verfolgung/Angriff (V2, §13),
 ///      danach Stehverhalten: Idle/Wander/Patrol für Alive-NPCs ohne
 ///      Ziel (docs/NPC_Verhalten.md — niedrigprioritärster
 ///      Bewegungstreiber, läuft nur ohne Kampfziel)
@@ -583,27 +660,45 @@ pub fn npc_tick(
 ) {
     expire_overrides(world, now);
 
-    // 2) Respawn.
-    for n in world.npcs.values_mut() {
-        if n.status == NpcStatus::Dead {
-            let ready = n.respawn_after.is_some_and(|r| wall_now >= r);
-            if ready {
-                n.status = NpcStatus::Alive;
-                n.hp = n.max_hp;
-                n.x = n.home_x;
-                n.y = n.home_y;
-                n.target_id = None;
-                n.no_link_since = None;
-                n.return_started_at = None;
-                n.respawn_after = None;
-                n.claimed_by = None; // Boss neu → wieder frei claimbar.
-                n.last_attack = now;
-                // Combat V3: vollständiger Reset (Effekte, Cooldowns) (§20).
-                crate::combat::effects::clear_all(&mut n.effects);
-                crate::combat::cooldowns::reset_all(&mut n.cooldowns);
-                n.active_cast = None;
-                // Verhalten: an Home, Idle, Route von vorn (NPC_Verhalten §2/§3).
-                n.behavior.reset_idle(now);
+    // 2) Respawn — Keys sortiert, damit die Respawn-Streuung (V2, §14) ihre
+    //    Zufallszahlen in deterministischer Reihenfolge verbraucht (§6.5).
+    let mut respawn_ids: Vec<String> = world
+        .npcs
+        .values()
+        .filter(|n| n.status == NpcStatus::Dead && n.respawn_after.is_some_and(|r| wall_now >= r))
+        .map(|n| n.id.clone())
+        .collect();
+    respawn_ids.sort();
+    for id in &respawn_ids {
+        if let Some(n) = world.npcs.get_mut(id) {
+            n.status = NpcStatus::Alive;
+            n.hp = n.max_hp;
+            n.x = n.home_x;
+            n.y = n.home_y;
+            n.target_id = None;
+            n.no_link_since = None;
+            n.return_started_at = None;
+            n.respawn_after = None;
+            n.claimed_by = None; // Boss neu → wieder frei claimbar.
+            n.last_attack = now;
+            // Combat V3: vollständiger Reset (Effekte, Cooldowns) (§20).
+            crate::combat::effects::clear_all(&mut n.effects);
+            crate::combat::cooldowns::reset_all(&mut n.cooldowns);
+            n.active_cast = None;
+            // Verhalten: an Home, Idle, Route von vorn (NPC_Verhalten §2/§3);
+            // Flucht-Flag aus (§13).
+            n.behavior.reset_idle(now);
+            n.behavior.fleeing = false;
+            // Respawn-Streuung (docs/NPC_Verhalten.md §14): zufälliger Punkt
+            // innerhalb home_radius × Faktor — genau zwei RNG-Werte, und nur
+            // dann, wenn Faktor und Radius > 0 (sonst bit-exakt alter Weg,
+            // null RNG; home_radius = 0 hält Bosse punktscharf).
+            let jitter = npc_cfg.respawn_jitter.clamp(0.0, 1.0);
+            if jitter > 0.0 && n.home_radius > 0.0 {
+                let ang = rng.next().clamp(0.0, 1.0) * std::f64::consts::TAU;
+                let r = rng.next().clamp(0.0, 1.0).sqrt() * n.home_radius * jitter;
+                n.x = n.home_x + ang.cos() * r;
+                n.y = n.home_y + ang.sin() * r;
             }
         }
     }
@@ -635,8 +730,10 @@ pub fn npc_tick(
                 crate::combat::cooldowns::reset_all(&mut n.cooldowns);
                 n.active_cast = None;
                 // Verhalten: Rückkehr-Ankunft = Idle an Home, Patrol-Index 0
-                // (docs/NPC_Verhalten.md §2.3); kein RNG-Verbrauch.
+                // (docs/NPC_Verhalten.md §2.3); kein RNG-Verbrauch. Flucht
+                // endet mit dem Kampf-Reset (§13).
                 n.behavior.reset_idle(now);
+                n.behavior.fleeing = false;
                 returned.push(id.clone());
             }
         }
@@ -655,6 +752,14 @@ pub fn npc_tick(
         .map(|n| n.id.clone())
         .collect();
     for id in &ids {
+        // Kampfziel weg → Flucht-Flag erlischt harmlos (§13: es haftet nur,
+        // solange das Ziel existiert; für die Dauer gilt: kein Zurück in den
+        // Angriff durch Nachschaden).
+        if let Some(n) = world.npcs.get_mut(id) {
+            if n.target_id.is_none() {
+                n.behavior.fleeing = false;
+            }
+        }
         // Immutable Read.
         let (has_target, want_aggro) = {
             let n = world.npcs.get(id).unwrap();
@@ -700,7 +805,16 @@ pub fn npc_tick(
                     } else {
                         let t = world.players.get(tid).unwrap();
                         let d = dist(n.x, n.y, t.x, t.y);
-                        if d <= n.attack_range {
+                        // Flucht (§13, Monster V2): unter der Content-Schwelle
+                        // flieht der NPC Richtung Home statt zu verfolgen oder
+                        // anzugreifen; attackable und target_id bleiben unverändert.
+                        let flees = n.behavior.fleeing
+                            || (n.behavior.flee_pct > 0
+                                && (n.hp.max(0) as i64) * 100
+                                    <= (n.behavior.flee_pct as i64) * n.max_hp.max(1) as i64);
+                        if flees {
+                            (n.target_id.clone(), Some(("flee".to_string(), false)))
+                        } else if d <= n.attack_range {
                             let within = now
                                 .checked_duration_since(n.last_attack)
                                 .map(|e| {
@@ -725,7 +839,42 @@ pub fn npc_tick(
         }
         match action {
             (Some(tid), Some((verb, strike))) => {
-                if verb == "chase" {
+                if verb == "flee" {
+                    // Flucht (docs/NPC_Verhalten.md §13): geradlinig Richtung
+                    // Home mit Fluchttempo, kein Angriff; Ankunft = vollständiger
+                    // Kampf-Reset wie bei Evade/Return (§20). Kein RNG, kein
+                    // no_link-Zähler (der Kampf endet an Home oder durch Tod).
+                    let mut arrived = false;
+                    if let Some(n) = world.npcs.get_mut(id) {
+                        n.behavior.fleeing = true;
+                        let step =
+                            n.move_speed * npc_cfg.flee_speed_factor * (tick_ms as f64 / 1000.0);
+                        let (nx, ny) = move_toward(n.x, n.y, n.home_x, n.home_y, step);
+                        let (ddx, ddy) = (nx - n.x, ny - n.y);
+                        if ddx != 0.0 || ddy != 0.0 {
+                            n.face = ddy.atan2(ddx);
+                        }
+                        n.x = nx;
+                        n.y = ny;
+                        if n.is_at_home() {
+                            n.hp = n.max_hp; // volle Regeneration (§13/§20)
+                            n.target_id = None;
+                            n.no_link_since = None;
+                            n.return_started_at = None;
+                            n.claimed_by = None;
+                            n.last_attack = now;
+                            crate::combat::effects::clear_all(&mut n.effects);
+                            crate::combat::cooldowns::reset_all(&mut n.cooldowns);
+                            n.active_cast = None;
+                            n.behavior.reset_idle(now);
+                            n.behavior.fleeing = false;
+                            arrived = true;
+                        }
+                    }
+                    if arrived {
+                        broadcast_state(world, id, aofb);
+                    }
+                } else if verb == "chase" {
                     // Bewegung aufs Ziel.
                     let step = {
                         let n = world.npcs.get(id).unwrap();
@@ -788,6 +937,24 @@ pub fn npc_tick(
     //    Kampf (§18/§20) hat Vorrang — mit target_id pausiert das Verhalten
     //    vollständig. Deterministisch über aufsteigenden Instanz-Key;
     //    RNG nur bei echten Entscheidungen (§6.4/§6.5).
+    //    Rudel-Patrouille (§11): Anführer je Pack ist der kleinste
+    //    Instanz-Key unter den LEBENDEN Patrol-Mitgliedern; fällt er weg,
+    //    rückt im nächsten Tick automatisch der nächste nach.
+    let mut pack_patrol_leader: std::collections::BTreeMap<String, String> = Default::default();
+    for n in world.npcs.values() {
+        if n.status == NpcStatus::Alive
+            && n.behavior.kind == BehaviorKind::Patrol
+            && n.pack_id.is_some()
+        {
+            let p = n.pack_id.clone().unwrap_or_default();
+            match pack_patrol_leader.get(&p) {
+                Some(cur) if cur <= &n.id => {}
+                _ => {
+                    pack_patrol_leader.insert(p, n.id.clone());
+                }
+            }
+        }
+    }
     let mut behavior_ids: Vec<String> = world
         .npcs
         .values()
@@ -800,8 +967,23 @@ pub fn npc_tick(
         .collect();
     behavior_ids.sort();
     for id in behavior_ids {
+        // Follower in der Rudel-Patrouille: Anführer-Position mitgeben (der
+        // Anführer läuft in sortierter Reihenfolge ggf. schon im selben Tick
+        // voran — seine Position ist dann aktuell).
+        let follow: Option<(f64, f64)> = {
+            let n = world.npcs.get(&id).unwrap();
+            match (&n.pack_id, n.behavior.kind) {
+                (Some(p), BehaviorKind::Patrol) => pack_patrol_leader
+                    .get(p)
+                    .filter(|leader| *leader != &n.id)
+                    .and_then(|l| world.npcs.get(l))
+                    .filter(|l| l.status == NpcStatus::Alive)
+                    .map(|l| (l.x, l.y)),
+                _ => None,
+            }
+        };
         if let Some(n) = world.npcs.get_mut(&id) {
-            behavior_step(n, npc_cfg, rng, now, tick_ms);
+            behavior_step(n, npc_cfg, rng, now, tick_ms, follow);
         }
     }
 
@@ -908,29 +1090,69 @@ pub fn npc_tick(
     }
 }
 
-/// Ein Verhaltens-Schritt eines NPCs (docs/NPC_Verhalten.md §3).
+/// Ein Verhaltens-Schritt eines NPCs (docs/NPC_Verhalten.md §3, Teil II).
 ///
 /// Zustandsmaschine `Idle ⇄ Moving`:
 ///   - Idle ohne Zeitschranke (Neustart, Kampf-Reset) → Pause neu setzen,
 ///     kein RNG-Verbrauch;
 ///   - Idle mit abgelaufener Zeitschranke → neues Ziel entscheiden
-///     (wander: 2 RNG-Werte für Winkel/Radius; patrol: nächster Wegpunkt,
-///     zyklisch) → Moving, Bewegung noch im selben Tick;
+///     (wander: 2 RNG-Werte für Winkel/Radius um den Lager-Punkt bzw. die
+///     Home-Position; patrol: nächster Wegpunkt, zyklisch) → Moving,
+///     Bewegung noch im selben Tick;
 ///   - Moving → geradliniger Schritt mit `move_speed × wander_speed_factor`;
 ///     `face` folgt der Bewegungsrichtung; Ankunft → Idle mit zufälliger
 ///     Standpause (1 RNG-Wert).
 ///
-/// Die Verhaltens-Ziele liegen durch Loader-Clamp (§4/§6) stets innerhalb
-/// von 0.9 × leash_radius — Wandern löst niemals allein Evade/Return aus.
+/// Rudel-Patrouille (§11): ist `follow` gesetzt, ist dieser NPC Follower
+/// einer Kolonne — er läuft geradlinig auf die Anführer-Position zu, sobald
+/// der Abstand größer als `NPC_FOLLOW_SPACING` ist, und steht sonst. Kein
+/// eigener Routenindex, keine Pause, **kein RNG-Verbrauch**; das Ziel wird
+/// auf die je eigene 0,9 × leash-Kappe begrenzt (§6.1).
+///
+/// Die Verhaltens-Ziele liegen durch Loader-Clamp (§4/§6) und Kappe-
+/// Projektion stets innerhalb von 0.9 × leash_radius — Wandern löst niemals
+/// allein Evade/Return aus.
 fn behavior_step(
     n: &mut Npc,
     npc_cfg: &NpcCfg,
     rng: &mut dyn CombatRng,
     now: Instant,
     tick_ms: u64,
+    follow: Option<(f64, f64)>,
 ) {
     let b = &mut n.behavior;
     if b.kind == BehaviorKind::None {
+        return;
+    }
+    if let Some((lx, ly)) = follow {
+        // Follower-Anschluss (§11): volle move_speed (sonst schließen sich
+        // Löcher nie), Ziel auf die eigene Kappe projiziert; innerhalb des
+        // Abstandes steht der Follower.
+        let cap = b.cap;
+        let (dx, dy) = {
+            let dl = dist(lx, ly, n.home_x, n.home_y);
+            if dl <= cap {
+                (lx, ly)
+            } else if dl > 1e-9 {
+                (
+                    n.home_x + (lx - n.home_x) / dl * cap,
+                    n.home_y + (ly - n.home_y) / dl * cap,
+                )
+            } else {
+                return;
+            }
+        };
+        if dist(n.x, n.y, dx, dy) <= npc_cfg.follow_spacing {
+            return;
+        }
+        let step = n.move_speed * (tick_ms as f64 / 1000.0);
+        let (nx, ny) = move_toward(n.x, n.y, dx, dy, step);
+        let (ddx, ddy) = (nx - n.x, ny - n.y);
+        if ddx != 0.0 || ddy != 0.0 {
+            n.face = ddy.atan2(ddx);
+        }
+        n.x = nx;
+        n.y = ny;
         return;
     }
     if b.phase == BehaviorPhase::Idle {
@@ -950,7 +1172,15 @@ fn behavior_step(
                 let ang = rng.next().clamp(0.0, 1.0) * std::f64::consts::TAU;
                 // sqrt verteilt Punkte gleichmäßig über die Kreisfläche.
                 let r = rng.next().clamp(0.0, 1.0).sqrt() * b.wander_radius;
-                (n.home_x + ang.cos() * r, n.home_y + ang.sin() * r)
+                let (mut px, mut py) = (b.camp.0 + ang.cos() * r, b.camp.1 + ang.sin() * r);
+                // Lager-Punkte (§12) können außerhalb der eigenen Kappe
+                // liegen → Ziel auf 0,9 × leash um Home projektieren (§6.1).
+                let dp = dist(px, py, n.home_x, n.home_y);
+                if dp > b.cap && dp > 1e-9 {
+                    px = n.home_x + (px - n.home_x) / dp * b.cap;
+                    py = n.home_y + (py - n.home_y) / dp * b.cap;
+                }
+                (px, py)
             }
             BehaviorKind::Patrol => {
                 if b.patrol_points.is_empty() {
@@ -1060,6 +1290,12 @@ mod tests {
             wander_speed_factor: 0.4,
             idle_min_ms: 4000,
             idle_max_ms: 12000,
+            flee_speed_factor: 1.15,
+            follow_spacing: 2.5,
+            // Fixtures halten die Streuung aus — bestehende Combat-/
+            // Respawn-Tests bleiben dadurch bit-exakt (null RNG beim
+            // Respawn); die Streuung selbst hat eigene Tests mit Faktor 1.
+            respawn_jitter: 0.0,
         }
     }
 
@@ -1612,6 +1848,7 @@ mod tests {
             idle_min_ms: None,
             idle_max_ms: None,
             patrol_json: None,
+            flee_below_pct: None,
         }
     }
 
@@ -2038,5 +2275,410 @@ mod tests {
         broadcast_state(&mut w, "npc_1", 20.0);
         let m = rx.try_recv().expect("STATE-Frame");
         assert!(m.contains("\"face\":1.25"), "face liegt auf STATE, got {m}");
+    }
+
+    // ------------------------------------------------------------------
+    // Monster-Verhalten V2 (docs/NPC_Verhalten.md Teil II)
+    // ------------------------------------------------------------------
+
+    /// §11 Kolonne: der Follower rückt mit voller move_speed auf den
+    /// Anführer auf (Tick 100 ms → 0,4 m), steht innerhalb des Abstandes
+    /// still und verlässt nie die eigene Leash-Kappe — alles OHNE
+    /// RNG-Verbrauch (leerer Script-RNG als Beweis).
+    #[test]
+    fn pack_patrol_follower_closes_up_without_rng() {
+        let t0 = Instant::now();
+        let patrol_idle_far = || BehaviorState {
+            kind: BehaviorKind::Patrol,
+            patrol_points: vec![(5.0, 0.0), (7.0, 0.0)],
+            idle_min_ms: 4000,
+            idle_max_ms: 4000,
+            next_move_at: Some(t0 + Duration::from_secs(600)),
+            ..Default::default()
+        };
+        // Szenario 1: Abstand 10 m > 2,5 m → ein Schritt von 0,4 m.
+        let mut w = World::new();
+        let mut leader = npc("npc_4", 10.0, 0.0, "normal");
+        leader.pack_id = Some("p1".into());
+        leader.behavior = patrol_idle_far();
+        let mut follower = npc("npc_5", 0.0, 0.0, "normal");
+        follower.pack_id = Some("p1".into());
+        follower.behavior = patrol_idle_far();
+        insert(&mut w, leader);
+        insert(&mut w, follower);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        assert!(
+            (w.npcs["npc_5"].x - 0.4).abs() < 1e-9,
+            "got {}",
+            w.npcs["npc_5"].x
+        );
+        assert_eq!(w.npcs["npc_4"].x, 10.0, "Anführer in Idle-Pause");
+        // Szenario 2: innerhalb NPC_FOLLOW_SPACING (2,5 m) → kein Schritt.
+        let mut w = World::new();
+        let mut leader = npc("npc_4", 1.0, 0.0, "normal");
+        leader.pack_id = Some("p1".into());
+        leader.behavior = patrol_idle_far();
+        let mut follower = npc("npc_5", 0.0, 0.0, "normal");
+        follower.pack_id = Some("p1".into());
+        follower.behavior = patrol_idle_far();
+        insert(&mut w, leader);
+        insert(&mut w, follower);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        assert_eq!((w.npcs["npc_5"].x, w.npcs["npc_5"].y), (0.0, 0.0));
+        // Szenario 3: Anführer außerhalb der eigenen Kappe (2,0 m) → Ziel
+        // wird auf die Kappe projektiert, der Follower überschreitet sie nie.
+        // Hier gilt ein Abstand von 0,5 m (Konfig), damit der projektierte
+        // Zielpunkt (2,0) außerhalb des Stehabstands liegt.
+        let mut w = World::new();
+        let mut leader = npc("npc_4", 20.0, 0.0, "normal");
+        leader.pack_id = Some("p1".into());
+        leader.behavior = patrol_idle_far();
+        let mut follower = npc("npc_5", 0.0, 0.0, "normal");
+        follower.pack_id = Some("p1".into());
+        follower.behavior = BehaviorState {
+            cap: 2.0,
+            ..patrol_idle_far()
+        };
+        insert(&mut w, leader);
+        insert(&mut w, follower);
+        let mut cfg3 = npc_cfg();
+        cfg3.follow_spacing = 0.5;
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &cfg3,
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_5"];
+        assert!((n.x - 0.4).abs() < 1e-9, "Schritt zur Kappe, got {}", n.x);
+        assert!(
+            dist(n.home_x, n.home_y, n.x, n.y) <= 2.0 + 1e-9,
+            "Kappe hält (§6.1)"
+        );
+    }
+
+    /// §11: ist der kleinste Key tot, übernimmt der nächste lebende
+    /// Patrol-Key und läuft die eigene Route weiter (Patrol-Entscheidung
+    /// ohne RNG).
+    #[test]
+    fn dead_leader_promotes_next_patrol_member() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut first = npc("npc_1", 0.0, 0.0, "normal");
+        first.pack_id = Some("p1".into());
+        first.status = NpcStatus::Dead;
+        first.behavior = BehaviorState {
+            kind: BehaviorKind::Patrol,
+            patrol_points: vec![(5.0, 0.0), (7.0, 0.0)],
+            ..Default::default()
+        };
+        let mut second = npc("npc_2", 0.0, 0.0, "normal");
+        second.pack_id = Some("p1".into());
+        second.behavior = BehaviorState {
+            kind: BehaviorKind::Patrol,
+            patrol_points: vec![(5.0, 0.0), (7.0, 0.0)],
+            next_move_at: Some(t0),
+            ..Default::default()
+        };
+        insert(&mut w, first);
+        insert(&mut w, second);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            1000,
+            20.0,
+        );
+        let n = &w.npcs["npc_2"];
+        assert_eq!(n.behavior.dest, Some((5.0, 0.0)), "übernimmt als Anführer");
+        assert!(
+            (n.x - 1.6).abs() < 1e-9,
+            "Schritt 4.0 × 0.4 × 1 s, got {}",
+            n.x
+        );
+    }
+
+    /// §13: unter der Flucht-Schwelle mit aktivem Ziel flieht der NPC
+    /// Richtung Home (Tempo move_speed × 1.15), greift NICHT an, behält
+    /// Ziel und Angriffsbarkeit und dreht `face` in Fluchtrichtung.
+    #[test]
+    fn flee_triggers_toward_home_and_suppresses_attack() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let (mut p, _rx) = player("p1", 100);
+        p.x = 8.3; // in Reichweite — ohne Flucht wäre hier ein Angriff
+        w.players.insert("p1".into(), p);
+        let mut n = npc("npc_1", 0.0, 0.0, "normal"); // Home (0,0), home_radius 5 …
+        n.x = 8.0; // … NPC steht 8 m weg (außerhalb home_radius) und flieht
+        n.hp = 20; // 20 % ≤ Schwelle 30 %
+        n.target_id = Some("p1".into());
+        n.last_attack = t0 - Duration::from_secs(10); // Angriffs-Cooldown frei
+        n.behavior.flee_pct = 30;
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!(w.players["p1"].hp, 100, "kein Angriff während Flucht");
+        assert!(
+            (n.x - 7.54).abs() < 1e-9,
+            "4.0 × 1.15 × 0.1 s Richtung Home, got {}",
+            n.x
+        );
+        assert!(n.behavior.fleeing, "Flucht aktiv und sticky");
+        assert_eq!(n.target_id.as_deref(), Some("p1"), "Ziel bleibt (§13)");
+        assert!(n.attackable, "Fliehender bleibt angreifbar (§13)");
+        assert!(
+            (n.face - std::f64::consts::PI).abs() < 1e-6,
+            "face in Fluchtrichtung (−X), got {}",
+            n.face
+        );
+    }
+
+    /// §13: Ankunft an Home = vollständiger Kampf-Reset wie bei Evade/Return
+    /// (volle HP, Ziel weg, Idle, Flucht-Flag aus) — Broadcast inklusive.
+    #[test]
+    fn flee_arrival_at_home_fully_resets_combat() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let (mut p, _rx) = player("p1", 100);
+        p.x = 0.5;
+        w.players.insert("p1".into(), p);
+        let mut n = npc("npc_1", 0.0, 0.0, "normal"); // Home (0,0) …
+        n.x = 0.2; // … NPC steht knapp davor und landet im gleichen Tick
+        n.hp = 10;
+        n.target_id = Some("p1".into());
+        n.behavior.flee_pct = 30;
+        n.behavior.fleeing = true;
+        // Idle-Terminal des Resets explizit setzen (Fixture-Default wäre 0):
+        // Ankunft = Idle mit erster Standpause ab now (wie §3).
+        n.behavior.idle_min_ms = 4000;
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall(),
+            1000,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!((n.x, n.y), (0.0, 0.0), "landet exakt an Home");
+        assert_eq!(n.hp, n.max_hp, "volle Regeneration wie §20");
+        assert!(n.target_id.is_none(), "Kampf endet an Home");
+        assert!(!n.behavior.fleeing, "Flucht-Flag aus");
+        assert_eq!(n.behavior.phase, BehaviorPhase::Idle);
+        assert_eq!(
+            n.behavior.next_move_at,
+            Some(t0 + Duration::from_millis(4000))
+        );
+    }
+
+    fn def_row_kind(id: &str, kind: &str) -> db::NpcDefRow {
+        let mut d = def_row(id);
+        d.kind = kind.into();
+        d
+    }
+
+    /// §13/§4: Content-Validierung der Flucht-Schwelle — nur `normal`-Arten
+    /// mit Wert 1–99 übernehmen; Boss/Named und Werte außerhalb warnen auf
+    /// „flieht nie“ zurück.
+    #[test]
+    fn build_npcs_validates_flee_content() {
+        let defs = [
+            def_row_kind("m1", "normal"),
+            def_row_kind("m2", "named"),
+            def_row_kind("m3", "boss"),
+        ];
+        let mut s = |id: i64, monster: &str, flee: Option<i32>| {
+            let mut r = spawn_row(id);
+            r.monster_id = monster.into();
+            r.flee_below_pct = flee;
+            r
+        };
+        let spawns = [
+            s(11, "m1", Some(30)),
+            s(12, "m2", Some(30)),
+            s(13, "m3", Some(30)),
+            s(14, "m1", Some(150)),
+            s(15, "m1", Some(-5)),
+            s(16, "m1", Some(0)),
+            s(17, "m1", None),
+        ];
+        let built = build_npcs(&defs, &spawns, &[], &npc_cfg());
+        let f = |id: i64| {
+            built
+                .get(&npc_id(id))
+                .expect("Spawn gebaut")
+                .behavior
+                .flee_pct
+        };
+        assert_eq!(f(11), 30, "normal übernimmt gültige Schwelle");
+        assert_eq!(f(12), 0, "Named flieht nie");
+        assert_eq!(f(13), 0, "Boss flieht nie");
+        assert_eq!(f(14), 0, "> 99 → aus");
+        assert_eq!(f(15), 0, "negativ → aus");
+        assert_eq!(f(16), 0, "0 = aus wie NULL");
+        assert_eq!(f(17), 0, "NULL = aus");
+    }
+
+    /// §14: Respawn-Streuung setzt genau zwei RNG-Werte und hält den Punkt
+    /// innerhalb home_radius × Faktor (Winkel 0.25 × TAU = +Y,
+    /// Radius √0.25 × 5 × 1 = 2.5).
+    #[test]
+    fn respawn_jitter_consumes_two_rng_within_home_radius() {
+        let t0 = Instant::now();
+        let mut cfg = npc_cfg();
+        cfg.respawn_jitter = 1.0;
+        let mut w = World::new();
+        let mut n = npc("npc_1", 8.0, 0.0, "normal");
+        n.status = NpcStatus::Dead;
+        n.respawn_after = Some(wall());
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &cfg,
+            &mut ScriptedRng::from(&[0.25, 0.25]),
+            t0,
+            wall() + Duration::from_millis(1),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!(n.status, NpcStatus::Alive);
+        assert!((n.x - 8.0).abs() < 1e-9, "cos(π/2) ≈ 0, got {}", n.x);
+        assert!((n.y - 2.5).abs() < 1e-9, "sin(π/2) × 2.5, got {}", n.y);
+        assert!(
+            dist(n.home_x, n.home_y, n.x, n.y) <= 5.0 + 1e-9,
+            "innerhalb home_radius (§14)"
+        );
+    }
+
+    /// §14/§6.4: Faktor 0 (und Radius 0) → exakt Home und KEIN RNG-Verbrauch
+    /// (leerer Script-RNG als Beweis) — bit-exakter V1-Weg.
+    #[test]
+    fn respawn_without_jitter_stays_exact_and_uses_no_rng() {
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = npc("npc_1", 8.0, 0.0, "normal");
+        n.status = NpcStatus::Dead;
+        n.respawn_after = Some(wall());
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(), // Fixture-Default respawn_jitter = 0.0
+            &mut ScriptedRng::from(&[]),
+            t0,
+            wall() + Duration::from_millis(1),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        assert_eq!((n.x, n.y), (n.home_x, n.home_y), "Faktor 0 = exakt Home");
+        assert!(!n.behavior.fleeing, "Respawn löscht auch das Flucht-Flag");
+    }
+
+    /// §12: wandernde Pack-Mitglieder bekommen die Home des Anführers als
+    /// Lager-Punkt; Solos behalten die eigene Home. Ein Ziel außerhalb der
+    /// eigenen Kappe wird auf 0,9 × leash projektiert (§6.1/§12).
+    #[test]
+    fn pack_wander_uses_camp_and_clamps_destination() {
+        let defs = [def_row("m1")];
+        let mut mk = |id: i64, hx: f64, hy: f64, pack: Option<&str>| {
+            let mut r = spawn_row(id);
+            r.behavior = Some("wander".into());
+            r.home_x = hx;
+            r.home_y = hy;
+            r.pack_id = pack.map(str::to_string);
+            r
+        };
+        let spawns = [
+            mk(21, 10.0, 10.0, Some("p1")),
+            mk(22, 14.0, 10.0, Some("p1")),
+            mk(23, 0.0, 0.0, None),
+        ];
+        let built = build_npcs(&defs, &spawns, &[], &npc_cfg());
+        let camp = |id: i64| built.get(&npc_id(id)).expect("Spawn gebaut").behavior.camp;
+        assert_eq!(camp(21), (10.0, 10.0), "Anführer: eigene Home");
+        assert_eq!(
+            camp(22),
+            (10.0, 10.0),
+            "Pack-Mitglied: Lager = Anführer-Home"
+        );
+        assert_eq!(camp(23), (0.0, 0.0), "Solo: eigene Home wie V1");
+        // Projektion: fernes Lager (100,100), Kappe 13,5 → das Ziel liegt auf
+        // der Kappe in Richtung Lager (45°), nie dahinter (§6.1/§12).
+        let t0 = Instant::now();
+        let mut w = World::new();
+        let mut n = npc("npc_1", 0.0, 0.0, "normal");
+        n.aggressive = false;
+        n.behavior = BehaviorState {
+            kind: BehaviorKind::Wander,
+            wander_radius: 5.0,
+            idle_min_ms: 1000,
+            idle_max_ms: 1000,
+            cap: 13.5,
+            camp: (100.0, 100.0),
+            next_move_at: Some(t0),
+            ..Default::default()
+        };
+        insert(&mut w, n);
+        npc_tick(
+            &mut w,
+            &combat_cfg(),
+            &npc_cfg(),
+            &mut ScriptedRng::from(&[0.0, 0.0]),
+            t0,
+            wall(),
+            100,
+            20.0,
+        );
+        let n = &w.npcs["npc_1"];
+        let (dx, dy) = n.behavior.dest.expect("Ziel gewählt");
+        let on_cap = 13.5 / 2.0_f64.sqrt(); // 45°-Richtung, exakt auf der Kappe
+        assert!(
+            (dx - on_cap).abs() < 1e-9 && (dy - on_cap).abs() < 1e-9,
+            "auf die Kappe projektiert, got {dx},{dy}"
+        );
+        assert!(
+            dist(n.home_x, n.home_y, dx, dy) <= 13.5 + 1e-9,
+            "Kappe hält (§6.1)"
+        );
     }
 }

@@ -2465,6 +2465,9 @@ pub(crate) mod tests {
             wander_speed_factor: 0.4,
             idle_min_ms: 4000,
             idle_max_ms: 12000,
+            flee_speed_factor: 1.15,
+            follow_spacing: 2.5,
+            respawn_jitter: 0.0,
         }
     }
 

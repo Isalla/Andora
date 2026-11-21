@@ -237,6 +237,15 @@ pub struct NpcCfg {
     /// Obergrenze der Standpause in ms, sofern Content nichts setzt
     /// (docs/NPC_Verhalten.md §7).
     pub idle_max_ms: u64,
+    /// Fluchttempo je move_speed (docs/NPC_Verhalten.md §13/§16):
+    /// Flucht = `move_speed` × Faktor. Vorläufiger Balancingwert.
+    pub flee_speed_factor: f64,
+    /// Follower-Abstand zum Pack-Anführer in Metern (docs/NPC_Verhalten.md
+    /// §11/§16): darunter steht die Kolonne.
+    pub follow_spacing: f64,
+    /// Respawn-Streuung als Anteil von home_radius (docs/NPC_Verhalten.md
+    /// §14/§16): 0 = exakt Home wie vor V2.
+    pub respawn_jitter: f64,
 }
 
 /// Spieler-Persistenz Stufe B (docs/Player_Persistenz.md §33/§34/§37):
@@ -521,6 +530,11 @@ pub fn npc_config(env: &HashMap<String, String>) -> NpcCfg {
         wander_speed_factor: numf(env, "NPC_WANDER_SPEED_FACTOR", 0.4),
         idle_min_ms: num1(env, "NPC_IDLE_MIN_MS", 4000),
         idle_max_ms: num1(env, "NPC_IDLE_MAX_MS", 12000),
+        // Monster-Verhalten V2 (docs/NPC_Verhalten.md §16) — vorläufige
+        // Defaults; Flucht-Schwelle selbst ist Content (Migration 032).
+        flee_speed_factor: numf(env, "NPC_FLEE_SPEED_FACTOR", 1.15),
+        follow_spacing: numf(env, "NPC_FOLLOW_SPACING", 2.5),
+        respawn_jitter: numf(env, "NPC_RESPAWN_JITTER", 0.5),
     }
 }
 
