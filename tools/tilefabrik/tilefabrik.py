@@ -59,11 +59,17 @@ def load_spec(path):
                 full = prompt + ", " + vorgaben.get("stil_icon", "")
                 w0, h0 = 768, 768
             elif klasse == "bauteil":
-                full = ("seamless horizontally tileable facade texture, straight on side view, "
-                        + prompt + ", " + vorgaben.get("stil_wand", "")
-                        + ", filling entire frame, no ground, no sky, no windows, no doors, "
-                          "no objects, no text")
-                w0, h0 = 1024, 512
+                if e.get("typ") == "tuerblatt":
+                    full = (prompt + ", straight on front view, " + vorgaben.get("stil_wand", "")
+                            + ", filling entire frame from top to bottom, no wall, no doorframe, "
+                              "no ground, no shadow, no handle close to edges, no text")
+                    w0, h0 = 512, 1024
+                else:
+                    full = ("seamless horizontally tileable facade texture, straight on side view, "
+                            + prompt + ", " + vorgaben.get("stil_wand", "")
+                            + ", filling entire frame, no ground, no sky, no windows, no doors, "
+                              "no objects, no text")
+                    w0, h0 = 1024, 512
             else:
                 full = prompt + ", " + vorgaben.get("stil_sprite", "") + SPRITE_END_EXTRA
                 w0, h0 = 1024, 1024
@@ -395,7 +401,8 @@ def ink_fuer(name):
 
 
 # ── Baukasten: Wand-/Dach-Geometrie (UO-Modell, Doku §6) ─────────────────────
-WAND_H = 52                      # Wandhoehe in final-px (~1.6 Rautenhoehen)
+WAND_H = 64                      # Wandhoehe in final-px (~2 Rautenhoehen, ~2.3 Helden):
+                                 # aussen soll das Haus ein normales Haus sein, kein Dachplug
 WHQ = WAND_H * Q
 
 
@@ -456,15 +463,40 @@ def wand_segment(tex_img, seite="ne", fenster=False, tuer=False):
     if tuer:
         du = np.abs(u - 0.5)
         bogen = 0.30 + (np.clip(du - 0.13, 0, None) / 0.06) ** 2 * 0.16
-        offen = m & (du < 0.19) & (v > bogen)
-        a2 = alpha.astype(np.int16); a2[offen] = 0
-        alpha = np.clip(a2, 0, 255).astype(np.uint8)
-        linie = outline_mask(offen.astype(np.int8)) & m
-        rgb[linie] = 0.8 * np.array((48, 34, 24), np.float32) + 0.2 * rgb[linie]
+        off = m & (du < 0.19) & (v > bogen)         # Durchgangsöffnung im Rahmen
+        f = np.clip((v - 0.80) / 0.20, 0, 1)[..., None]
+        rgb[off] = ((0.07 + 0.20 * f) * np.array((205, 175, 145), np.float32))[off]
+        rahmen = m & (du < 0.245) & (v > bogen - 0.055) & ~off
+        rgb[rahmen] = 0.80 * np.array((88, 58, 36), np.float32) + 0.20 * rgb[rahmen]
+        rk = outline_mask(rahmen.astype(np.int8)) & m
+        rgb[rk] *= 0.62
     unten = m & (v > 0.965); oben = m & (v < 0.030)
     rgb[unten] *= 0.70; rgb[oben] *= 1.08
     kante = m & ((u < 0.010) | (u > 0.990))
     rgb[kante] = 0.55 * np.array(INK, np.float32) + 0.45 * rgb[kante]
+    out = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), alpha])
+    return Image.fromarray(out, "RGBA").resize((TW, TH + WAND_H), Image.LANCZOS)
+
+
+def tuerblatt_segment(tex_img, seite="se"):
+    """Türblatt als eigenes bewegliches Teil (Nutzer 14.12.): kein Loch-Running
+    durchs Holz. sitzt im selben Anker wie das Wandsegment und füllt exakt die
+    Öffnung der Wand-Variante 'tuer' (Rahmen bleibt in der Wand). Der Client
+    kann es öffnen/schließen; geometrisch wie das Wandsegment auf schräger
+    Rautenebene gesamplet."""
+    tf = np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS), Image.LANCZOS)).astype(np.float32)
+    u, v, m = _uv_wand(seite)
+    du = np.abs(u - 0.5)
+    bogen = 0.30 + (np.clip(du - 0.13, 0, None) / 0.06) ** 2 * 0.16
+    fl = m & (du < 0.186) & (v > bogen + 0.014) & (v < 0.982)
+    uu = np.clip((u - 0.314) / 0.372, 0, 1)
+    vv = np.clip((v - bogen - 0.014) / (0.982 - bogen - 0.014), 0, 1)
+    rgb = sample_tex(tf, uu, vv).copy()
+    unten = fl & (v > 0.94); oben = fl & (vv < 0.07)
+    rgb[unten] *= 0.72; rgb[oben] *= 1.07
+    rand = outline_mask(fl.astype(np.int8)) & m
+    rgb[rand] = 0.80 * np.array((40, 26, 16), np.float32) + 0.20 * rgb[rand]
+    alpha = (fl * 255).astype(np.uint8)
     out = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), alpha])
     return Image.fromarray(out, "RGBA").resize((TW, TH + WAND_H), Image.LANCZOS)
 
@@ -508,31 +540,34 @@ def mal_dachflaeche(canvas, p0, p1, apex, tf, tint=1.0):
 
 
 def dach_kappe_felder(n0, e0, s0, w0, rh, ohang=0.07):
-    """Huellhorner nach außen/unterschieben + Firstpunkt; liefert (C,[4 Kantenpaare],apex)."""
+    """Traufecken gleichmäßig nach außen schieben (Dachüberstand) + Spitze
+    rh über der Traufmitte; liefert (C,[4 Kantenpaare],apex)."""
     cx = (n0[0] + e0[0] + s0[0] + w0[0]) / 4
     cy = (n0[1] + e0[1] + s0[1] + w0[1]) / 4
     def out(p):
-        return (cx + (p[0] - cx) * (1 + ohang), cy + (p[1] - cy) * (1 + ohang * 0.5) + 6 * Q)
+        return (cx + (p[0] - cx) * (1 + ohang), cy + (p[1] - cy) * (1 + ohang))
     n, e, s, w = out(n0), out(e0), out(s0), out(w0)
     apex = (cx, cy - rh)
     return [w, n, e, s], apex
 
 
 def dach_kappe(tex_img, nx, ny):
-    """Freistehendes Dachstueck fuer nx*ny Rauten (Walm/Pyramide), Anker = Fussmitte.
-    Trauf-Ueberstand U (Kacheln) ueber die Grundflaeche hinaus — daecke liegen wie
-    echte Daecher auf den Wandkoepfen auf und verdecken auch die Eckpfosten."""
-    U = 0.35
+    """Freistehendes Walm-Dach fuer nx*ny Rauten. Anker = Grundriss-Mittelpunkt
+    auf Wandkopf-Hoehe (Traufebene); die vier Traufecken liegen (mit
+    Ueberstand ohang) auf den Grundriss-Ecken, die Spitze steigt rh darueber
+    auf. So bleibt die Suedwand unter der Traufe sichtbar — von aussen ein
+    normales Haus (Nutzer 14.12.)."""
     tf = dach_tex_feld(tex_img)
-    rh = int((18 + 5 * (nx + ny)) * Q)
-    HW = int((nx + ny + 2 * U) * IWE // 4) + 3 * Q
-    HH = rh + int((nx + ny + 2 * U) * IHE // 4) + 3 * Q
+    rh = int((14 + 5 * (nx + ny)) * Q)
+    A, B = nx + ny, nx - ny       # Diagonal-Hälften des Grundrisses (Q-Pixel)
+    HW = int(A * IWE // 4 * 1.18) + 3 * Q
+    HH = rh + int(A * IHE // 4 * 1.18) + 3 * Q
     canvas = np.zeros((2 * HH + IHE // 2, 2 * HW, 4), np.float32)
-    cx, cy = HW, HH
-    n0 = (cx, cy)
-    e0 = (cx + (nx + U) * IWE // 2, cy + (nx + U) * IHE // 2)
-    s0 = (cx + (nx - ny) * IWE // 2, cy + (nx + ny + 2 * U) * IHE // 2)
-    w0 = (cx - (ny + U) * IWE // 2, cy + (ny + U) * IHE // 2)
+    cx, cy = HW, HH               # (cx, cy) = Grundrissmitte auf Traufebene
+    n0 = (cx - B * IWE // 8 * 2, cy - A * IHE // 8 * 2)
+    e0 = (cx + A * IWE // 8 * 2, cy + B * IHE // 8 * 2)
+    s0 = (cx + B * IWE // 8 * 2, cy + A * IHE // 8 * 2)
+    w0 = (cx - A * IWE // 8 * 2, cy - B * IHE // 8 * 2)
     eck, apex = dach_kappe_felder(n0, e0, s0, w0, rh)
     for a, b, t in ((eck[3], eck[0], 0.92), (eck[0], eck[1], 1.0),
                     (eck[3], eck[2], 0.78), (eck[2], eck[1], 0.88)):
@@ -568,6 +603,12 @@ def build_bauteile(rohdir, bauteil_jobs, outdir):
                     stuecke[nm], anker[nm] = st, None
         elif j["typ"] == "dach":
             dach_tex[j["name"]] = im
+        elif j["typ"] == "tuerblatt":
+            for seite in ("nw", "ne", "sw", "se"):
+                st = tuerblatt_segment(im, seite)
+                nm = f"{j['name']}_{seite}"
+                st.save(os.path.join(od, nm + ".png"))
+                stuecke[nm], anker[nm] = st, None
     if dach_tex:
         dt = next(iter(dach_tex.values()))
         for (nx, ny) in [(x, y) for x in (2, 3, 4) for y in (2, 3, 4)]:
@@ -1065,12 +1106,17 @@ def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pf
         seg = stuecke.get(nm) or stuecke.get(f"{wname}_{seite}")
         if seg:
             a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
+        if v == "tuer":                        # bewegliches Türblatt in den Rahmen
+            tb = stuecke.get(f"tuerblatt_{seite}")
+            if tb:
+                a.alpha_composite(tb, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
     if pfosten:
         for (cx, cy) in _block_ecken(gx, gy):
             a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H - 1))
     if dachimg:
-        a.alpha_composite(dachimg, (ox + PX(1, 1) + TW // 2 - dachank[0],
-                                    oy + PY(1, 1) - WAND_H - dachank[1]))
+        # Anker = Grundrissmitte auf Traufebene → Dach sitzt exakt auf den Wänden
+        a.alpha_composite(dachimg, (ox + PX(1, 1) + (gx - gy) * (TW // 4) + TW // 2 - dachank[0],
+                                    oy + PY(1, 1) + (gx + gy) * (TH // 4) - WAND_H - dachank[1]))
 
 
 def vorschau_bauwerke(stuecke, tiles, wand_tex, dach_tex, pfosten, path):
@@ -1198,19 +1244,26 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
     # — Panel A: aussen —
     a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     boden(a, innen=False)
-    plan = []
+    plan = []                          # Rand-Kranz wie _zeichne_gebaeude: je
+    for i in range(GY):                # Rautenkante ein Segment an der Kanten-
+        plan += [(1, i + 1, "nw", ""),  # ecke (tx,ty), nicht auf der Diagonale
+                 (GX, i + 1, "se", "tuer" if i == 1 else "")]
     for i in range(GX):
-        plan += [(i, i, "nw", ""), (i, i, "se", "tuer" if i == 1 else "")]
-    for i in range(GY):
-        plan += [(i, i, "ne", ""), (i, i, "sw", "fenster" if i == 2 else "")]
-    for (bx, by, seite, var) in sorted(plan, key=lambda z: (z[0] + z[1])):
+        plan += [(i + 1, 1, "ne", ""),
+                 (i + 1, GY, "sw", "fenster" if i == 2 else "")]
+    for (tx, ty, seite, var) in sorted(plan, key=lambda z: (z[0] + z[1])):
         seg = st(seite, var)
         if seg:
-            a.alpha_composite(seg, (ox + PX(bx + 1, by + 1), oy + PY(bx + 1, by + 1) - WAND_H))
+            a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
+        if var == "tuer":                        # geschlossenes Türblatt im Rahmen (außen)
+            tb = stuecke.get(f"tuerblatt_{seite}")
+            if tb:
+                a.alpha_composite(tb, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
     pfosten_kranz(a)
     dach, ank = stuecke["dach_4x4"], anker["dach_4x4"]
-    a.alpha_composite(dach, (ox + PX(1, 1) + TW // 2 - ank[0], oy + PY(1, 1) - WAND_H - ank[1]))
-    ImageDraw.Draw(a).text((8, ph - 24), "aussen: Dach drauf, Tuer steht offen",
+    a.alpha_composite(dach, (ox + PX(1, 1) + (GX - GY) * (TW // 4) + TW // 2 - ank[0],
+                             oy + PY(1, 1) + (GX + GY) * (TH // 4) - WAND_H - ank[1]))
+    ImageDraw.Draw(a).text((8, ph - 24), "aussen: normales Haus — Tuerblatt schliesst den Rahmen",
                            font=font(14), fill=(70, 54, 40, 255))
     sheet.alpha_composite(a, (12, 60))
     # — Panel B: innen (Spieler im Gebaeude) —

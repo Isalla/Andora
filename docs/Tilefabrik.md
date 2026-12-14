@@ -180,13 +180,20 @@ Bauregeln:
    * Boden: ganz normale 64×32-Kacheln (Diele, Platte) — dieselbe
      Kachel-Maschine wie Außenböden.
    * Wand: Segment = eine Rautenkante (64 px), Varianten `standard`,
-     `fenster`, `tuer` (Durchlass offen, TürSprite separat), dazu
-     Eckpfosten; zwei Ausrichtungen (Nordkante, Ostkante).
-   * Dach: Kappe je Grundfläche (Walm-/Pyramidendach, aus Schindel-Textur
-     affin geschert) — eigenes Teil, ausblendbar; mit echtem Trauf-Überstand
-     über die Grundfläche hinaus (80 % einer Kachel), damit Wände und
-     Eckpfosten überall unter dem Dach liegen und nichts aus der Silhouette
-     ragt (Bauproblem 14.12., Fix in `dach_kappe`).
+     `fenster`, `tuer` — bei `tuer` ein **holzgerahmter Durchgang mit dunklem
+     Innenverlauf** in der Wand (kein Loch: das Türblatt ist ein eigenes
+     Teil), dazu Eckpfosten; zwei Ausrichtungen (Nordkante, Ostkante).
+   * Türblatt (`typ = "tuerblatt"`): **bewegliches Einzelteil** im Rahmen
+     (Nutzer, 14.12.: „Türrahmen ja, fest gemalte Tür nein — sonst rennt man
+     durch eine geschlossene Tür“). Derselbe Rauten-UV-Zuschnitt wie beim
+     Wandsegment, identischer Anker; der Client öffnet/schließt es
+     (`tuerblatt_segment`, eigene Rohbild-Senkrechttextur).
+   * Dach: Kappe je Grundfläche als **echtes Walmdach**: die vier
+     Traufecken liegen auf den Grundrissecken **auf Wandoberkante**, die
+     Spitze steigt darüber auf; Anker = Grundrissmitte auf Traufebene, ~7 %
+     Traufüberstand. Die vorderen Wände bleiben unter der Traufe sichtbar —
+     von außen ein normales Haus (Nutzer, 14.12./15.12.; Fix in
+     `dach_kappe`/`dach_kappe_felder`).
    * Möbel: Einzel-Sprites wie Deko, Anker = Kachelmitte.
 2. **Geometrie deterministisch:** Die KI liefert nur **Material**
    (Fassaden-/Schindelseitenansicht, fugenlos horizontal; Möbel-Einzelbild).
@@ -237,6 +244,13 @@ Bauregeln:
    (~28 px hoch). Möbel bekommen je Eintrag eine Zielhöhe in Bildschirmpixeln
    (`groesse`), nicht aus der Feldfläche hochgerechnet — eine Truhe ist kniehoch,
    ein Regal kopfhoch, sonst wirken Räume wie Puppenstuben.
+
+7. **Außenwirkung (Nutzer, 14.12.2026):** „Von außen soll das Haus wie ein
+   normales Haus aussehen; erst wenn man durch die Tür rein geht, sieht man
+   das Innere.“ Daraus: Wandhöhe `WAND_H = 64` px (~2.3 Helden, kein
+   Sockelbau), Walmdach auf Wandkopf (siehe 1.), Türblatt schließt den
+   Rahmen von außen (siehe 1.), und die Innenansicht erscheint erst durch
+   den Ausblend-Vertrag (siehe 3.) — Demo links/rechts in `vorschau_haus.png`.
 
 ## 7. Bau- und Landschafts-Sets — prozedurale Montage (Nutzer, 14.12.2026)
 

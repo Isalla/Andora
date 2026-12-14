@@ -65,6 +65,12 @@ prompt   = "roof covering seen flat from the side as a slope, neat overlapping r
 breite   = 1024
 hoehe    = 512
 
+[bauteil.tuerblatt]
+typ      = "tuerblatt"                # bewegliches Türblatt (§6): steht im Rahmen
+prompt   = "vertical rustic dark oak wooden door planks texture, vertical boards with iron bands, fantasy tavern entrance door surface, weathered warm brown wood"
+breite   = 1024
+hoehe    = 1024
+
 # ── Moebel: Einzel-Sprites wie Deko, Anker = Kachel ─────────────────────────
 [moebel.tisch]
 prompt  = "one single round wooden tavern table with thick legs, warm honey oak"
