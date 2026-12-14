@@ -16,7 +16,7 @@ Benutzung:
   tilefabrik.py --spec specs/andora.toml --out DIR [--only boden.sand,...]
                 [--dry-run] [--queue|--build|--all]
 """
-import argparse, hashlib, json, math, os, sys, time, tomllib
+import argparse, hashlib, json, math, os, re, sys, time, tomllib
 import urllib.parse, urllib.request
 from collections import deque, OrderedDict
 
@@ -30,7 +30,7 @@ INK = (74, 54, 38)
 FOAM = (240, 247, 242)
 ROCKLINE = (58, 46, 36)
 PARCH = (250, 246, 232)
-KLASSEN = ("boden", "flora", "gebaeude", "gegenstand", "icon")
+KLASSEN = ("boden", "flora", "gebaeude", "gegenstand", "icon", "bauteil", "moebel")
 TEXTUR_PREFIX = "seamless tileable repeating texture, straight top-down view, "
 TEXTUR_END = ", filling entire frame, even soft daylight, no border, no objects, no text"
 SPRITE_END_EXTRA = ""
@@ -54,23 +54,33 @@ def load_spec(path):
                 prefix = ("seamless tileable repeating texture, " + ansicht + ", "
                           if ansicht else TEXTUR_PREFIX)
                 full = prefix + prompt + ", " + vorgaben.get("stil_boden", "") + TEXTUR_END
-                size = 1024
+                w0, h0 = 1024, 1024
             elif klasse == "icon":
                 full = prompt + ", " + vorgaben.get("stil_icon", "")
-                size = 768
+                w0, h0 = 768, 768
+            elif klasse == "bauteil":
+                full = ("seamless horizontally tileable facade texture, straight on side view, "
+                        + prompt + ", " + vorgaben.get("stil_wand", "")
+                        + ", filling entire frame, no ground, no sky, no windows, no doors, "
+                          "no objects, no text")
+                w0, h0 = 1024, 512
             else:
                 full = prompt + ", " + vorgaben.get("stil_sprite", "") + SPRITE_END_EXTRA
-                size = 1024
+                w0, h0 = 1024, 1024
             seed = e.get("seed")
             if seed is None:  # spec-stabil aus dem Abschnittnamen ableiten
                 seed = int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % 2**31
             jobs[key] = {
-                "klasse": klasse, "name": name,
+                "klasse": klasse, "name": name, "typ": e.get("typ", ""),
                 "prompt": " ".join(full.split()),
-                "w": round_dim(e.get("breite", size)), "h": round_dim(e.get("hoehe", size)),
+                "w": round_dim(e.get("breite", w0)), "h": round_dim(e.get("hoehe", h0)),
                 "seed": int(seed),
                 "feld": e.get("feld", [1, 1]),
                 "uebergaenge": e.get("uebergaenge", []),
+                "zustand_von": e.get("zustand_von", ""),
+                "zustand_bau": e.get("zustand_bau", ""),
+                "starke": float(e.get("starke", 0.55)),
+                "groesse": int(e["groesse"]) if e.get("groesse") else None,
             }
     return server, jobs
 
@@ -81,9 +91,18 @@ def round_dim(v):
 
 
 # ── ComfyUI (Flux-GGUF auf .70, Doku Tilefabrik.md §3) ──────────────────────
-def wf_flux(server, job, out_name):
+def wf_flux(server, job, out_name, base_img=None):
     g = lambda k, d: server.get(k, d)
-    return {
+    if base_img:      # Zustandspaar: Bild-zu-Bild aus dem Basisbild (Doku §6.5)
+        latent = {"10": {"class_type": "LoadImage", "inputs": {"image": base_img}},
+                  "11": {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0],
+                                                               "vae": ["3", 0]}}}
+        sampler_lat, denoise = ["11", 0], float(job.get("starke", 0.55))
+    else:
+        latent = {"6": {"class_type": "EmptyLatentImage",
+                        "inputs": {"width": job["w"], "height": job["h"], "batch_size": 1}}}
+        sampler_lat, denoise = ["6", 0], 1.0
+    wf = {
         "1": {"class_type": "UnetLoaderGGUF",
               "inputs": {"unet_name": g("gguf", "flux1-schnell-Q6_K.gguf")}},
         "2": {"class_type": "DualCLIPLoader",
@@ -94,17 +113,33 @@ def wf_flux(server, job, out_name):
         "4": {"class_type": "CLIPTextEncode", "inputs": {"text": job["prompt"], "clip": ["2", 0]}},
         "5": {"class_type": "FluxGuidance",
               "inputs": {"conditioning": ["4", 0], "guidance": float(g("guidance", 3.5))}},
-        "6": {"class_type": "EmptyLatentImage",
-              "inputs": {"width": job["w"], "height": job["h"], "batch_size": 1}},
         "7": {"class_type": "KSampler",
               "inputs": {"seed": job["seed"], "steps": int(g("steps", 4)), "cfg": 1.0,
-                         "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0,
+                         "sampler_name": "euler", "scheduler": "simple", "denoise": denoise,
                          "model": ["1", 0], "positive": ["5", 0],
-                         "negative": ["4", 0], "latent_image": ["6", 0]}},
+                         "negative": ["4", 0], "latent_image": sampler_lat}},
         "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
         "9": {"class_type": "SaveImage",
               "inputs": {"images": ["8", 0], "filename_prefix": "tilefabrik/" + out_name}},
     }
+    wf.update(latent)
+    return wf
+
+
+def comfy_upload(base, path):
+    """Bild in die Comfy-Eingabe stellen -> Serverdateiname."""
+    import uuid
+    boundary = "----tilefabrik" + uuid.uuid4().hex
+    fn = os.path.basename(path)
+    with open(path, "rb") as f:
+        data = f.read()
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; "
+            f"filename=\"{fn}\"\r\nContent-Type: image/png\r\n\r\n").encode() + data + \
+           f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(base + "/upload/image", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)["name"]
 
 
 def comfy_post(base, wf):
@@ -130,12 +165,38 @@ def comfy_download(base, im, dest):
 
 def do_queue(server, jobs, rohdir, timeout=2400):
     os.makedirs(rohdir, exist_ok=True)
-    base = server.get("comfy", "http://192.168.1.70:8188").rstrip("/")
+    url = server.get("comfy", "http://192.168.1.70:8188").rstrip("/")
+    basis = OrderedDict((k, j) for k, j in jobs.items() if not j.get("zustand_von"))
+    paare = OrderedDict((k, j) for k, j in jobs.items()
+                        if j.get("zustand_von") and not j.get("zustand_bau"))
+    for k, j in jobs.items():
+        if j.get("zustand_von") and j.get("zustand_bau"):
+            print(f"bpaar {k}: folgt spaeter geometrisch ({j['zustand_bau']}) — keine KI",
+                  flush=True)
+    ok = _schlange(server, basis, rohdir, url, timeout)
+    if paare:
+        wfmap, fertige = {}, OrderedDict()
+        for key, j in paare.items():
+            bf = os.path.join(rohdir, j["zustand_von"].replace(".", "_") + ".png")
+            if not os.path.exists(bf):
+                print(f"WARN  {key}: Basisbild fehlt ({j['zustand_von']}) — uebersprungen",
+                      flush=True)
+                ok = False
+                continue
+            name = comfy_upload(url, bf)
+            wfmap[key] = wf_flux(server, j, key.replace(".", "_"), base_img=name)
+            fertige[key] = j
+            print(f"paar {key} aus {j['zustand_von']} (Starke {j['starke']:.2f})", flush=True)
+        ok = _schlange(server, fertige, rohdir, url, timeout, wfmap) and ok
+    return ok
+
+
+def _schlange(server, subset, rohdir, url, timeout, wfmap=None):
     pend = OrderedDict()
-    for key, j in jobs.items():
+    for key, j in subset.items():
         dest = os.path.join(rohdir, key.replace(".", "_") + ".png")
-        wf = wf_flux(server, j, key.replace(".", "_"))
-        pid = comfy_post(base, wf)
+        wf = (wfmap or {}).get(key) or wf_flux(server, j, key.replace(".", "_"))
+        pid = comfy_post(url, wf)
         pend[pid] = (key, dest)
         print(f"queued {key} (seed {j['seed']}, {j['w']}x{j['h']}) -> {pid}", flush=True)
     deadline = time.time() + timeout
@@ -143,7 +204,7 @@ def do_queue(server, jobs, rohdir, timeout=2400):
     while pend and time.time() < deadline:
         time.sleep(4)
         for pid, (key, dest) in list(pend.items()):
-            h = comfy_history(base, pid)
+            h = comfy_history(url, pid)
             if not h:
                 continue
             st = (h.get("status") or {})
@@ -153,7 +214,7 @@ def do_queue(server, jobs, rohdir, timeout=2400):
             imgs = [im for nd in h.get("outputs", {}).values()
                     for im in nd.get("images", []) if im.get("type") == "output"]
             if imgs:
-                comfy_download(base, imgs[0], dest)
+                comfy_download(url, imgs[0], dest)
                 print(f"OK  {key} -> {dest}", flush=True)
                 del pend[pid]
             elif st.get("completed"):
@@ -252,22 +313,26 @@ def edge_d(edge, xn, yn):
     return 0.5 - (yn - xn), xn + yn
 
 
-def make_edge(A_q, B_q, edge, seed, band=0.34, ink=None):
-    """Uebergangs-Kachel: Material B liegt weich an der Iso-Kante (Sieblinie),
-    duenner weicher Rand + wellige Tintenlinie — kein Streifen mehr."""
-    a = np.asarray(A_q).astype(np.float32)
+def band_feld(a, B_q, edge, seed, band=0.28, ink=None):
+    """Weiche Sieblinie entlang einer Iso-Kante in ein Float-Q-Feld mischen."""
     b = np.asarray(B_q).astype(np.float32)
     h, w = a.shape[:2]
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     xn, yn = xx / w, yy / h
     d, t = edge_d(edge, xn, yn)
     p1, p2 = np.random.default_rng(seed).uniform(0, 6.283, 2)
-    d = d + 0.050 * np.sin(2 * np.pi * 1.3 * t + p1) + 0.026 * np.sin(2 * np.pi * 2.9 * t + p2)
-    m = smooth((band - d) / 0.34 + 0.5)[..., None]
+    d = d + 0.045 * np.sin(2 * np.pi * 1.15 * t + p1) + 0.022 * np.sin(2 * np.pi * 2.6 * t + p2)
+    m = smooth((band - d) / 0.56 + 0.5)[..., None]
     c = a * (1 - m) + b * m
     if ink:
-        line = np.exp(-(d / 0.011) ** 2)[..., None]
-        c = c * (1 - 0.8 * line) + 0.8 * line * np.array(ink, dtype=np.float32)
+        line = np.exp(-(d / 0.012) ** 2)[..., None] * 0.62
+        c = c * (1 - line) + line * np.array(ink, dtype=np.float32)
+    return c
+
+
+def make_edge(A_q, B_q, edge, seed, band=0.28, ink=None):
+    """Uebergangs-Kachel: Material B liegt weich an der Iso-Kante (Sieblinie)."""
+    c = band_feld(np.asarray(A_q).astype(np.float32), B_q, edge, seed, band, ink)
     return finish_q(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8), "RGB"))
 
 
@@ -302,6 +367,192 @@ def outline_mask(mask):
 
 def ink_fuer(name):
     return FOAM if name == "wasser" else INK
+
+
+# ── Baukasten: Wand-/Dach-Geometrie (UO-Modell, Doku §6) ─────────────────────
+WAND_H = 52                      # Wandhoehe in final-px (~1.6 Rautenhoehen)
+WHQ = WAND_H * Q
+
+
+def sample_tex(tf, u, v):
+    """Bilinear-Griff in Float-Texturfeld mit uv in [0,1]."""
+    h, w = tf.shape[:2]
+    x = np.clip(u * (w - 1), 0, w - 1)
+    y = np.clip(v * (h - 1), 0, h - 1)
+    x0 = np.floor(x).astype(np.int32); y0 = np.floor(y).astype(np.int32)
+    x1 = np.minimum(x0 + 1, w - 1); y1 = np.minimum(y0 + 1, h - 1)
+    fx = (x - x0)[..., None]; fy = (y - y0)[..., None]
+    return (tf[y0, x0] * (1 - fx) * (1 - fy) + tf[y0, x1] * (1 - fx) * fy +
+            tf[y1, x0] * fx * (1 - fy) + tf[y1, x1] * fx * fy)
+
+
+def _uv_wand(seite):
+    """uv-Feld + Maske fuer ein Wandsegment an einer Rautenkante (Q-Feld).
+    seite nach Bildschirmlage der Kante: nw (W->N), ne (N->E), sw (W->S), se (S->E).
+    Canvas-Hoehe IHE+WHQ: Grundlinie der Kante liegt bei ye(x)+WHQ, die Wand
+    steht darueber (y=0 ... ye). v: 0 = Oberkante, 1 = Bodenskante."""
+    yy, xx = np.mgrid[0:IHE + WHQ, 0:IWE].astype(np.float32)
+    h2 = IWE / 2
+    s = IHE / IWE                                    # 0.5 (2:1-Regel)
+    if seite == "nw":
+        u = xx / h2
+        ye = WHQ + IHE / 2 - xx * s
+    elif seite == "ne":
+        u = (xx - h2) / h2
+        ye = WHQ + (xx - h2) * s
+    elif seite == "sw":
+        u = xx / h2
+        ye = WHQ + IHE / 2 + xx * s
+    else:                                            # se
+        u = (xx - h2) / h2
+        ye = WHQ + IHE - (xx - h2) * s
+    v = (yy - (ye - WHQ)) / WHQ
+    m = (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)
+    return u, np.clip(v, 0, 1), m
+
+
+def wand_segment(tex_img, seite="ne", fenster=False, tuer=False):
+    tf = np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS), Image.LANCZOS)).astype(np.float32)
+    u, v, m = _uv_wand(seite)
+    rgb = sample_tex(tf, np.clip(u, 0, 1), np.clip(v, 0, 1))
+    alpha = (m * 255).astype(np.uint8)
+    if fenster:
+        gu = np.abs(u - 0.5)
+        gv = np.abs(v - 0.47)
+        glas = m & (gu < 0.19) & (gv < 0.17)
+        ring = m & ((gu < 0.225) & (gv < 0.205)) & ~glas
+        rgb[glas] = 0.82 * np.array((56, 74, 98), np.float32) + 0.18 * rgb[glas]
+        glanz = glas & (np.abs(gu * 1.9 + gv - 0.06) < 0.10)
+        rgb[glanz] = 0.65 * np.array((176, 200, 224), np.float32) + 0.35 * rgb[glanz]
+        kreuz = glas & ((gu > 0.012) & (gv > 0.012) & ((gu > 0.012) == (gv > 0.012)) &
+                        ((gu < 0.030) | (gv < 0.030)))
+        rgb[kreuz] = np.array((58, 40, 28), np.float32)
+        rgb[ring] = 0.85 * np.array((58, 40, 28), np.float32) + 0.15 * rgb[ring]
+    if tuer:
+        du = np.abs(u - 0.5)
+        bogen = 0.30 + (np.clip(du - 0.13, 0, None) / 0.06) ** 2 * 0.16
+        offen = m & (du < 0.19) & (v > bogen)
+        a2 = alpha.astype(np.int16); a2[offen] = 0
+        alpha = np.clip(a2, 0, 255).astype(np.uint8)
+        linie = outline_mask(offen.astype(np.int8)) & m
+        rgb[linie] = 0.8 * np.array((48, 34, 24), np.float32) + 0.2 * rgb[linie]
+    unten = m & (v > 0.965); oben = m & (v < 0.030)
+    rgb[unten] *= 0.70; rgb[oben] *= 1.08
+    kante = m & ((u < 0.010) | (u > 0.990))
+    rgb[kante] = 0.55 * np.array(INK, np.float32) + 0.45 * rgb[kante]
+    out = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), alpha])
+    return Image.fromarray(out, "RGBA").resize((TW, TH + WAND_H), Image.LANCZOS)
+
+
+def eckpfosten():
+    im = Image.new("RGBA", (6, WAND_H + 3), (0, 0, 0, 0))
+    px = np.zeros((WAND_H + 3, 6, 4), np.uint8)
+    px[..., 0], px[..., 1], px[..., 2], px[..., 3] = 74, 52, 36, 255
+    px[:, 4:6, 0:3] = (52, 36, 25); px[:, 0, 0:3] = (104, 78, 54)
+    px[:2, :, 3] = 0; px[-1:, :, 3] = 200
+    return Image.fromarray(px, "RGBA")
+
+
+def dach_tex_feld(tex_img):
+    return np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS * 2), Image.LANCZOS)).astype(np.float32)
+
+
+def mal_dachflaeche(canvas, p0, p1, apex, tf, tint=1.0):
+    """Dreiecks-Dachflaeche (p0-p1 = Traufkante, apex = Firstpunkt) in Float-Canvas malen."""
+    H, W = canvas.shape[:2]
+    x0 = max(int(min(p0[0], p1[0], apex[0])) - 1, 0); x1 = min(int(max(p0[0], p1[0], apex[0])) + 2, W)
+    y0 = max(int(min(p0[1], p1[1], apex[1])) - 1, 0); y1 = min(int(max(p0[1], p1[1], apex[1])) + 2, H)
+    if x1 <= x0 or y1 <= y0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    d = ((p1[1] - apex[1]) * (xx - p1[0]) + (apex[0] - p1[0]) * (yy - p1[1]))
+    d = d / ((p1[1] - apex[1]) * (p0[0] - p1[0]) + (apex[0] - p1[0]) * (p0[1] - p1[1]))
+    e = ((apex[1] - p0[1]) * (xx - apex[0]) + (p0[0] - apex[0]) * (yy - apex[1]))
+    e = e / ((apex[1] - p0[1]) * (p1[0] - apex[0]) + (p0[0] - apex[0]) * (p1[1] - apex[1]))
+    wA = 1 - d - e
+    innen = (d >= -0.004) & (e >= -0.004) & (wA >= -0.004)
+    u = np.clip(e, 0, 1)
+    v = np.clip(1 - wA, 0, 1)              # v=0 First, v=1 Traufe
+    rgb = sample_tex(tf, u, v) * tint
+    rgb *= (0.86 + 0.16 * np.clip(wA, 0, 1))[..., None]
+    rand = innen & (~((d > 0.012) & (e > 0.012) & (wA > 0.012)))
+    rgb[rand] = 0.55 * np.array(ROCKLINE, np.float32) + 0.45 * rgb[rand]
+    reg = canvas[y0:y1, x0:x1]
+    reg[innen, :3] = np.clip(rgb[innen], 0, 255)
+    reg[innen, 3] = 255
+
+
+def dach_kappe_felder(n0, e0, s0, w0, rh, ohang=0.07):
+    """Huellhorner nach außen/unterschieben + Firstpunkt; liefert (C,[4 Kantenpaare],apex)."""
+    cx = (n0[0] + e0[0] + s0[0] + w0[0]) / 4
+    cy = (n0[1] + e0[1] + s0[1] + w0[1]) / 4
+    def out(p):
+        return (cx + (p[0] - cx) * (1 + ohang), cy + (p[1] - cy) * (1 + ohang * 0.5) + 6 * Q)
+    n, e, s, w = out(n0), out(e0), out(s0), out(w0)
+    apex = (cx, cy - rh)
+    return [w, n, e, s], apex
+
+
+def dach_kappe(tex_img, nx, ny):
+    """Freistehendes Dachstueck fuer nx*ny Rauten (Walm/Pyramide), Anker = Fussmitte.
+    Trauf-Ueberstand U (Kacheln) ueber die Grundflaeche hinaus — daecke liegen wie
+    echte Daecher auf den Wandkoepfen auf und verdecken auch die Eckpfosten."""
+    U = 0.35
+    tf = dach_tex_feld(tex_img)
+    rh = int((18 + 5 * (nx + ny)) * Q)
+    HW = int((nx + ny + 2 * U) * IWE // 4) + 3 * Q
+    HH = rh + int((nx + ny + 2 * U) * IHE // 4) + 3 * Q
+    canvas = np.zeros((2 * HH + IHE // 2, 2 * HW, 4), np.float32)
+    cx, cy = HW, HH
+    n0 = (cx, cy)
+    e0 = (cx + (nx + U) * IWE // 2, cy + (nx + U) * IHE // 2)
+    s0 = (cx + (nx - ny) * IWE // 2, cy + (nx + ny + 2 * U) * IHE // 2)
+    w0 = (cx - (ny + U) * IWE // 2, cy + (ny + U) * IHE // 2)
+    eck, apex = dach_kappe_felder(n0, e0, s0, w0, rh)
+    for a, b, t in ((eck[3], eck[0], 0.92), (eck[0], eck[1], 1.0),
+                    (eck[3], eck[2], 0.78), (eck[2], eck[1], 0.88)):
+        mal_dachflaeche(canvas, a, b, apex, tf, t)
+    im = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8), "RGBA")
+    bb = im.getbbox() or (0, 0, 1, 1)
+    im = im.crop(bb)
+    ank = (int(round((cx - bb[0]) / Q)), int(round((cy - bb[1]) / Q)))
+    im = im.resize((max(1, im.width // Q), max(1, im.height // Q)), Image.LANCZOS)
+    return im, ank
+
+
+def build_bauteile(rohdir, bauteil_jobs, outdir):
+    """Spec-Bauteile -> Stueck-PNGs: Wand je Kantenseite (nw/ne/sw/se) und
+    Variante (Standard/Fenster/Tuer), Dachkappen fuer Grundflaechen."""
+    od = os.path.join(outdir, "bauteil")
+    os.makedirs(od, exist_ok=True)
+    stuecke, anker = OrderedDict(), OrderedDict()
+    wand_tex, dach_tex = OrderedDict(), OrderedDict()
+    for key, j in bauteil_jobs.items():
+        p = os.path.join(rohdir, key.replace(".", "_") + ".png")
+        if not os.path.exists(p):
+            print(f"WARN  fehlendes Bauteil-Rohbild: {p}", flush=True)
+            continue
+        im = Image.open(p)
+        if j["typ"] == "wand":
+            wand_tex[j["name"]] = im
+            for seite in ("nw", "ne", "sw", "se"):
+                for var in ("", "fenster", "tuer"):
+                    st = wand_segment(im, seite, fenster=(var == "fenster"), tuer=(var == "tuer"))
+                    nm = f"{j['name']}_{seite}" + (f"_{var}" if var else "")
+                    st.save(os.path.join(od, nm + ".png"))
+                    stuecke[nm], anker[nm] = st, None
+        elif j["typ"] == "dach":
+            dach_tex[j["name"]] = im
+    if dach_tex:
+        dt = next(iter(dach_tex.values()))
+        for (nx, ny) in [(x, y) for x in (2, 3, 4) for y in (2, 3, 4)]:
+            st, ank = dach_kappe(dt, nx, ny)
+            st.save(os.path.join(od, f"dach_{nx}x{ny}.png"))
+            stuecke[f"dach_{nx}x{ny}"], anker[f"dach_{nx}x{ny}"] = st, ank
+    pf = eckpfosten()
+    pf.save(os.path.join(od, "eckpfosten.png"))
+    print(f"OK  bauteil/: {len(stuecke)} Stuecke", flush=True)
+    return stuecke, anker, wand_tex, dach_tex, pf
 
 
 def build_boden(rohdir, boden_jobs, outdir):
@@ -381,7 +632,7 @@ def build_boden(rohdir, boden_jobs, outdir):
         rl, rt = lr / max(lr_typ, 1), tb / max(tb_typ, 1)
         flag = "" if max(rl, rt) < 3 else "  ACHTUNG Naht!"
         print(f"seam {m_}: lr-ratio={rl:.1f} tb-ratio={rt:.1f}{flag}", flush=True)
-    return tiles
+    return tiles, qf
 
 
 # ── Freisteller (Weiss -> Alpha, Randflut) ───────────────────────────────────
@@ -415,7 +666,72 @@ def freisteller(im, tol=36):
     return out.crop(bb) if bb else out
 
 
-def build_sprites(rohdir, outdir, jobs, ordner, endkante):
+def randbereinigung(sp):
+    """Unteren Rand bereinigen: anhaftende Grasbüschel/Restschatten-Spalten
+    alpha-maessen (Sockel-Anflug, den Flux trotz Vorgabe gern malt)."""
+    a = np.asarray(sp).copy()
+    h = a.shape[0]
+    zone = a[int(h * 0.78):, :, :]
+    rgb = zone[:, :, :3].astype(np.int16)
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    mx = rgb.max(axis=2); mn = rgb.min(axis=2)
+    gruen = (g >= r - 6) & (g > b + 2)
+    schatten = ((mx - mn) < 12) & (mx > 130) & (mx < 246)
+    # Sand-/Beige-Sockel (Flux malt gern flache Stand-Scheiben): warm-graue und
+    # hell-beige Toene (g hoeher als b). Beschlaege sind kuehl-/neutralgrau
+    # (b >= g) oder dunkel — die bleiben stehen.
+    warm_grau = ((r - g) <= 12) & (g >= b + 12) & ((mx - mn) < 52) & (mx > 115)
+    hell_beige = ((r - g) < 36) & (g > b + 38) & (mx > 185)
+    zone[gruen | schatten | warm_grau | hell_beige, 3] = 0
+    out = Image.fromarray(a, "RGBA")
+    bb = out.split()[3].getbbox()
+    return out.crop(bb) if bb else out
+
+
+def zudeckeln(sp):
+    """Geometrischer Folgezustand (Doku §6.5, Modus 'zudeckeln'): aus einem
+    frei stehenden offenen Objekt (Deckel hoch, Innenraum als dunkles Band
+    sichtbar) wird der geschlossene Zustand gebaut, indem alles ueber dem
+    dunklen Oeffnungsband um genau dessen Höhe nach unten geschoben wird.
+    Koerper, Standfuss und Anker bleiben Pixel fuer Pixel identisch — der
+    Wechsel wirkt wie ein Schliessen. Flux img2img konnte das selbst bei
+    0.93 Denoise nicht zuverlaessig (14.12.)."""
+    a = np.asarray(sp.convert("RGBA")).copy()
+    h = a.shape[0]
+    opq = (a[..., 3] > 8)
+    mx = a[..., :3].astype(np.int16).max(2)
+    zeile = ((mx < 95) & opq).sum(1)
+    n_opq = np.maximum(opq.sum(1), 1)
+    fen = np.convolve(zeile / n_opq, np.ones(13) / 13, mode="same")
+    # Laengsten zusammenhaengenden Dunkelblock suchen = Innenraum bis
+    # Korperoberkante (kurze Bloecke = Konturlinien/Schatten ignorieren)
+    maske = fen[8:int(h * 0.75)] > 0.5
+    blocke, start = [], None
+    for i, v in enumerate(maske):
+        if v and start is None:
+            start = i
+        elif not v and start is not None:
+            blocke.append((start, i))
+            start = None
+    if start is not None:
+        blocke.append((start, len(maske)))
+    if not blocke:
+        return sp
+    a_, b_ = max(blocke, key=lambda z: z[1] - z[0])
+    y0, y1 = a_ + 8, b_ + 8
+    band = y1 - y0
+    if band < h * 0.06 or band > h * 0.6:
+        return sp                      # kein plausibles Oeffnungsband
+    out = np.zeros_like(a)
+    k = int(0.18 * band)               # Deckel sinkt in die Korperoberkante ein
+    out[y1:, :, :] = a[y1:, :, :]      # Koerper bleibt Pixel fuer Pixel liegen
+    out[band + k:y1 + k, :, :] = a[:y0, :, :]   # Deckel runter (uebermalt k Zeilen)
+    im = Image.fromarray(out, "RGBA")
+    bb = im.split()[3].getbbox()
+    return im.crop(bb) if bb else im
+
+
+def build_sprites(rohdir, outdir, jobs, ordner, endkante, sockel=False):
     os.makedirs(os.path.join(outdir, ordner), exist_ok=True)
     fertig = OrderedDict()
     for key, j in jobs.items():
@@ -424,6 +740,8 @@ def build_sprites(rohdir, outdir, jobs, ordner, endkante):
             print(f"WARN  fehlendes Rohbild: {p}", flush=True)
             continue
         sp = freisteller(Image.open(p))
+        if sockel:
+            sp = randbereinigung(sp)
         if endkante:
             f = min(endkante / max(sp.size), 4.0)
             sp = sp.resize((max(1, round(sp.width * f)), max(1, round(sp.height * f))),
@@ -469,6 +787,8 @@ def spritehoehe(j):
         return int(90 + 55 * max(fx, fy))
     if klasse == "gebaeude":
         return int(70 * (fx + fy))
+    if klasse == "moebel":
+        return j.get("groesse") or int(20 + 20 * (fx + fy))
     return int(36 * (fx + fy))  # gegenstand
 
 
@@ -496,7 +816,7 @@ def vorschau_sprites(sprites, jobs, path):
     print(f"OK  {path} ({len(sprites)} Sprites)", flush=True)
 
 
-def vorschau_karte(tiles, sprites, jobs, path):
+def vorschau_karte(tiles, qf, sprites, jobs, path):
     """Demo-Karte: Beweis, dass die Kacheln fugenlos eine Welt bauen + Einbauten."""
     X0, X1, Y0, Y1 = -12, 12, -10, 10
     SP = (X1 - X0 + Y1 - Y0)
@@ -506,43 +826,84 @@ def vorschau_karte(tiles, sprites, jobs, path):
     def pos(sx, sy):
         return ((sx - X0) * 32 - (sy - Y0) * 32 + (Y1 - Y0) * 32, (sx + sy - X0 - Y0) * 16 + 200)
 
+    # Organische Feldformen (Nutzerkritik Teichufer): Ellipsen-Baelle mit
+    # Sinus-Storenung statt Rechtecken — die Silhouette wird geschwungen,
+    # die Kachel-Blendung uebernimmt den Rest.
+    def wob(ang, s):
+        p1, p2 = np.random.default_rng(s).uniform(0, 6.283, 2)
+        return 1 + 0.11 * np.sin(3 * ang + p1) + 0.06 * np.sin(5 * ang + p2)
+
+    def pfadbreie(t, s):
+        p1, p2 = np.random.default_rng(s).uniform(0, 6.283, 2)
+        return max(0.55, 1.0 + 0.5 * np.sin(t * 0.85 + p1) + 0.3 * np.sin(t * 1.9 + p2))
+
     feld = {}
     for y in range(Y0, Y1 + 1):
         for x in range(X0, X1 + 1):
-            feld[(x, y)] = "gras"
-    def setm(xs, ys, m):
-        for y in ys:
-            for x in xs:
-                if (x, y) in feld:
-                    feld[(x, y)] = m
-    setm(range(-4, 5), range(-3, 4), "erde")                      # Dorfplatz
-    setm(range(4, 12), range(0, 2), "erde")                       # Weg
-    setm(range(-11, -8), range(-2, 7), "erde")                    # Weg west
-    setm(range(-6, -1), range(5, 8), "wasser")                    # Teich
-    for x in range(-7, 1):                                        # Sandstrand am Teich
-        for y in (4, 8):
-            if feld.get((x, y)) == "gras":
-                feld[(x, y)] = "sand"
+            cx, cy = x + 0.5, y + 0.5
+            m = "gras"
+            if math.hypot(cx / 5.4, cy / 4.4) < wob(math.atan2(cy, cx), 101):
+                m = "erde"                                   # Dorfplatz-Blob
+            if x >= 3 and abs(cy - 0.5) <= pfadbreie(x, 201):
+                m = "erde"                                   # Weg ost
+            if -7 <= y <= 7 and abs(cx + 9.5) <= pfadbreie(y, 202):
+                m = "erde"                                   # Weg west
+            rw = math.hypot((cx + 3.5) / 2.9, (cy - 6.5) / 2.0)
+            aw = math.atan2(cy - 6.5, cx + 3.5)
+            if rw < wob(aw, 102) * 1.45:
+                m = "sand"                                   # geschwungener Strand
+            if rw < wob(aw, 102):
+                m = "wasser"                                 # Teich
+            feld[(x, y)] = m
     kante = {"min_v": (0, -1), "max_v": (0, 1), "min_u": (-1, 0), "max_u": (1, 0)}
     ecke = {"nw": (-1, -1), "ne": (1, -1), "sw": (-1, 1), "se": (1, 1)}
+    # Ufer-Regel: das rangniedrigere Material bleibt rein, der ranghoehere
+    # Nachbar blendet weich in die Kachel ein — Uebergaende schliessen per
+    # Konstruktion fugenlos und ohne Treppel-Fallback.
+    RANG = {"wasser": 0, "sand": 1, "erde": 2, "dielen": 2, "fels": 3,
+            "platten": 3, "gras": 4}
+    PUNKT = {"nw": ("min_u", "min_v"), "ne": ("min_v", "max_u"),
+             "sw": ("min_u", "max_v"), "se": ("max_u", "max_v")}
+    SPITZE = {"nw": (0.5, 0.0), "ne": (1.0, 0.5), "sw": (0.0, 0.5), "se": (0.5, 1.0)}
+
+    def tiefer(nm, m):
+        return RANG.get(nm, 9) < RANG.get(m, 9)
 
     def tile_fuer(x, y):
         m = feld[(x, y)]
-        seiten = []
+        ein, eck = [], []
         for d, (dx, dy) in kante.items():
-            if feld.get((x + dx, y + dy), m) != m:
-                seiten.append((d, feld.get((x + dx, y + dy))))
-        if not seiten:
-            return tiles.get(m)
-        # Ecke wenn zwei anliegende Seiten dasselbe Nachbar-Material
+            nm = feld.get((x + dx, y + dy))
+            if nm and nm != m and tiefer(nm, m):
+                ein.append((d, nm))
         for c, (dx, dy) in ecke.items():
             nm = feld.get((x + dx, y + dy))
-            if nm and nm != m:
-                t = tiles.get(f"ecke_{nm}_auf_{m}_{c}")
-                if t:
-                    return t
-        d, nm = seiten[0]
-        return tiles.get(f"kante_{nm}_auf_{m}_{d}") or tiles.get(m)
+            if not nm or nm == m or not tiefer(nm, m):
+                continue
+            if any(feld.get((x + kante[s][0], y + kante[s][1])) == nm for s in PUNKT[c]):
+                continue                     # Seitenband rundet diese Ecke schon
+            eck.append((c, nm))
+        if not ein and not eck:
+            return tiles.get(m)
+        c = np.asarray(qf[m]).astype(np.float32).copy()
+        for d, nm in ein:
+            c = band_feld(c, qf[nm], d, seed_von(f"{x}:{y}:{d}:{nm}"),
+                          ink=FOAM if nm == "wasser" else None)
+        h, w = c.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        for cc, nm in eck:
+            cxk, cyk = SPITZE[cc]
+            xn, yn = xx / w, yy / h
+            ang = np.arctan2(yn - cyk, xn - cxk)
+            r = np.hypot(xn - cxk, (yn - cyk) / 0.62)
+            p1 = np.random.default_rng(seed_von(f"{x}:{y}:{cc}:{nm}")).uniform(0, 6.283)
+            r0 = 0.40 + 0.07 * np.sin(3 * ang + p1) + 0.035 * np.sin(7 * ang - p1)
+            ms = smooth((r0 - r) / 0.20 + 0.5)[..., None]
+            c = c * (1 - ms) + np.asarray(qf[nm]).astype(np.float32) * ms
+            if nm == "wasser":
+                line = np.exp(-((r - r0) / 0.010) ** 2)[..., None] * 0.55
+                c = c * (1 - line) + line * np.array(FOAM, np.float32)
+        return finish_q(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8), "RGB"))
 
     for sy in range(Y0, Y1 + 1):
         for sx in range(X0, X1 + 1):
@@ -559,7 +920,7 @@ def vorschau_karte(tiles, sprites, jobs, path):
             continue
         einbauten.append((key, sp, j))
     plaetze = [(-10, -8), (-9, 4), (8, -8), (9, 6), (-3, -7), (2, -9), (-8, -2),
-               (6, 3), (-2, 5), (10, -3), (-10, 8), (3, 7), (0, -1), (-2, 1),
+               (6, 3), (1, 7), (5, 9), (-10, 8), (10, -4), (0, -1), (-2, 1),
                (7, 0), (-9, -6)]
     i = 0
     placed = []
@@ -593,6 +954,224 @@ def vorschau_icons(icons, path):
         bg.alpha_composite(sp, ((i % 4) * cell + (cell - sp.width) // 2,
                                 (i // 4) * cell + (cell - sp.height) // 2))
     bg.convert("RGB").save(path)
+    print(f"OK  {path}", flush=True)
+
+
+# ── Haus-Demo: außen/begehbar (Doku §6) ──────────────────────────────────────
+WAND_RE = re.compile(r"^(?P<w>.+)_(?P<s>nw|ne|sw|se)(?:_(?P<v>fenster|tuer))?$")
+
+
+def _block_ecken(gx, gy):
+    """Bildschirm-Ecken eines gx*gy-Rautenblocks in Block-Relativkoordinaten
+    (Kachel (bx,by) -> Relativ (bx+1, by+1)); liefert N/O/S/W-Punkte."""
+    def PX(x, y): return (x - y) * (TW // 2)
+    def PY(x, y): return (x + y) * (TH // 2)
+    n = (PX(1, 1) + TW // 2, PY(1, 1))
+    e = (PX(gx, 1) + TW, PY(gx, 1) + TH // 2)
+    s = (PX(gx, gy) + TW // 2, PY(gx, gy) + TH)
+    w = (PX(1, gy), PY(1, gy) + TH // 2)
+    return n, e, s, w
+
+
+def _waehle_varianten(rng, gx, gy):
+    """Seed-Regel: eine Tuer auf einer vorderen Seite, zwei Fenster auf der
+    anderen, eins auf die Rueckseite — alles Weitere zu."""
+    var = {}
+    seite = "se" if rng.integers(2) else "sw"
+    if seite == "se":
+        var[("se", int(rng.integers(gy)))] = "tuer"
+        andere, m = "sw", gx
+    else:
+        var[("sw", int(rng.integers(gx)))] = "tuer"
+        andere, m = "se", gy
+    for k in sorted(rng.choice(m, size=min(2, m), replace=False).tolist()):
+        var[(andere, int(k))] = "fenster"
+    var[("ne", int(rng.integers(gx)))] = "fenster"
+    return var
+
+
+def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pfosten, stuecke):
+    """Haus aus Einzelteilen auf malen: Grasfuss, Waende (sortiert), Pfosten, Dach."""
+    PX = lambda x, y: (x - y) * (TW // 2)
+    PY = lambda x, y: (x + y) * (TH // 2)
+    g = tiles.get("gras")
+    for bx in range(gx):
+        for by in range(gy):
+            if g:
+                a.alpha_composite(g, (ox + PX(bx + 1, by + 1), oy + PY(bx + 1, by + 1)))
+    kranz = []
+    for i in range(gy):
+        kranz.append((1, i + 1, "nw", var.get(("nw", i), "")))
+        kranz.append((gx, i + 1, "se", var.get(("se", i), "")))
+    for i in range(gx):
+        kranz.append((i + 1, 1, "ne", var.get(("ne", i), "")))
+        kranz.append((i + 1, gy, "sw", var.get(("sw", i), "")))
+    for (tx, ty, seite, v) in sorted(kranz, key=lambda z: z[0] + z[1]):
+        nm = f"{wname}_{seite}" + (f"_{v}" if v else "")
+        seg = stuecke.get(nm) or stuecke.get(f"{wname}_{seite}")
+        if seg:
+            a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
+    if pfosten:
+        for (cx, cy) in _block_ecken(gx, gy):
+            a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H - 1))
+    if dachimg:
+        a.alpha_composite(dachimg, (ox + PX(1, 1) + TW // 2 - dachank[0],
+                                    oy + PY(1, 1) - WAND_H - dachank[1]))
+
+
+def vorschau_bauwerke(stuecke, tiles, wand_tex, dach_tex, pfosten, path):
+    """Prozedurale Montage (Doku §7 Schritt A): derselbe Teile-Vorrat, vier
+    Zusammensetzungen — Grundflaeche, Material, Tuer-/Fensterlage aus dem Seed."""
+    if not wand_tex or not dach_tex or not tiles:
+        return
+    wnames = list(wand_tex)
+    dtn = next(iter(dach_tex.values()))
+    plans = [("Huette", 2, 2, 1, 11), ("Kotten", 3, 2, 0, 5),
+             ("Steinhaus", 3, 3, 1, 21), ("Gehoeft", 4, 3, 0, 3)]
+    pw, ph = 480, 336
+    sheet = Image.new("RGBA", (pw * 2 + 32, ph * 2 + 78), (*PARCH, 255))
+    dr = ImageDraw.Draw(sheet)
+    dr.text((20, 10), "Prozedurale Montage — ein Teile-Vorrat, viele Gebaeude",
+            font=font(21), fill=(60, 44, 30, 255))
+    dr.text((20, 38), "Grundflaeche, Wandmaterial, Tuer- und Fensterlage kommen aus dem Seed "
+                      "(gleiches Seed => gleiches Haus)", font=font(14), fill=(110, 90, 70, 255))
+    for i, (titel, gx, gy, wi, seed) in enumerate(plans):
+        rng = np.random.default_rng(seed)
+        var = _waehle_varianten(rng, gx, gy)
+        st, ank = dach_kappe(dtn, gx, gy)
+        a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        ox = pw // 2 - (gx - gy) * (TW // 4) - (TW // 2)
+        oy = 96 + (4 - min(gx, gy)) * 8
+        _zeichne_gebaeude(a, ox, oy, gx, gy, wnames[wi], st, ank, var, tiles, pfosten, stuecke)
+        ImageDraw.Draw(a).text((8, ph - 22), f"{titel} · {wnames[wi]} · {gx}×{gy} · seed {seed}",
+                               font=font(14), fill=(70, 54, 40, 255))
+        sheet.alpha_composite(a, (12 + (i % 2) * (pw + 8), 66 + (i // 2) * (ph + 6)))
+    sheet.convert("RGB").save(path)
+    print(f"OK  {path}", flush=True)
+
+
+def moebelskala(moebel, jobs, key):
+    """Pixel-Massstab 1 Bild -> Spiel: Zielhoehe `groesse` (Doku §6.6).
+    Zustandspare (zustand_von) skalieren nach dem Basisbild, damit bei
+    `Truhe zu -> Truhe auf` der Korper exakt gleich gross bleibt und nur der
+    Deckel hoeher wuchert — sonst sieht der Wechsel wie ein other Objekt aus."""
+    j = jobs.get(key) or {}
+    bv = j.get("zustand_von")
+    bk = bv if bv and moebel.get(bv) else key
+    sp = moebel.get(bk)
+    if not sp:
+        return 1.0
+    return (jobs.get(bk, {}).get("groesse") or 26) / sp.height
+
+
+def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
+    """Haus aus Einzelteilen (UO-Regel): links aussen mit Dach, rechts die
+    Innenansicht — betritt der Spieler das Haus, blendet der Client Dach und
+    die zwei vorderen Waende aus; dasselbe Raster, kein Kartenwechsel.
+    4×4-Raum, Moebel nach Zielhoehe (Doku §6.6)."""
+    wname = None
+    for n in stuecke:
+        m = WAND_RE.match(n)
+        if m:
+            wname = m.group("w")
+            break
+    if not wname or "dach_4x4" not in stuecke:
+        return
+    GX = GY = 4
+
+    def st(seite, var=""):
+        return stuecke.get(f"{wname}_{seite}" + (f"_{var}" if var else "")) or \
+               stuecke.get(f"{wname}_{seite}")
+
+    d6 = [(x, y) for x in range(6) for y in range(6)]
+    PX = lambda x, y: (x - y) * (TW // 2)
+    PY = lambda x, y: (x + y) * (TH // 2)
+    pw, ph = 470, 400
+    sheet = Image.new("RGBA", (pw * 2 + 32, ph + 66), (*PARCH, 255))
+    dr = ImageDraw.Draw(sheet)
+    dr.text((20, 10), "Haus-Baukasten (Einzelteile, kein Kartenwechsel)", font=font(21),
+            fill=(60, 44, 30, 255))
+    dr.text((20, 38), "aussen: Dach + Waende sind eigene Teile        innen: Spieler im Haus — "
+                      "Dach und vordere Waende ausgeblendet", font=font(14),
+            fill=(110, 90, 70, 255))
+    ox, oy = pw // 2, 150
+
+    def boden(a, innen):
+        for (x, y) in d6:
+            bx, by = x - 1, y - 1
+            if (bx, by) == (4, 1):
+                im = tiles.get("platten")
+            elif 0 <= bx < GX and 0 <= by < GY:
+                im = (tiles.get("dielen") or tiles.get("platten")) if innen else tiles.get("gras")
+            else:
+                im = tiles.get("gras")
+            if im:
+                a.alpha_composite(im, (ox + PX(x, y), oy + PY(x, y)))
+
+    def moebel_setzen(a):
+        plan = [((1, 1), "__held__"), ((3, 0), "moebel.regal"), ((0, 0), "moebel.eisenofen"),
+                ((2, 1), "moebel.tisch"), ((1, 2), "moebel.stuhl"), ((2, 2), "moebel.stuhl"),
+                ((0, 2), "moebel.bett"), ((2, 3), "moebel.truhe_offen"), ((3, 3), "moebel.truhe")]
+        for (bx, by), key in sorted(plan, key=lambda z: z[0][0] + z[0][1]):
+            x, y = bx + 1, by + 1
+            if key == "__held__":
+                hx, hy = ox + PX(x, y) + TW // 2, oy + PY(x, y) + TH // 2
+                dh = ImageDraw.Draw(a)
+                dh.ellipse([hx - 9, hy - 3, hx + 9, hy + 3], fill=(0, 0, 0, 40))
+                dh.rounded_rectangle([hx - 4, hy - 18, hx + 4, hy - 3], 3, fill=(176, 60, 52, 255))
+                dh.ellipse([hx - 4, hy - 25, hx + 4, hy - 18], fill=(238, 200, 165, 255))
+                continue
+            sp = moebel.get(key)
+            if not sp:
+                continue
+            sc = moebelskala(moebel, jobs, key)
+            t = sp.resize((max(1, round(sp.width * sc)), max(1, round(sp.height * sc))),
+                          Image.LANCZOS)
+            a.alpha_composite(t, (ox + PX(x, y) + TW // 2 - t.width // 2,
+                                  oy + PY(x, y) + TH // 2 - t.height + 3))
+
+    def pfosten_kranz(a, kanten=None):
+        ecken = _block_ecken(GX, GY)
+        for j, (cx, cy) in enumerate(ecken):
+            if kanten and j not in kanten:
+                continue
+            if pfosten:
+                a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H - 1))
+
+    # — Panel A: aussen —
+    a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    boden(a, innen=False)
+    plan = []
+    for i in range(GX):
+        plan += [(i, i, "nw", ""), (i, i, "se", "tuer" if i == 1 else "")]
+    for i in range(GY):
+        plan += [(i, i, "ne", ""), (i, i, "sw", "fenster" if i == 2 else "")]
+    for (bx, by, seite, var) in sorted(plan, key=lambda z: (z[0] + z[1])):
+        seg = st(seite, var)
+        if seg:
+            a.alpha_composite(seg, (ox + PX(bx + 1, by + 1), oy + PY(bx + 1, by + 1) - WAND_H))
+    pfosten_kranz(a)
+    dach, ank = stuecke["dach_4x4"], anker["dach_4x4"]
+    a.alpha_composite(dach, (ox + PX(1, 1) + TW // 2 - ank[0], oy + PY(1, 1) - WAND_H - ank[1]))
+    ImageDraw.Draw(a).text((8, ph - 24), "aussen: Dach drauf, Tuer steht offen",
+                           font=font(14), fill=(70, 54, 40, 255))
+    sheet.alpha_composite(a, (12, 60))
+    # — Panel B: innen (Spieler im Gebaeude) —
+    b = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    boden(b, innen=True)
+    for i in range(GX):
+        for seite, var in (("ne", "fenster" if i == 2 else ""), ("nw", "fenster" if i == 1 else "")):
+            seg = st(seite, var)
+            if not seg:
+                continue
+            tx, ty = (i + 1, 1) if seite == "ne" else (1, i + 1)
+            b.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
+    pfosten_kranz(b, kanten={0, 1, 3})
+    moebel_setzen(b)
+    ImageDraw.Draw(b).text((8, ph - 24), "innen: gleiches Raster — Dach + suedliche Waende aus",
+                           font=font(14), fill=(70, 54, 40, 255))
+    sheet.alpha_composite(b, (pw + 20, 60))
+    sheet.convert("RGB").save(path)
     print(f"OK  {path}", flush=True)
 
 
@@ -636,7 +1215,12 @@ def main():
         sys.exit(0 if ok else 2)
 
     boden_jobs = OrderedDict((k, j) for k, j in jobs.items() if j["klasse"] == "boden")
-    tiles = build_boden(rohdir, boden_jobs, a.out) if boden_jobs else {}
+    tiles, qf = build_boden(rohdir, boden_jobs, a.out) if boden_jobs else ({}, {})
+    bauteil_jobs = OrderedDict((k, j) for k, j in jobs.items() if j["klasse"] == "bauteil")
+    stuecke = anker = pfosten = None
+    wand_tex = dach_tex = None
+    if bauteil_jobs:
+        stuecke, anker, wand_tex, dach_tex, pfosten = build_bauteile(rohdir, bauteil_jobs, a.out)
     if tiles:
         atlas = Image.new("RGBA", (len(tiles) * (TW + 2), 72), (0, 0, 0, 0))
         for i, (n, t) in enumerate(sorted(tiles.items())):
@@ -650,12 +1234,35 @@ def main():
     icons = build_sprites(rohdir, a.out,
                           OrderedDict((k, j) for k, j in jobs.items() if j["klasse"] == "icon"),
                           "icons", 256)
+    moebel = build_sprites(rohdir, a.out,
+                           OrderedDict((k, j) for k, j in jobs.items()
+                                       if j["klasse"] == "moebel" and not j.get("zustand_bau")),
+                           "moebel", None, sockel=True)
+    for key, j in jobs.items():            # geometrische Folgezustände (§6.5)
+        if j["klasse"] != "moebel" or not j.get("zustand_bau"):
+            continue
+        bf = moebel.get(j.get("zustand_von", ""))
+        if bf is None:
+            print(f"WARN  {key}: Basis-Moebel fehlt — Folgezustand uebersprungen", flush=True)
+            continue
+        sp = zudeckeln(bf) if j["zustand_bau"] == "zudeckeln" else bf
+        od = os.path.join(a.out, "moebel")
+        os.makedirs(od, exist_ok=True)
+        sp.save(os.path.join(od, key.split(".", 1)[1] + ".png"))
+        moebel[key] = sp
+        print(f"OK  moebel/{key.split('.', 1)[1]}.png (geometrisch: {j['zustand_bau']})",
+              flush=True)
     if sprites:
         vorschau_sprites(sprites, jobs, os.path.join(a.out, "vorschau_sprites.png"))
         if tiles:
-            vorschau_karte(tiles, sprites, jobs, os.path.join(a.out, "vorschau_karte.png"))
+            vorschau_karte(tiles, qf, sprites, jobs, os.path.join(a.out, "vorschau_karte.png"))
     if icons:
         vorschau_icons(icons, os.path.join(a.out, "vorschau_icons.png"))
+    if stuecke and tiles:
+        vorschau_bauwerke(stuecke, tiles, wand_tex, dach_tex, pfosten,
+                          os.path.join(a.out, "vorschau_bauwerke.png"))
+        vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs,
+                      os.path.join(a.out, "vorschau_haus.png"))
     print("TILEFABRIK_FERTIG", flush=True)
     sys.exit(0 if ok else 2)
 

@@ -15,6 +15,7 @@ guidance = 3.5
 stil_boden  = "modern anime game world art, 2020s Japanese RPG tile texture, clean cel shading with soft painterly detail, crisp linework, vibrant saturated colors, high detail, sharp focus"
 stil_sprite = "modern anime game sprite, 2020s cel-shaded style with clean ink outline, vibrant saturated colors, crisp details, centered composition, isolated on solid pure white background, the object stands directly on the bottom border of the image, its feet roots and lowest walls touch the image border and are cut by it, no ground, no floor, no tile, no paving, no grass patch, no plate, no pedestal, no cast shadow, no drop shadow, nothing else in the image, no text, no watermark"
 stil_icon   = "modern anime game item icon, 2020s cel-shaded style, clean ink outline, vibrant saturated colors, glossy highlight, soft light from upper left, centered, isolated on pure white background, no text, no watermark"
+stil_wand   = "modern anime game environment art, 2020s cel-shaded style, clean linework, vibrant colors, even soft daylight, high detail"
 
 # ── Boden: 1024²-Basis-Texturen -> 64x32-Rauten + Uebergange ────────────────
 [boden.gras]
@@ -35,6 +36,72 @@ ansicht     = "side view"
 [boden.sand]
 prompt      = "pale golden beach sand, soft ripple lines, a few tiny shells and pebbles"
 uebergaenge = ["wasser"]
+
+[boden.dielen]
+prompt      = "warm brown wooden plank floor, long planks with visible grain, knots and gentle wear"
+uebergaenge = []
+
+[boden.platten]
+prompt      = "grey stone flagstone pavement, large square slabs with thin mortar gaps"
+uebergaenge = []
+
+# ── Baukasten-Teile (UO-Modell, Doku §6): KI liefert nur das Material, ──────
+# ── Wand-/Dach-Geometrie baut das Programm affin (2:1) ──────────────────────
+[bauteil.wand_fachwerk]
+typ      = "wand"
+prompt   = "fantasy house wall facade masonry section, warm cream plaster panels framed by dark brown wooden timber beams, sturdy horizontal beams along top and bottom"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_stein]
+typ      = "wand"
+prompt   = "fantasy house wall facade section, rough grey stone masonry blocks with mortar lines, slightly weathered"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.dach_ziegel]
+typ      = "dach"
+prompt   = "roof covering seen flat from the side as a slope, neat overlapping rows of terracotta clay shingles running horizontally, a little moss in gaps"
+breite   = 1024
+hoehe    = 512
+
+# ── Moebel: Einzel-Sprites wie Deko, Anker = Kachel ─────────────────────────
+[moebel.tisch]
+prompt  = "one single round wooden tavern table with thick legs, warm honey oak"
+feld    = [1, 1]
+groesse = 26
+
+[moebel.stuhl]
+prompt  = "one single small wooden chair seen from a 3/4 angle, warm honey oak"
+feld    = [1, 1]
+groesse = 22
+
+[moebel.bett]
+prompt  = "one single cozy wooden bed with red plaid blanket and white pillow, seen from a 3/4 angle"
+feld    = [2, 1]
+groesse = 26
+
+[moebel.regal]
+prompt  = "one single tall wooden shelf unit filled with books, jars and rolled scrolls"
+feld    = [1, 1]
+groesse = 44
+
+[moebel.truhe]
+prompt       = "the exact same wooden chest with the hinged lid fully lowered and closed"
+feld         = [1, 1]
+groesse      = 18
+zustand_von  = "moebel.truhe_offen"
+zustand_bau  = "zudeckeln"               # geometrisch: Deckel runtergeschoben
+
+[moebel.truhe_offen]
+prompt       = "one single wooden chest with iron corners and a small lock, the heavy hinged lid tilted fully open backwards so the empty dark hollow inside is clearly visible, front view"
+feld         = [1, 1]
+groesse      = 20
+
+[moebel.eisenofen]
+prompt  = "one single black iron stove with chimney pipe and small warm fire visible through the hatch"
+feld    = [1, 1]
+groesse = 30
 
 # ── Flora: Sprites auf Weiss, Anker unten-Mitte ──────────────────────────────
 [flora.eiche]

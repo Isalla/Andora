@@ -2,7 +2,10 @@
 
 **Status: umgesetzt (14.12.2026); Iteration 1 nach Nutzerkritik: Stil auf
 modernes 2020er-Cel-Shading gezogen, Uebergaenge als weiche Sieblinien
-neu gebaut, Schatten-Plaketten per Prompt verbannt.**
+neu gebaut, Schatten-Plaketten per Prompt verbannt. Iteration 2:
+Gebaeude-Baukasten §6 (Wand/Dach/Moebel als Einzelteile, Haus-Demo
+`vorschau_haus.png`), Ufer als weiche Rang-Blendung, Karte mit organischen
+Feldformen.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -60,9 +63,10 @@ steps    = 4            # flux-schnell
 guidance = 3.5
 
 [vorgaben]
-stil_boden  = "hand drawn anime game style, watercolor and ink, …"
-stil_sprite = "…, isolated on pure white background, no shadow, …"
+stil_boden  = "modern anime game world art, 2020s … cel shading, …"
+stil_sprite = "…, isolated on solid pure white background, object cut by bottom border, no ground/shadow, …"
 stil_icon   = "…, game item icon, isolated on pure white background, …"
+stil_wand   = "modern anime game environment art, 2020s cel-shaded …"
 
 [boden.gras]          # 1024²-Basis-Textur → Rauten
 prompt = "lush green grass meadow, …"
@@ -75,6 +79,23 @@ feld = [1, 1]         # Grundfläche in Kacheln (für späteren Fußabdruck/Scha
 [gebaeude.cottage]    prompt = "…"   feld = [3, 2]
 [gegenstand.brunnen]  prompt = "…"   feld = [2, 2]
 [icon.heiltrank]      prompt = "…"   # 256×256 Zielkante
+
+[bauteil.wand_fachwerk]                 # Baukasten §6: KI liefert nur Material
+typ = "wand"   prompt = "… facade masonry section …"        # 1024×512
+[bauteil.dach_ziegel]
+typ = "dach"   prompt = "… shingle rows …"                   # 1024×512
+
+[moebel.tisch]                          # Innenraum-Deko, Anker = Kachel
+prompt = "one single round wooden tavern table …"   feld = [1, 1]
+groesse = 26                            # Zielhoehe in Bildschirmpixeln (§6.6)
+
+[moebel.truhe_offen]                    # Zustandspaar (§6.5): offener Zustand,
+prompt = "… lid tilted fully open, dark hollow interior visible …"   # frei erzeugt
+groesse = 20
+[moebel.truhe]                          # geschlossener Folgezustand:
+prompt = "…"                            # (ungenutzt — kein KI-Job)
+zustand_von = "moebel.truhe_offen"      # aus dem offenen Bild abgeleitet
+zustand_bau = "zudeckeln"               # deterministisch: Deckel runtergeschoben
 ```
 
 Neue Vorgabe = neuer Abschnitt, **kein Code**. `seed` optional je Eintrag
@@ -91,19 +112,44 @@ tilefabrik.py --spec specs/andora.toml --out <ARBEITSDIR> [Optionen]
   --dry-run   nur Jobs auflisten (Prompts, Größen, Server) — nichts senden
 ```
 
+Schritte in `--queue`:
+
+0. **Zustandspare (Doku §6.5):** Einträge mit `zustand_von` (ohne
+   `zustand_bau`) laufen im Zweitpass als **Bild-zu-Bild** (denoising
+   `starke`) aus dem bereits erzeugten Basisbild — Standpunkt und Umriss
+   bleiben identisch, nur der Zustand ändert sich. Einträge mit
+   `zustand_bau` (z. B. `zudeckeln`) sind reine Bauteile: sie laufen **nie**
+   in die Warteschlange, sondern entstehen bei `--build` aus dem fertigen
+   Basis-Sprite.
+
 Schritte in `--build`:
 
-1. **Boden**: je Material `seam_mirrored → tex_tile → iso_shear → Raute`;
-   je Spec-Übergang vier Kant- + vier Eck-Kacheln; Klippen wie Bestand.
-   Ausgabe `iso_tiles.png` (Atlas) + `iso_vorschau.png` (4×, beschriftet).
+1. **Boden**: je Material `seam_mirrored → tex_tile → shear_q` (4×-Feld);
+   RAUTE erst zuletzt (`finish_q`) und dann weich runterskalieren.
+   Übergangs-Kacheln (Atlas) als wellige Sieblinie entlang der Iso-Kante.
+   Ausgabe `iso_atlas.png` + `vorschau_kacheln.png` (4×, beschriftet).
 2. **Sprites**: Freisteller per Flut_Füllen von den Rändern (Weiß→Alpha,
-   Toleranz + De fringe 1 px), Beschnitt, Anker unten-Mitte; Schatten oval
-   erst im Client/Composer, nicht im Asset.
-3. **Prüfbilder** (das sieht der Nutzer ab): `vorschau_kacheln.png`,
-   `vorschau_sprites.png` (alle Objekte auf Pergament), `vorschau_karte.png`
-   (zusammengesetzte Demo-Karte: Platz/Wege/Teich/Sandstrand/Klippe +
-   platzierte Sprites — der Fugen-Nachweis als Ganzbild).
-4. **Seam-Check** automatisch: je Material Differenzmaß linker-vs-rechter
+   Toleranz + De fringe 1 px), Beschnitt, Anker unten-Mitte; keine
+   Schattenscheiben im Asset (Schatten ist Client-Sache).
+3. **Bauteile** (§6): Wandtextur → Segmente an allen vier Rautenkanten
+   (`nw/ne/sw/se`) je Variante (Standard/Fenster/Tür, Tür = offener
+   Durchlass), Eckpfosten; Schindeltextur → Walm-Dachkappen für alle
+   Grundflächen 2×2…4×4 (affine Dreiecksflächen, Anker = Fußpunkt Mitte).
+   Ausgabe `bauteil/*.png`.
+4. **Möbel**: wie Sprites, Zielordner `moebel/`; Sockel-Killer
+   (`randbereinigung`) maskiert anhaftende Grasbüschel/Restschatten am
+   unteren Rand. Zielhöhe im Spiel = `groesse` in Bildschirmpixeln (§6.6);
+   Zustandspare skalieren einheitlich nach dem Basisbild.
+   `zustand_bau`-Folgezustände (`zudeckeln`) werden hier geometrisch aus dem
+   fertigen Basis-Sprite gerechnet.
+5. **Prüfbilder** (das sieht der Nutzer ab): `vorschau_kacheln.png`,
+   `vorschau_sprites.png`, `vorschau_karte.png` (Demo-Karte mit organisch
+   geschwungenen Feldformen; Kanten-Regel: rangniedrigeres Material bleibt
+   rein, höheres blendet weich ein + Schaumlinie an Wasser),
+   `vorschau_haus.png` (Haus aus Einzelteilen: außen mit Dach / innen ohne
+   Dach und vordere Wände), `vorschau_bauwerke.png` (prozedurale Montage
+   aus demselben Teile-Vorrat, §7) und `vorschau_icons.png`.
+6. **Seam-Check** automatisch: je Material Differenzmaß linker-vs-rechter
    und ober-vs-unterer Rand (Nachbarfortsetzung) — Wert > Schwellwert =
    Warnung im Protokoll.
 
@@ -113,7 +159,114 @@ Atlas + Sprite-PNGs bewusst in den Art-Bestand (`testclient/art/…`; wegen
 `testclient/`-Gitignore gilt die bestehende Sicherungs-Regel aus
 `Assetplanung_Testszene.md` §5 D).
 
-## 6. Abgrenzung
+## 6. Gebäude-Baukasten — Begehbar nach UO-Vorbild (Nutzer, 14.12.2026)
+
+> **Räume sind ohne Kartenwechsel betretbar.** Wie in Ultima Online ist der
+> Innenraum einfach *mehr derselben Welt*: eigene Boden-, Wand- und
+> Möbel-Teile auf demselben Raster, kein separates Scene-Loading, kein
+> Lade-Bildschirm. **Das Haus hat ein Dach; betritt der Spieler das
+> Gebäude, verschwindet das Dach (und die vorderen Wände) und der
+> Innenraum wird sichtbar.**
+
+Bauregeln:
+
+1. **Einzelteillbarkeit (verbindlich):** Wand, Boden und Einrichtung sind
+   **getrennt platzierbare Teile** — kein Haus als ein großes
+   Gemälde-Sprite.
+   * Boden: ganz normale 64×32-Kacheln (Diele, Platte) — dieselbe
+     Kachel-Maschine wie Außenböden.
+   * Wand: Segment = eine Rautenkante (64 px), Varianten `standard`,
+     `fenster`, `tuer` (Durchlass offen, TürSprite separat), dazu
+     Eckpfosten; zwei Ausrichtungen (Nordkante, Ostkante).
+   * Dach: Kappe je Grundfläche (Walm-/Pyramidendach, aus Schindel-Textur
+     affin geschert) — eigenes Teil, ausblendbar; mit echtem Trauf-Überstand
+     über die Grundfläche hinaus (80 % einer Kachel), damit Wände und
+     Eckpfosten überall unter dem Dach liegen und nichts aus der Silhouette
+     ragt (Bauproblem 14.12., Fix in `dach_kappe`).
+   * Möbel: Einzel-Sprites wie Deko, Anker = Kachelmitte.
+2. **Geometrie deterministisch:** Die KI liefert nur **Material**
+   (Fassaden-/Schindelseitenansicht, fugenlos horizontal; Möbel-Einzelbild).
+   Wand-/Dachflächen rechnet das Bauprogramm als affin gescherte
+   Parallelogramme bzw. Dreiecksflächen (2:1-Regel) — exakt rasterbündig,
+   Nachbarteile fugen per Konstruktion.
+3. **Sichtbarkeits-Vertrag (Client):** Befindet sich der Spieler im
+   Gebäude, blendet der Client **Dach + die zwei vorderen Wände**
+   (Süd-Ost/Süd-West) aus — der Innenraum bleibt vollständig sichtbar;
+   Wände außerhalb bleiben stehen (UO-Fade). Sortierung weiter nach (x+y).
+4. **Server:** kein Zonen-/Dungeon-Konzept nötig — ein Raum sind normale
+   Kacheln desselben Gebiets; Begehbarkeit bleibt
+   Wegfindungs-/Blockier-Info. Etwaige Protocol-/Blockable-Arbeit ist ein
+   **eigener Auftrag**, nicht Teil der Fabrik.
+5. **Zustandspaare (Nutzer, 14.12.2026):** „Truhe zu → Truhe auf“, „Tür zu →
+   Tür auf“ sind **Sprite-Wechsel auf demselben Anker** — damit das für den
+   Spieler wie eine Animation wirkt, müssen beide Bilder **exakt denselben
+   Standpunkt, Umriss und Standfuß** haben. Erzeugt die Fabrik beide frei,
+   dreht die KI das Objekt gern um 90° und der Wechsel wirkt wie ein fremdes
+   Objekt. Zwei Mechaniken, je nach Stärke des Zustandswechsels:
+   * **Weiche Zustandsänderung** (Farbe/Deko): Spec `zustand_von = "…"` —
+     Bild-zu-Bild aus dem Basisbild, `starke` 0.6–0.8 hält Standpunkt und
+     Silhouette.
+   * **Strukturelle Zustandsänderung** (Deckel/Platte): zusätzlich
+     `zustand_bau = "zudeckeln"` — **deterministisch, ohne KI**: das
+     freigestellte offene Objekt wird analysiert, der dunkle
+     Öffnungsstreifen (Innenraum) gefunden und der Deckel darüber um genau
+     diese Höhe auf den Körper herabgeschoben (mit Einsinktiefe als
+     Schattenfuge). Körper, Stand und Anker bleiben **Pixel für Pixel
+     identisch** — der Wechsel liest sich exakt wie „Schließen“.
+     Hintergrund (14.12. getestet): Flux-schnell bekam den Deckel selbst bei
+     0,93 Denoise nicht zu — Bild-zu-Bild taugt hier nicht als
+     Zustands-Maschine.
+   Beide Teile skalieren nach dem **gleichen Maßstab des Basisbilds**
+   (`moebelskala`), der Korper bleibt beim Wechsel gleich groß, nur der
+   Deckel ändert die Höhe.
+6. **Proportionen (Nutzer, 14.12.2026):** Maßstab ist die Spielfigur
+   (~28 px hoch). Möbel bekommen je Eintrag eine Zielhöhe in Bildschirmpixeln
+   (`groesse`), nicht aus der Feldfläche hochgerechnet — eine Truhe ist kniehoch,
+   ein Regal kopfhoch, sonst wirken Räume wie Puppenstuben.
+
+## 7. Bau- und Landschafts-Sets — prozedurale Montage (Nutzer, 14.12.2026)
+
+> Mehrere unterschiedliche Haus-/Hütten-Sets sowie Landschafts-Sets
+> (Grasland, Wüste, Berge, Steppe, Sumpf, Morast, Höhlen), aus denen das
+> Bauprogramm **prozedural** einzelne Bauwerke und Gegenden zusammensetzt —
+> **kein zweites Haus und keine zweite Höhle sieht gleich aus**, aber alle
+> teilen denselben Materialvorrat und dasselbe Raster.
+
+Grundprinzip: Die KI liefert weiterhin **nur Materialien** (§2). Die
+Abwechslung kommt aus der **Montage**, nicht aus neuen Bildern:
+
+1. **Bausatz (Set)** = ein Satz Teile in der Spec (`[set.x]` geplant):
+   Wandmaterialien (Fachwerk, Stein, Lehm, Rinde …), Dachmaterial, Tür/Fenster,
+   Grundflächen-Min/Max, Dachform (Walm/Pyramide; Giebel folgt), Turm ja/nein,
+   Traufhöhe. Ein Dorf mischt mehrere Sets (Bauerndorf, Steinhäuser, Burg).
+2. **Montageplan aus Seed:** Grundfläche, Materialwahl, Zahl und Lage von
+   Türen/Fenstern, Dachform und -höhe werden deterministisch aus einem Seed
+   gezogen (eigener Zufallsstrom je Bauwerk). Server sendet später nur
+   `(set, seed, position)` — das Haus ist daraus bitgenau rekonstruierbar.
+   Bereits umgesetzt: `vorschau_bauwerke.png` zeigt dieselben Teile in
+   vier verschiedenen Zusammensetzungen.
+3. **Burg/Gruppe:** höhere Wände, Zinnen als eigener Wandstreifen, Türme als
+   1×1-/2×2-Segmente mit Pyramidendach, Torhaus = Türwand + Dachbrücke
+   (folgen als eigene Bauteil-Arten).
+4. **Landschafts-Sets (Biome):** je Biome Palette aus Bodenmaterialien +
+   Übergangsregeln + Deko-Liste + Wabbel-Parameter der Feldformen
+   (Schwellenwert-Rauschen wie bei der Teichküste) + Gewässerdichte.
+   Andoras grüne Testkarte ist Biome 1; Wüste (Sand/Fels/Oase), Steppe
+   (Gras-/Erde-Mischung), Sumpf/Morast (Wasser/Schlick/Sumpfgras + Totholz),
+   Berge (Fels/Klippen/Schnee) und Höhlen (dunkler Felsboden,
+   Stalagmiten-Deko, verengte Gänge) folgen als Spec-Abschnitte.
+5. **Höhlen:** dasselbe Prinzip — Felswände als Baukasten, Decke =
+   Nicht-Begehbar plus dunkle Randabdunkelung (Später Client), Gänge aus
+   Seed-Rundwanderpfad; verschiedene Höhlen-Typen = andere Material-und
+   Deko-Sets (Moos, Pilzadern, Kristalle sind neue Materialien, kein Code).
+
+Reihenfolge der Schritte: A) Montage-Demo aus bestehenden Teilen
+(umgesetzt), B) Giebeldach + Giebelwand-Dreiecke, C) Turm/Zinne/Tor,
+D) Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
+Küstenlinien), E) Höhlen-Generator, F) Übergabe an Server/Client
+(Seed statt Assetliste im Protocol — eigener Auftrag).
+
+## 8. Abgrenzung
 
 * Kein Parallax, keine Panorama-Ebenen (`Assetplanung_Testszene.md` §1).
 * Envato-Vorschauen bleiben Look-Referenz, nie Liefermaterial (§1 Rand).
