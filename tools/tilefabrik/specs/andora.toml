@@ -1,0 +1,76 @@
+# Andora – Tilefabrik-Vorgaben (verbindlich; Doku: docs/Tilefabrik.md §4)
+# Neue Vorgabe = neuer Abschnitt. Stilanker werden vom Werkzeug in jeden
+# Prompt komponiert; die Eintrag-Prompts beschreiben nur das Motiv.
+
+[server]
+comfy    = "http://192.168.1.70:8188"   # Flux1-schnell GGUF (geprueft 14.12.2026)
+gguf     = "flux1-schnell-Q6_K.gguf"
+clip1    = "clip_l.safetensors"
+clip2    = "t5xxl_fp8_e4m3fn.safetensors"
+vae      = "ae.safetensors"
+steps    = 4
+guidance = 3.5
+
+[vorgaben]
+stil_boden  = "hand drawn anime game style, watercolor and ink, soft even daylight, short brush strokes"
+stil_sprite = "hand drawn anime game sprite style, thick ink outline, watercolor coloring, centered composition, isolated on pure white background, no ground, no shadow, no other objects, whole object visible, no text, no watermark"
+stil_icon   = "hand drawn anime game item icon, thick ink outline, watercolor coloring, soft light from upper left, centered, isolated on pure white background, no text, no watermark"
+
+# ── Boden: 1024²-Basis-Texturen -> 64x32-Rauten + Uebergange ────────────────
+[boden.gras]
+prompt      = "lush green grass meadow, short leaf brush strokes, a few tiny pale flowers"
+uebergaenge = ["erde", "wasser", "sand"]
+
+[boden.erde]
+prompt      = "packed tan dirt path ground, small pebbles and grains"
+uebergaenge = ["wasser"]
+
+[boden.wasser]
+prompt      = "clear blue pond water, gentle ripple lines, a few small lily pads"
+
+[boden.fels]
+prompt      = "layered grey stone cliff rock face, horizontal cracks, subtle moss at top edge"
+ansicht     = "side view"
+
+[boden.sand]
+prompt      = "pale golden beach sand, soft ripple lines, a few tiny shells and pebbles"
+uebergaenge = ["wasser"]
+
+# ── Flora: Sprites auf Weiss, Anker unten-Mitte ──────────────────────────────
+[flora.eiche]
+prompt = "one single fantasy oak tree, full tree with trunk and roots at bottom, round lush green canopy"
+feld   = [1, 1]
+
+[flora.kiefer]
+prompt = "one single pine conifer tree, full tree with trunk at bottom, tall layered dark green crown"
+feld   = [1, 1]
+
+[flora.birke]
+prompt = "one single small birch tree, slim pale trunk, light yellow-green leafy crown"
+feld   = [1, 1]
+
+# ── Gebaeude: Iso-Dreiviertel-Riss auf Weiss ─────────────────────────────────
+[gebaeude.cottage]
+prompt = "one single small cozy fantasy cottage house, steep brown thatched roof, warm beige plaster walls, wooden door, two small windows with flower boxes, chimney, viewed from a 3/4 isometric angle"
+feld   = [3, 2]
+
+[gebaeude.taverne]
+prompt = "one single two storey fantasy tavern house, dark red tile roof, timber framed cream walls, upper floor overhang, hanging sign board, several lattice windows, viewed from a 3/4 isometric angle"
+feld   = [3, 3]
+
+# ── Gegenstaende: Deko auf Weiss ─────────────────────────────────────────────
+[gegenstand.brunnen]
+prompt = "one single small stone well with wooden bucket and rope, mossy grey stones, arched wooden roof, viewed from a 3/4 isometric angle"
+feld   = [2, 2]
+
+[gegenstand.marktstand]
+prompt = "one single market stall with striped red and cream awning canopy, wooden counter and shelves with crates of fruit, open front sides, viewed from a 3/4 isometric angle"
+feld   = [2, 2]
+
+[gegenstand.fass]
+prompt = "one single wooden barrel with iron bands, slightly weathered oak planks, viewed from a 3/4 isometric angle"
+feld   = [1, 1]
+
+# ── Icons: 256er Zielkante ───────────────────────────────────────────────────
+[icon.heiltrank]
+prompt = "one single glass potion bottle with glowing red healing liquid, cork stopper, simple leather strap"
