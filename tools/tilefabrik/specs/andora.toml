@@ -12,9 +12,9 @@ steps    = 4
 guidance = 3.5
 
 [vorgaben]
-stil_boden  = "hand drawn anime game style, watercolor and ink, soft even daylight, short brush strokes"
-stil_sprite = "hand drawn anime game sprite style, thick ink outline, watercolor coloring, centered composition, isolated on pure white background, no ground, no shadow, no other objects, whole object visible, no text, no watermark"
-stil_icon   = "hand drawn anime game item icon, thick ink outline, watercolor coloring, soft light from upper left, centered, isolated on pure white background, no text, no watermark"
+stil_boden  = "modern anime game world art, 2020s Japanese RPG tile texture, clean cel shading with soft painterly detail, crisp linework, vibrant saturated colors, high detail, sharp focus"
+stil_sprite = "modern anime game sprite, 2020s cel-shaded style with clean ink outline, vibrant saturated colors, crisp details, centered composition, isolated on solid pure white background, the object stands directly on the bottom border of the image, its feet roots and lowest walls touch the image border and are cut by it, no ground, no floor, no tile, no paving, no grass patch, no plate, no pedestal, no cast shadow, no drop shadow, nothing else in the image, no text, no watermark"
+stil_icon   = "modern anime game item icon, 2020s cel-shaded style, clean ink outline, vibrant saturated colors, glossy highlight, soft light from upper left, centered, isolated on pure white background, no text, no watermark"
 
 # ── Boden: 1024²-Basis-Texturen -> 64x32-Rauten + Uebergange ────────────────
 [boden.gras]
@@ -38,36 +38,44 @@ uebergaenge = ["wasser"]
 
 # ── Flora: Sprites auf Weiss, Anker unten-Mitte ──────────────────────────────
 [flora.eiche]
+seed   = 703
 prompt = "one single fantasy oak tree, full tree with trunk and roots at bottom, round lush green canopy"
 feld   = [1, 1]
 
 [flora.kiefer]
+seed   = 704
 prompt = "one single pine conifer tree, full tree with trunk at bottom, tall layered dark green crown"
 feld   = [1, 1]
 
 [flora.birke]
+seed   = 715
 prompt = "one single small birch tree, slim pale trunk, light yellow-green leafy crown"
 feld   = [1, 1]
 
 # ── Gebaeude: Iso-Dreiviertel-Riss auf Weiss ─────────────────────────────────
 [gebaeude.cottage]
+seed   = 711
 prompt = "one single small cozy fantasy cottage house, steep brown thatched roof, warm beige plaster walls, wooden door, two small windows with flower boxes, chimney, viewed from a 3/4 isometric angle"
 feld   = [3, 2]
 
 [gebaeude.taverne]
+seed   = 702
 prompt = "one single two storey fantasy tavern house, dark red tile roof, timber framed cream walls, upper floor overhang, hanging sign board, several lattice windows, viewed from a 3/4 isometric angle"
 feld   = [3, 3]
 
 # ── Gegenstaende: Deko auf Weiss ─────────────────────────────────────────────
 [gegenstand.brunnen]
+seed   = 706
 prompt = "one single small stone well with wooden bucket and rope, mossy grey stones, arched wooden roof, viewed from a 3/4 isometric angle"
 feld   = [2, 2]
 
 [gegenstand.marktstand]
+seed   = 707
 prompt = "one single market stall with striped red and cream awning canopy, wooden counter and shelves with crates of fruit, open front sides, viewed from a 3/4 isometric angle"
 feld   = [2, 2]
 
 [gegenstand.fass]
+seed   = 718
 prompt = "one single wooden barrel with iron bands, slightly weathered oak planks, viewed from a 3/4 isometric angle"
 feld   = [1, 1]
 

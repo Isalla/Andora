@@ -1,6 +1,8 @@
 # Andora – Tilefabrik (KI-gesteuerte Tileset-Erzeugung nach festen Vorgaben)
 
-**Status: umgesetzt (14.12.2026), Erstinbetriebnahme mit Testbildern.**
+**Status: umgesetzt (14.12.2026); Iteration 1 nach Nutzerkritik: Stil auf
+modernes 2020er-Cel-Shading gezogen, Uebergaenge als weiche Sieblinien
+neu gebaut, Schatten-Plaketten per Prompt verbannt.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -27,8 +29,13 @@ Das bewährte Muster (bestehend seit `testclient/art/tileset/`, Beweis:
 3. **Iso-Scherung**: Das periodische Feld wird im (u,v)-Raum zur
    64×32-Raute geschert; je zwei Nachbar-Rauten setzen sich aus exakt
    demselben Welttexturfeld zusammen → fugenlos per Konstruktion.
-4. Übergangs-/Eck-Kacheln (welliger Tintenrand) und Klippen (Grundraute +
-   Felsfront) werden aus denselben Texturen zusammengesetzt.
+4. Übergangs-/Eck-Kacheln: weiche Sieblinie **entlang der Iso-Kante**
+   (Bildraum-Maske mit welliger Störkurve + dünner Tinten-/Schaumlinie,
+   über 4×-Supersample weich skaliert — kein Texturstreifen mehr); Klippen
+   (Grundraute + Felsfront) aus denselben Texturen zusammengesetzt.
+   Sprite-Grundregel (Nutzer, 14.12.2026): **keine eingezeichneten
+   Schattenscheiben/Bodenplatten** — der Prompt erzwingt Kontakt am
+   unteren Bildrand, der Schlagschatten kommt später vom Client.
 5. Autotile-Logik im Client: Blob-artige Auswahl aus Grund/ Kant-/ Eck-
    Kacheln (Godot 3: eigen gebauter Iso-Renderer, `STATUS.md` §0.5).
 

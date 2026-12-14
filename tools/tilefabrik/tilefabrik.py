@@ -209,30 +209,86 @@ def water_ramp(im):
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
 
 
-def iso_shear(imq):
+def shear_q(imq):
+    """TS-Quadratfeld -> Q-skalierter Iso-Streifen 256x128 (RGB, noch ohne Maske)."""
     plane = Image.new("RGB", (TS * 3, TS * 3))
     for i in range(3):
         for j in range(3):
             plane.paste(imq, (i * TS, j * TS))
-    out = plane.transform((IWE, IHE), Image.AFFINE, (1, 2, TS, -1, 2, TS), resample=Image.BICUBIC)
-    return out.resize((TW, TH), Image.LANCZOS).convert("RGBA")
+    return plane.transform((IWE, IHE), Image.AFFINE, (1, 2, TS, -1, 2, TS), resample=Image.BICUBIC)
 
 
-DIAMOND = Image.new("L", (TW, TH), 0)
-_d = ImageDraw.Draw(DIAMOND)
-_d.polygon([(0, TH // 2), (TW // 2, 0), (TW, TH // 2), (TW // 2, TH)], fill=255)
+DIAMOND_Q = Image.new("L", (IWE, IHE), 0)
+_dq = ImageDraw.Draw(DIAMOND_Q)
+_dq.polygon([(0, IHE // 2), (IWE // 2, 0), (IWE, IHE // 2), (IWE // 2, IHE)], fill=255)
 
 
-def to_diamond(im):
-    out = im.convert("RGBA").copy()
-    out.putalpha(Image.composite(out.split()[3], Image.new("L", (TW, TH), 0), DIAMOND))
-    return out
+def finish_q(qimg):
+    """Q-Streifen -> fertige 64x32-Raute (RAUTE erst JETZT, dann weich runter)."""
+    out = qimg.convert("RGBA").copy()
+    out.putalpha(DIAMOND_Q)
+    return out.resize((TW, TH), Image.LANCZOS)
 
 
-def wavy(n, base, amp, phase, period):
-    x = np.arange(n)
-    return (base + amp * np.sin(2 * math.pi * x / period + phase)
-            + 0.3 * amp * np.sin(4 * math.pi * x / period + phase * 2.1 + 1))
+def smooth(e):
+    e = np.clip(e, 0.0, 1.0)
+    return e * e * (3 - 2 * e)
+
+
+def seed_von(text):
+    return int(hashlib.sha256(text.encode()).hexdigest()[:8], 16)
+
+
+def edge_d(edge, xn, yn):
+    """Vorzeichen-Abstand zur Iso-Kante + Tangenten-Koordinate (normiert 0..1).
+    min_u = Nachbar oben-links (Kante N->W), max_u = unten-rechts (E->S),
+    min_v = oben-rechts (N->E), max_v = unten-links (W->S)."""
+    if edge == "min_u":
+        return xn + yn - 0.5, xn - yn
+    if edge == "max_u":
+        return 1.5 - (xn + yn), xn - yn
+    if edge == "min_v":
+        return yn - xn + 0.5, xn + yn
+    return 0.5 - (yn - xn), xn + yn
+
+
+def make_edge(A_q, B_q, edge, seed, band=0.34, ink=None):
+    """Uebergangs-Kachel: Material B liegt weich an der Iso-Kante (Sieblinie),
+    duenner weicher Rand + wellige Tintenlinie — kein Streifen mehr."""
+    a = np.asarray(A_q).astype(np.float32)
+    b = np.asarray(B_q).astype(np.float32)
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xn, yn = xx / w, yy / h
+    d, t = edge_d(edge, xn, yn)
+    p1, p2 = np.random.default_rng(seed).uniform(0, 6.283, 2)
+    d = d + 0.050 * np.sin(2 * np.pi * 1.3 * t + p1) + 0.026 * np.sin(2 * np.pi * 2.9 * t + p2)
+    m = smooth((band - d) / 0.34 + 0.5)[..., None]
+    c = a * (1 - m) + b * m
+    if ink:
+        line = np.exp(-(d / 0.011) ** 2)[..., None]
+        c = c * (1 - 0.8 * line) + 0.8 * line * np.array(ink, dtype=np.float32)
+    return finish_q(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8), "RGB"))
+
+
+def make_corner(A_q, B_q, corner, seed, ink=None):
+    """Eck-Uebergang: B als weiche Bucht um die betroffene Rautenspitze."""
+    cx, cy = {"nw": (0.5, 0.0), "ne": (1.0, 0.5), "sw": (0.0, 0.5), "se": (0.5, 1.0)}[corner]
+    a = np.asarray(A_q).astype(np.float32)
+    b = np.asarray(B_q).astype(np.float32)
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    xn, yn = xx / w, yy / h
+    ang = np.arctan2(yn - cy, xn - cx)
+    r = np.hypot(xn - cx, (yn - cy) / 0.62)
+    p1 = np.random.default_rng(seed).uniform(0, 6.283)
+    r0 = 0.55 + 0.09 * np.sin(3 * ang + p1) + 0.045 * np.sin(7 * ang - p1)
+    m = smooth((r0 - r) / 0.22 + 0.5)[..., None]
+    c = a * (1 - m) + b * m
+    if ink:
+        line = np.exp(-((r - r0) / 0.010) ** 2)[..., None]
+        c = c * (1 - 0.8 * line) + 0.8 * line * np.array(ink, dtype=np.float32)
+    return finish_q(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8), "RGB"))
 
 
 def outline_mask(mask):
@@ -242,41 +298,6 @@ def outline_mask(mask):
     ol[:, :-1] |= (m[:, :-1] ^ m[:, 1:]).astype(bool)
     ol[:, 1:] |= (m[:, :-1] ^ m[:, 1:]).astype(bool)
     return ol
-
-
-def line_tile(outer_q, strip_q, strip_at, ink=INK):
-    A = np.asarray(outer_q).astype(np.float32)
-    B = np.asarray(strip_q).astype(np.float32)
-    if strip_at == "max_y":
-        m = np.arange(TS)[:, None] >= wavy(TS, TS * 0.30, TS * 0.05, 0.7, TS)[None, :]
-    elif strip_at == "min_y":
-        m = np.arange(TS)[:, None] < wavy(TS, TS * 0.30, TS * 0.05, 0.7, TS)[None, :]
-    elif strip_at == "max_x":
-        m = np.arange(TS)[None, :] >= wavy(TS, TS * 0.70, TS * 0.05, 2.2, TS)[:, None]
-    else:
-        m = np.arange(TS)[None, :] < wavy(TS, TS * 0.30, TS * 0.05, 3.4, TS)[:, None]
-    out = A.copy(); out[m] = B[m]
-    if ink:
-        ol = outline_mask(m)
-        out[ol] = 0.75 * np.array(ink, dtype=np.float32) + 0.25 * out[ol]
-    return Image.fromarray(np.clip(np.round(out), 0, 255).astype(np.uint8), "RGB")
-
-
-def corner_tile(inner_q, outer_q, corner, ink=INK):
-    ai = np.asarray(inner_q).astype(np.float32)
-    ao = np.asarray(outer_q).astype(np.float32)
-    xx, yy = np.meshgrid(np.arange(TS), np.arange(TS))
-    cx = 0.0 if corner[1] in "wl" else float(TS)
-    cy = 0.0 if corner[0] in "n" else float(TS)
-    r = np.hypot(xx - cx, yy - cy)
-    ang = np.arctan2(yy - cy, xx - cx)
-    rr = TS * 0.62 + TS * 0.07 * np.sin(ang * 5 + 0.4) + TS * 0.04 * np.sin(ang * 9 + 1.2)
-    m = r < rr
-    out = ao.copy(); out[m] = ai[m]
-    if ink:
-        ol = outline_mask(m)
-        out[ol] = 0.75 * np.array(ink, dtype=np.float32) + 0.25 * out[ol]
-    return Image.fromarray(np.clip(np.round(out), 0, 255).astype(np.uint8), "RGB")
 
 
 def ink_fuer(name):
@@ -298,7 +319,8 @@ def build_boden(rohdir, boden_jobs, outdir):
         if j["name"] == "fels":
             t = t.point(lambda p_: min(255, int(p_ * 1.30 + 14)))
         qt[j["name"]] = t
-    tiles = {m: to_diamond(iso_shear(t)) for m, t in qt.items()}
+    qf = {m: shear_q(t) for m, t in qt.items()}
+    tiles = {m: finish_q(qf[m]) for m in qt}
     # Uebergange: Spec uebergaenge je Material (beide Richtungen)
     pairs = set()
     for key, j in boden_jobs.items():
@@ -307,13 +329,12 @@ def build_boden(rohdir, boden_jobs, outdir):
                 pairs.add((j["name"], p))
     for a, b in pairs:
         ink = ink_fuer(b)
-        for d, qside in (("min_u", "min_x"), ("max_u", "max_x"),
-                         ("min_v", "min_y"), ("max_v", "max_y")):
-            sq = line_tile(qt[a], qt[b], qside, ink)
-            tiles[f"kante_{b}_auf_{a}_{d}"] = to_diamond(iso_shear(sq))
+        for d in ("min_u", "max_u", "min_v", "max_v"):
+            nm = f"kante_{b}_auf_{a}_{d}"
+            tiles[nm] = make_edge(qf[a], qf[b], d, seed_von(nm), ink=ink)
         for c in ("nw", "ne", "sw", "se"):
-            sq = corner_tile(qt[b], qt[a], c, ink)
-            tiles[f"ecke_{b}_auf_{a}_{c}"] = to_diamond(iso_shear(sq))
+            nm = f"ecke_{b}_auf_{a}_{c}"
+            tiles[nm] = make_corner(qf[a], qf[b], c, seed_von(nm), ink=ink)
     # Klippen (nur mit fels)
     if "fels" in qt and "gras" in tiles:
         rock_hi = np.asarray(qt["fels"]).astype(np.float32)
@@ -469,9 +490,6 @@ def vorschau_sprites(sprites, jobs, path):
                      outline=(150, 130, 100, 160), width=2)
         px, py = cx + (cell - t.width) // 2, cy + cell - 26 - t.height
         sheet.alpha_composite(t, (px, py))
-        dr.ellipse([px + t.width // 2 - t.width // 4, py + t.height - 6,
-                    px + t.width // 2 + t.width // 4, py + t.height + 8],
-                   fill=(60, 60, 40, 60))
         dr.text((cx + 14, cy + cell - 4), key + f"  feld {tuple(jobs[key]['feld'])}",
                 fill=(20, 20, 20, 235), font=f)
     sheet.convert("RGB").save(path)
@@ -553,13 +571,9 @@ def vorschau_karte(tiles, sprites, jobs, path):
         sc = h / sp.height
         t = sp.resize((max(1, round(sp.width * sc)), h), Image.LANCZOS)
         px, py = pos(sx, sy)
-        cell = Image.new("RGBA", (t.width + 24, t.height + 20), (0, 0, 0, 0))
-        dd = ImageDraw.Draw(cell)
-        rw = max(10, t.width // 3)
-        dd.ellipse([cell.width // 2 - rw, cell.height - 16, cell.width // 2 + rw, cell.height - 3],
-                   fill=(40, 60, 30, 90))
-        cell.paste(t, ((cell.width - t.width) // 2, 0), t)
-        placed.append((sx + sy, int(px) + 32 - cell.width // 2, int(py) + TH + 12 - cell.height, cell))
+        # Kein Kuenzler-Schatten und kein Luft-Puffer: Sprite-Bodenkante sitzt
+        # direkt auf der Kachel (Schatten ist Sache des Clients, s. Doku §5.2).
+        placed.append((sx + sy, int(px) + 32 - t.width // 2, int(py) + TH - t.height + 4, t))
     for _, px, py, cell in sorted(placed):
         canvas.alpha_composite(cell, (px, py))
     bg = Image.new("RGBA", canvas.size, (*PARCH, 255))
