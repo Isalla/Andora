@@ -1,12 +1,25 @@
 # Andora – Assetplanung Testszene (Referenzbilder → Assetklassen)
 
-**Status: Konzept (14.12.2026). Umsetzung erst nach Freigabe des Nutzers.**
+**Status: Konzept (14.12.2026). Das Grundprinzip ist gesetzt: Die Welt wird aus
+Kacheln/Tilesets gebaut, kein Parallax (§1). Umsetzung der Assetlieferung erst
+nach Freigabe der offenen Fragen in §5.**
 Grundlage: die Referenzbild-Auslage in `.tmp/pimmo/anime-scene/` (14.12.2026),
 der Art-Bestand in `testclient/art/` und die festen Entscheidungen aus
 `testclient/art/tileset/STATUS.md` (12.11.2026). Stil-Obergrenze bleibt
 `Clientdarstellung_und_Performance.md` (2D, vorgerendert/gezeichnet, Pi-tauglich).
 
 ## 1. Was die Referenzbilder festlegen
+
+> **Grundprinzip (Nutzer, 14.12.2026): Die Welt wird später aus Kacheln
+> gebaut — kein Parallax.** Jedes Welt-Asset muss kachelbar sein — Basistexturen
+> plus Übergangs-Kacheln im 64×32-Raster, Objekte als rasterverankerte
+> Einzel-Sprites; die gesamte sichtbare Welt entsteht aus dem Tileset plus
+> Objekt-Sprites, **keine** gestapelten Panorama-/Parallax-Ebenen und **kein**
+> großflächiges Hintergrundgemälde als Weltuntergrund. Gemälde (Stimmungsbilder,
+> Proben wie `probe1_boden.png`) dienen ausschließlich als Portrait-, Konzept-
+> oder Icon-Lieferung. Folge: der Tileset muss vollständig sein (alle Materialien
+> + alle Übergänge + Wasser/Klippen-Seitenwände), damit eine Karte später rein
+> aus Kacheln und platzierten Sprites bau-bar ist.
 
 Die Auslage definiert drei getrennte Ebenen – sie sind **nicht** austauschbar:
 
@@ -105,7 +118,9 @@ in `item_definitions`, Icon-Pfad folgt späterem `item_properties`-Beschluss.
 
 ## 6. Nicht Teil dieses Konzepts
 
-Animationen/Spritesheets über die vier Gehrichtungen hinaus, Sound,
+Parallax-/Panorama-Hintergrundschichten für Welt-Szenen (grundsätzlich
+ausgeschlossen, §1), Animationen/Spritesheets über die vier Gehrichtungen
+hinaus, Sound,
 Verpackung/Vertrieb von Asset-Sets, die Kampfreichweite-/Item-Werte-Logik
 (Eintrag 27, erledigt) und jede Code-Änderung — Umsetzung ausschließlich
 nach Freigabe von §5.
