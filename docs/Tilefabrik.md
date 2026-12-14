@@ -89,13 +89,15 @@ typ = "dach"   prompt = "… shingle rows …"                   # 1024×512
 prompt = "one single round wooden tavern table …"   feld = [1, 1]
 groesse = 26                            # Zielhoehe in Bildschirmpixeln (§6.6)
 
-[moebel.truhe_offen]                    # Zustandspaar (§6.5): offener Zustand,
-prompt = "… lid tilted fully open, dark hollow interior visible …"   # frei erzeugt
-groesse = 20
-[moebel.truhe]                          # geschlossener Folgezustand:
-prompt = "…"                            # (ungenutzt — kein KI-Job)
-zustand_von = "moebel.truhe_offen"      # aus dem offenen Bild abgeleitet
-zustand_bau = "zudeckeln"               # deterministisch: Deckel runtergeschoben
+[moebel.truhe]                          # Zustandspaar (§6.5): Basis = geschlossen
+quelle    = "refbild"                   # Bild aus Referenz-Editierung (App), kein Queue-Job
+roh_datei = "moebel_truhe.png"          # liegt in roh/
+groesse   = 18
+[moebel.truhe_offen]                    # zweiter Zustand: dieselbe Truhe, Deckel auf
+quelle    = "refbild"
+roh_datei = "moebel_truhe_beute.png"    # aus dem geschlossenen Bild editiert
+zustand_von = "moebel.truhe"
+groesse   = 23                          # Korpus gemessen gleich wie Basis (§6.5/§6.6)
 ```
 
 Neue Vorgabe = neuer Abschnitt, **kein Code**. `seed` optional je Eintrag
@@ -114,13 +116,15 @@ tilefabrik.py --spec specs/andora.toml --out <ARBEITSDIR> [Optionen]
 
 Schritte in `--queue`:
 
-0. **Zustandspare (Doku §6.5):** Einträge mit `zustand_von` (ohne
-   `zustand_bau`) laufen im Zweitpass als **Bild-zu-Bild** (denoising
+0. **Zustandspaare (Doku §6.5):** Einträge mit `zustand_von` (ohne
+   `zustand_bau`) laufen im Zweitpass als **Bild-zu-Bild** (Denoising
    `starke`) aus dem bereits erzeugten Basisbild — Standpunkt und Umriss
    bleiben identisch, nur der Zustand ändert sich. Einträge mit
    `zustand_bau` (z. B. `zudeckeln`) sind reine Bauteile: sie laufen **nie**
    in die Warteschlange, sondern entstehen bei `--build` aus dem fertigen
-   Basis-Sprite.
+   Basis-Sprite. Einträge mit `quelle = "refbild"` laufen ebenso **nie** in
+   die Warteschlange: `--queue` und `--build` prüfen nur ihr Rohbild in
+   `roh/` und übernehmen es auf den erwarteten Pfad (§6.5).
 
 Schritte in `--build`:
 
@@ -202,23 +206,33 @@ Bauregeln:
    Spieler wie eine Animation wirkt, müssen beide Bilder **exakt denselben
    Standpunkt, Umriss und Standfuß** haben. Erzeugt die Fabrik beide frei,
    dreht die KI das Objekt gern um 90° und der Wechsel wirkt wie ein fremdes
-   Objekt. Zwei Mechaniken, je nach Stärke des Zustandswechsels:
+   Objekt. Drei Mechaniken, je nach Stärke des Zustandswechsels:
    * **Weiche Zustandsänderung** (Farbe/Deko): Spec `zustand_von = "…"` —
      Bild-zu-Bild aus dem Basisbild, `starke` 0.6–0.8 hält Standpunkt und
      Silhouette.
-   * **Strukturelle Zustandsänderung** (Deckel/Platte): zusätzlich
-     `zustand_bau = "zudeckeln"` — **deterministisch, ohne KI**: das
-     freigestellte offene Objekt wird analysiert, der dunkle
-     Öffnungsstreifen (Innenraum) gefunden und der Deckel darüber um genau
-     diese Höhe auf den Körper herabgeschoben (mit Einsinktiefe als
-     Schattenfuge). Körper, Stand und Anker bleiben **Pixel für Pixel
-     identisch** — der Wechsel liest sich exakt wie „Schließen“.
-     Hintergrund (14.12. getestet): Flux-schnell bekam den Deckel selbst bei
-     0,93 Denoise nicht zu — Bild-zu-Bild taugt hier nicht als
-     Zustands-Maschine.
-   Beide Teile skalieren nach dem **gleichen Maßstab des Basisbilds**
-   (`moebelskala`), der Korper bleibt beim Wechsel gleich groß, nur der
-   Deckel ändert die Höhe.
+   * **Strukturelle Zustandsänderung per Referenz-Anweisung (Standard,
+     vom Nutzer am 14.12. gefordert und belegt):** Spec `quelle = "refbild"`
+     + `roh_datei = "…"`. Der zweite Zustand entsteht aus dem **ersten Bild
+     plus Anweisung** in einem Referenz-Editier-Workflow der 3D-Studio-App
+     („Edit Image with Flux2 Klein/Qwen Image Edit“) — dasselbe Objekt mit
+     anderem Zustand, auch strukturell (Deckel auf/zu, Feuer aus). Ergebnis
+     nach `roh/` laden (App-Datenpfad `Z:\Projekt\pimmo\…` ⇄ NAS) und von der
+     Fabrik normal verarbeiten lassen. Der Fabrikserver (.70, flux1-schnell +
+     VAE-Denoise) konnte das selbst bei 0,93 nicht — dort half mehr Denoise
+     nicht; was fehlt, ist die Referenz-Injektion, nicht die Stärke.
+     App-Exporte haben schwarzen Bildgrund — der Freisteller erkennt die
+     Hintergrundfarbe jetzt adaptive am Randmedian.
+   * **Deterministischer Ersatz (Fallback ohne KI):** `zustand_bau =
+     "zudeckeln"` — das freigestellte Objekt wird analysiert, der dunkle
+     Öffnungsstreifen gesucht und der Deckel um genau diese Höhe auf den
+     Körper herabgeschoben; Körper, Stand und Anker bleiben Pixel für Pixel
+     identisch. Baute den geschlossenen Zustand bis 14.12.; seit Refbild nur
+     noch Rückfalloption.
+   Maßstab: Refbild-Paare tragen je eine **eigene `groesse`**; sie wird so
+   gewählt, dass die **Korpusfront** (detektorisch gemessen, Truhe 147:204 px)
+   dem Basisbild entspricht — die offene Truhe ist mit 23 px Spielhöhe also
+   korpusgleich mit der geschlossenen bei 18 px, nur der Deckel wächst.
+   img2img-Paare skalieren weiter über `moebelskala` nach dem Basisbild.
 6. **Proportionen (Nutzer, 14.12.2026):** Maßstab ist die Spielfigur
    (~28 px hoch). Möbel bekommen je Eintrag eine Zielhöhe in Bildschirmpixeln
    (`groesse`), nicht aus der Feldfläche hochgerechnet — eine Truhe ist kniehoch,
@@ -234,6 +248,14 @@ Bauregeln:
 
 Grundprinzip: Die KI liefert weiterhin **nur Materialien** (§2). Die
 Abwechslung kommt aus der **Montage**, nicht aus neuen Bildern:
+
+> **Stil-Vorbilder (Nutzer, 14.12., aus der App):** `roh/vorbild_markt.png`
+> (Marktplatz-Szenenbild: Stände mit Streifendach, Karren, Fässer — Vorlage
+> für das Set „Markt/Platz“) und zwei Grasland-Isoblätter in `roh/`
+> (`1797…273277.png`, `1797…46310.png`: Pfade, Felskanten, Ufer) zeigen das
+> Zielbild der Landschafts-Sets (§7 Schritt D). Es sind durchgehende
+> Szenenbilder, keine Rasterkacheln — Bezug für Prompts und Montage, nicht
+> direkt verbaubar.
 
 1. **Bausatz (Set)** = ein Satz Teile in der Spec (`[set.x]` geplant):
    Wandmaterialien (Fachwerk, Stein, Lehm, Rinde …), Dachmaterial, Tür/Fenster,

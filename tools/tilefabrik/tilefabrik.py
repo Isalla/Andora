@@ -16,7 +16,7 @@ Benutzung:
   tilefabrik.py --spec specs/andora.toml --out DIR [--only boden.sand,...]
                 [--dry-run] [--queue|--build|--all]
 """
-import argparse, hashlib, json, math, os, re, sys, time, tomllib
+import argparse, hashlib, json, math, os, re, shutil, sys, time, tomllib
 import urllib.parse, urllib.request
 from collections import deque, OrderedDict
 
@@ -79,6 +79,8 @@ def load_spec(path):
                 "uebergaenge": e.get("uebergaenge", []),
                 "zustand_von": e.get("zustand_von", ""),
                 "zustand_bau": e.get("zustand_bau", ""),
+                "quelle": e.get("quelle", ""),
+                "roh_datei": e.get("roh_datei", ""),
                 "starke": float(e.get("starke", 0.55)),
                 "groesse": int(e["groesse"]) if e.get("groesse") else None,
             }
@@ -163,17 +165,40 @@ def comfy_download(base, im, dest):
             f.write(r.read())
 
 
+def refbild_abgleich(jobs, rohdir):
+    """Refbild-Quelle (Doku §6.5): Das Bild entsteht außerhalb der Tube —
+    Referenz-Anweisungs-Editing in der App („Edit Image with …“) — und wird in
+    roh/ abgelegt. Hier liegt es auf den erwarteten Rohpfad, fertig für Build."""
+    ok = True
+    for key, j in jobs.items():
+        if j.get("quelle") != "refbild":
+            continue
+        src = os.path.join(rohdir, j.get("roh_datei", ""))
+        dst = os.path.join(rohdir, key.replace(".", "_") + ".png")
+        if not os.path.exists(src):
+            print(f"WARN  {key}: Refbild fehlt: roh/{j.get('roh_datei')} "
+                  f"— bitte in der App aus dem Basisbild erzeugen und nach roh/ exportieren",
+                  flush=True)
+            ok = False
+        elif not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst):
+            shutil.copyfile(src, dst)
+            print(f"OK  {key}: Refbild uebernommen (roh/{j['roh_datei']})", flush=True)
+    return ok
+
+
 def do_queue(server, jobs, rohdir, timeout=2400):
     os.makedirs(rohdir, exist_ok=True)
     url = server.get("comfy", "http://192.168.1.70:8188").rstrip("/")
-    basis = OrderedDict((k, j) for k, j in jobs.items() if not j.get("zustand_von"))
+    ki = lambda j: j.get("quelle") != "refbild"
+    basis = OrderedDict((k, j) for k, j in jobs.items() if not j.get("zustand_von") and ki(j))
     paare = OrderedDict((k, j) for k, j in jobs.items()
-                        if j.get("zustand_von") and not j.get("zustand_bau"))
+                        if j.get("zustand_von") and not j.get("zustand_bau") and ki(j))
     for k, j in jobs.items():
-        if j.get("zustand_von") and j.get("zustand_bau"):
+        if j.get("zustand_von") and j.get("zustand_bau") and ki(j):
             print(f"bpaar {k}: folgt spaeter geometrisch ({j['zustand_bau']}) — keine KI",
                   flush=True)
-    ok = _schlange(server, basis, rohdir, url, timeout)
+    ok = refbild_abgleich(jobs, rohdir)
+    ok = _schlange(server, basis, rohdir, url, timeout) and ok
     if paare:
         wfmap, fertige = {}, OrderedDict()
         for key, j in paare.items():
@@ -639,7 +664,13 @@ def build_boden(rohdir, boden_jobs, outdir):
 def freisteller(im, tol=36):
     rgb = np.asarray(im.convert("RGB")).astype(np.int16)
     h, w = rgb.shape[:2]
-    hell = rgb.min(axis=2) >= (255 - tol)
+    # KI-Hintergrund adaptive erkennen: Rand-PixelMedian (weiß wie Flux, schwarz
+    # wie die Bild-Editoren der App). Bei schwarzem Grund enge Toleranz, sonst
+    # frisst die Flut füllung schwarze Outlines und hohlt Innenräume aus.
+    rand = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    bgfarbe = np.median(rand, axis=0)
+    dist = np.sqrt(((rgb - bgfarbe) ** 2).sum(axis=2))
+    hell = dist < (tol * 1.75 if bgfarbe.min() > 140 else 32)
     bg = np.zeros((h, w), dtype=bool)
     dq = deque()
     for x in range(w):
@@ -683,6 +714,29 @@ def randbereinigung(sp):
     warm_grau = ((r - g) <= 12) & (g >= b + 12) & ((mx - mn) < 52) & (mx > 115)
     hell_beige = ((r - g) < 36) & (g > b + 38) & (mx > 185)
     zone[gruen | schatten | warm_grau | hell_beige, 3] = 0
+    # Aufsand-Kleckse (App-Ednungen malen Ruß-/Kreideflecken auf die Stand-
+    # scheibe): neutrale Dunkel-/Hellflecken, die den Sockelrand beruehren,
+    # wegfluten. Nur wo Sockel-Anflug warm traf — Ofensteine/Bettbeine
+    # (neutral, ohne Sand) bleiben unangetastet.
+    sockel = warm_grau | hell_beige
+    if sockel.sum() > 0.04 * sockel.size:
+        dunkel = (mx < 100) & ((mx - mn) < 20)
+        fleck = (mx > 225) & ((mx - mn) < 20)
+        ziel = dunkel | fleck
+        frei = zone[..., 3] == 0
+        er = np.zeros_like(frei)
+        er[1:, :] |= frei[:-1, :]; er[:-1, :] |= frei[1:, :]
+        er[:, 1:] |= frei[:, :-1]; er[:, :-1] |= frei[:, 1:]
+        m = ziel & er
+        for _ in range(60):
+            nachbarn = np.zeros_like(m)
+            nachbarn[1:, :] |= m[:-1, :]; nachbarn[:-1, :] |= m[1:, :]
+            nachbarn[:, 1:] |= m[:, :-1]; nachbarn[:, :-1] |= m[:, 1:]
+            m2 = m | (ziel & nachbarn)
+            if not (m2 ^ m).any():
+                break
+            m = m2
+        zone[m, 3] = 0
     out = Image.fromarray(a, "RGBA")
     bb = out.split()[3].getbbox()
     return out.crop(bb) if bb else out
@@ -1056,6 +1110,9 @@ def moebelskala(moebel, jobs, key):
     `Truhe zu -> Truhe auf` der Korper exakt gleich gross bleibt und nur der
     Deckel hoeher wuchert — sonst sieht der Wechsel wie ein other Objekt aus."""
     j = jobs.get(key) or {}
+    if j.get("quelle") == "refbild" and j.get("groesse"):
+        se = moebel.get(key)            # eigenes Rohbild, eigene Zielhöhe (§6.6)
+        return j["groesse"] / se.height if se else 1.0
     bv = j.get("zustand_von")
     bk = bv if bv and moebel.get(bv) else key
     sp = moebel.get(bk)
@@ -1214,6 +1271,7 @@ def main():
     if not do_b:
         sys.exit(0 if ok else 2)
 
+    ok = refbild_abgleich(jobs, rohdir) and ok
     boden_jobs = OrderedDict((k, j) for k, j in jobs.items() if j["klasse"] == "boden")
     tiles, qf = build_boden(rohdir, boden_jobs, a.out) if boden_jobs else ({}, {})
     bauteil_jobs = OrderedDict((k, j) for k, j in jobs.items() if j["klasse"] == "bauteil")

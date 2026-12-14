@@ -90,13 +90,16 @@ groesse = 44
 prompt       = "the exact same wooden chest with the hinged lid fully lowered and closed"
 feld         = [1, 1]
 groesse      = 18
-zustand_von  = "moebel.truhe_offen"
-zustand_bau  = "zudeckeln"               # geometrisch: Deckel runtergeschoben
+quelle       = "refbild"
+roh_datei    = "moebel_truhe.png"      # eingefrorener zudeckeln-Fortschritt (geschlossen)
 
 [moebel.truhe_offen]
 prompt       = "one single wooden chest with iron corners and a small lock, the heavy hinged lid tilted fully open backwards so the empty dark hollow inside is clearly visible, front view"
 feld         = [1, 1]
-groesse      = 20
+quelle       = "refbild"
+roh_datei    = "moebel_truhe_beute.png"   # App-Redux: aus geschlossener Truhe dieselbe, offen mit Beute
+zustand_von  = "moebel.truhe"             # Paar-Semantik (Doku §6.5), kein img2img mehr
+groesse      = 23                        # Korpusfront gemessen gleich wie geschlossen (147:204)
 
 [moebel.eisenofen]
 prompt  = "one single black iron stove with chimney pipe and small warm fire visible through the hatch"
