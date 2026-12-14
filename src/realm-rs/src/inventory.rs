@@ -288,6 +288,51 @@ pub enum InventoryError {
     UuidCollision,
     /// Eine Mengenrechnung würde den i64-Wertebereich überschreiten.
     QuantityOverflow,
+    /// Slot passt nicht zu `category` + `equip_subtype` + `handling`
+    /// (Zieltabelle `inventory_system.md` §7.1, Ableitung `equip_slots_for`).
+    SlotMismatch,
+}
+
+/// §7.1-Ableitung (docs/inventory_system.md, Zielregel; umgesetzt
+/// docs/Ausruestungsfuehrung.md §9.2): erlaubte Equipment-Slots einer
+/// Definition aus `category` + `equip_subtype` + `handling`. Doppel-Slots
+/// (Ohrring, Ring) liefern beide Felder. Leere Liste = Slot unbestimmt
+/// (nicht rüstbare Kategorie oder fehlende Achsen) → `try_equip` lehnt
+/// fail-closed ab. Essen/Trinken (§7.1 Nr. 20/21) sind bewusst nicht
+/// dabei: `try_equip` akzeptiert weiterhin nur Weapon/Armor/Accessory.
+pub fn equip_slots_for(def: &ItemDefinition) -> Vec<EquipSlot> {
+    use crate::item::ItemCategory;
+    let subtype = def.equip_subtype.as_deref().unwrap_or("");
+    let handling = def.handling.as_deref().unwrap_or("");
+    match def.category {
+        ItemCategory::Weapon => match handling {
+            "ranged" => vec![EquipSlot::RangedWeapon],
+            "one_handed" | "two_handed" => vec![EquipSlot::MainHand],
+            _ => Vec::new(),
+        },
+        ItemCategory::Armor => vec![match subtype {
+            "helm" => EquipSlot::Head,
+            "shoulder" => EquipSlot::Shoulders,
+            "arms" => EquipSlot::Arms,
+            "gloves" => EquipSlot::Hands,
+            "chest" => EquipSlot::Chest,
+            "belt" => EquipSlot::Waist,
+            "legs" => EquipSlot::Legs,
+            "boots" => EquipSlot::Feet,
+            "shield" => EquipSlot::OffHand,
+            _ => return Vec::new(),
+        }],
+        ItemCategory::Accessory => match subtype {
+            "earring" => vec![EquipSlot::Earring1, EquipSlot::Earring2],
+            "amulet" => vec![EquipSlot::Neck],
+            "back" => vec![EquipSlot::Back],
+            "ring" => vec![EquipSlot::Ring1, EquipSlot::Ring2],
+            "lantern" => vec![EquipSlot::LightSource],
+            "ammo" => vec![EquipSlot::QuiverAmmo],
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 fn sample(def: &ItemDefinition) -> ItemInstance {
@@ -858,8 +903,9 @@ impl InventoryState {
     }
 
     /// Equip: Item aus dem normalen Inventar in einen freien Equipment-Slot.
-    /// Voraussetzungen: V1-Equip-Kategorie, Level/Klasse per Definition,
-    /// nicht defekt. Ausgerüstetes Item liegt nie gleichzeitig im Inventar.
+    /// Voraussetzungen: V1-Equip-Kategorie, Slot gemäß Achsen-Ableitung
+    /// (§7.1, `equip_slots_for`), Level/Klasse per Definition, nicht defekt.
+    /// Ausgerüstetes Item liegt nie gleichzeitig im Inventar.
     pub fn try_equip(
         &mut self,
         def: &ItemDefinition,
@@ -882,6 +928,13 @@ impl InventoryState {
                 | crate::item::ItemCategory::Accessory
         ) {
             return Err(InventoryError::NotEquippable);
+        }
+        // Achsen-Aktivierung (docs/Ausruestungsfuehrung.md §9.2): Der Slot
+        // muss aus category + equip_subtype + handling ableitbar sein.
+        // Fehlende Achsen sind bei ausrüstbaren Kategorien ein
+        // Definitionsfehler (Eintrag 21) und bleiben fail-closed abgelehnt.
+        if !equip_slots_for(def).contains(&slot) {
+            return Err(InventoryError::SlotMismatch);
         }
         if !def.can_equip(level, class) {
             return Err(InventoryError::CannotEquip);
@@ -1227,7 +1280,11 @@ mod tests {
     }
 
     fn sword() -> ItemDefinition {
-        ItemDefinition::new("eisenschwert", "Eisenschwert", ItemCategory::Weapon)
+        let mut def = ItemDefinition::new("eisenschwert", "Eisenschwert", ItemCategory::Weapon);
+        // §7.1-Achsen: try_equip leitet den Slot daraus ab (Eintrag 27).
+        def.equip_subtype = Some("sword".to_string());
+        def.handling = Some("one_handed".to_string());
+        def
     }
 
     #[test]
@@ -1429,6 +1486,184 @@ mod tests {
                 ClassStatus::Adventurer
             ),
             Err(InventoryError::BrokenItem)
+        );
+    }
+
+    // --- Slot-Ableitung aus den Achsen (§7.1, Ausruestungsfuehrung.md §9.2) ---
+
+    fn weapon(id: &str, subtype: &str, handling: &str) -> ItemDefinition {
+        let mut d = ItemDefinition::new(id, id, ItemCategory::Weapon);
+        d.equip_subtype = Some(subtype.to_string());
+        d.handling = Some(handling.to_string());
+        d
+    }
+
+    fn armor(id: &str, subtype: &str, handling: &str) -> ItemDefinition {
+        let mut d = ItemDefinition::new(id, id, ItemCategory::Armor);
+        d.equip_subtype = Some(subtype.to_string());
+        d.handling = Some(handling.to_string());
+        d
+    }
+
+    fn accessory(id: &str, subtype: &str) -> ItemDefinition {
+        let mut d = ItemDefinition::new(id, id, ItemCategory::Accessory);
+        d.equip_subtype = Some(subtype.to_string());
+        d.handling = Some("none".to_string());
+        d
+    }
+
+    #[test]
+    fn equip_slots_for_follows_rule_table_7_1() {
+        assert_eq!(
+            equip_slots_for(&weapon("s", "sword", "one_handed")),
+            vec![EquipSlot::MainHand]
+        );
+        assert_eq!(
+            equip_slots_for(&weapon("s2", "axe", "two_handed")),
+            vec![EquipSlot::MainHand]
+        );
+        assert_eq!(
+            equip_slots_for(&weapon("b", "bow", "ranged")),
+            vec![EquipSlot::RangedWeapon]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("h", "helm", "none")),
+            vec![EquipSlot::Head]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("sh", "shoulder", "none")),
+            vec![EquipSlot::Shoulders]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("ar", "arms", "none")),
+            vec![EquipSlot::Arms]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("g", "gloves", "none")),
+            vec![EquipSlot::Hands]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("c", "chest", "none")),
+            vec![EquipSlot::Chest]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("be", "belt", "none")),
+            vec![EquipSlot::Waist]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("le", "legs", "none")),
+            vec![EquipSlot::Legs]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("bo", "boots", "none")),
+            vec![EquipSlot::Feet]
+        );
+        assert_eq!(
+            equip_slots_for(&armor("schi", "shield", "off_hand")),
+            vec![EquipSlot::OffHand]
+        );
+        assert_eq!(
+            equip_slots_for(&accessory("ea", "earring")),
+            vec![EquipSlot::Earring1, EquipSlot::Earring2]
+        );
+        assert_eq!(
+            equip_slots_for(&accessory("am", "amulet")),
+            vec![EquipSlot::Neck]
+        );
+        assert_eq!(
+            equip_slots_for(&accessory("ba", "back")),
+            vec![EquipSlot::Back]
+        );
+        assert_eq!(
+            equip_slots_for(&accessory("ri", "ring")),
+            vec![EquipSlot::Ring1, EquipSlot::Ring2]
+        );
+        assert_eq!(
+            equip_slots_for(&accessory("la", "lantern")),
+            vec![EquipSlot::LightSource]
+        );
+        assert_eq!(
+            equip_slots_for(&accessory("q", "ammo")),
+            vec![EquipSlot::QuiverAmmo]
+        );
+        // Kein Slot: nicht ausrüstbare Kategorie und fehlende Achsen.
+        assert!(equip_slots_for(&potion()).is_empty());
+        assert!(equip_slots_for(&ItemDefinition::new(
+            "ohneachsen",
+            "Ohne Achsen",
+            ItemCategory::Weapon
+        ))
+        .is_empty());
+    }
+
+    fn try_equip_fresh(def: &ItemDefinition, slot: EquipSlot) -> Result<(), InventoryError> {
+        let mut inv = InventoryState::new(4);
+        inv.try_add(def, 1);
+        let uuid = inv.base_slots[0].as_ref().unwrap().item_uuid.clone();
+        inv.try_equip(def, &uuid, slot, 10, ClassStatus::Adventurer)
+    }
+
+    #[test]
+    fn try_equip_accepts_axis_slot() {
+        assert_eq!(try_equip_fresh(&sword(), EquipSlot::MainHand), Ok(()));
+        assert_eq!(
+            try_equip_fresh(&weapon("bogen", "bow", "ranged"), EquipSlot::RangedWeapon),
+            Ok(())
+        );
+        assert_eq!(
+            try_equip_fresh(&armor("schild", "shield", "off_hand"), EquipSlot::OffHand),
+            Ok(())
+        );
+        assert_eq!(
+            try_equip_fresh(&armor("helm", "helm", "none"), EquipSlot::Head),
+            Ok(())
+        );
+        assert_eq!(
+            try_equip_fresh(&accessory("ring", "ring"), EquipSlot::Ring2),
+            Ok(())
+        );
+        assert_eq!(
+            try_equip_fresh(&accessory("ohr", "earring"), EquipSlot::Earring1),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn try_equip_rejects_wrong_slot_per_axis() {
+        assert_eq!(
+            try_equip_fresh(&sword(), EquipSlot::Head),
+            Err(InventoryError::SlotMismatch)
+        );
+        assert_eq!(
+            try_equip_fresh(&weapon("bogen", "bow", "ranged"), EquipSlot::MainHand),
+            Err(InventoryError::SlotMismatch)
+        );
+        assert_eq!(
+            try_equip_fresh(&sword(), EquipSlot::RangedWeapon),
+            Err(InventoryError::SlotMismatch)
+        );
+        assert_eq!(
+            try_equip_fresh(&armor("schild", "shield", "off_hand"), EquipSlot::MainHand),
+            Err(InventoryError::SlotMismatch)
+        );
+        assert_eq!(
+            try_equip_fresh(&accessory("amulett", "amulet"), EquipSlot::Neck),
+            Ok(())
+        );
+        assert_eq!(
+            try_equip_fresh(&accessory("amulett", "amulet"), EquipSlot::Ring1),
+            Err(InventoryError::SlotMismatch)
+        );
+    }
+
+    #[test]
+    fn try_equip_without_axes_fails_closed() {
+        // Ausrüstbare Kategorie ohne Achsen: Definitionsfehler (Eintrag 21) —
+        // fail-closed, es wird kein Slot erfunden.
+        let def = ItemDefinition::new("Altbestwert", "Ohne Achsen", ItemCategory::Weapon);
+        assert_eq!(
+            try_equip_fresh(&def, EquipSlot::MainHand),
+            Err(InventoryError::SlotMismatch)
         );
     }
 

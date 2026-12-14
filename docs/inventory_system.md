@@ -219,9 +219,12 @@ neuen Slots — nur zwei erweiterbare Definitionseigenschaften
 
 ### 7.1 Slot-Zuordnung (verbindliche Zielregel – Umsetzung folgt)
 
-**Kodierungshinweis (BESTAND):** `try_equip` prüft derzeit nur Grobkategorie,
-`min_level`/Klasse und Defekt; eine Slot-gegen-Definition-Prüfung existiert
-nicht und ist Gegenstand eines Umsetzungsauftrags.
+**Kodierungshinweis (BESTAND):** Die Slot-gegen-Definition-Prüfung ist
+umgesetzt (14.12.2026): `try_equip` leitet den erlaubten Slot aus
+`category` + `equip_subtype` + `handling` ab (diese Tabelle ist die einzige
+Quelle) und lehnt Abweichungen mit `wrong_slot` ab (kanonischer Zielname,
+§7.2). Details:
+`Ausruestungsfuehrung.md` §9.2.
 
 Zuordnung Subtyp + Handhabung → Slot:
 
@@ -317,10 +320,12 @@ Kombinationsprüfung zulässig**; die Prüfung gilt nur beim Ausrüsten.
 > gesendete Slot gehört nicht zu dem aus der Definition bestimmten
 > Slot.
 
-**Kodierungshinweis (BESTAND):** Die Gründe `wrong_slot`,
+**Kodierungshinweis (BESTAND):** `wrong_slot` ist seit Eintrag 27
+implementiert: `InventoryReject::SlotMismatch` antwortet mit dem stabilen
+Grund `wrong_slot` (`src/realm-rs/src/inventory_actions.rs`). Die Gründe
 `dual_wield_not_allowed`, `two_handed_needs_offhand_free` und
-`single_weapon_needs_mainhand` sind die verbindlichen Zielnamen; sie gehören bei
-der Umsetzung als stabile Gründe in die Ablehnungsliste von
+`single_weapon_needs_mainhand` sind weiterhin verbindliche Zielnamen; sie
+gehören bei ihrer Umsetzung als stabile Gründe in die Ablehnungsliste von
 `InventoryReject::reason()` (`src/realm-rs/src/inventory_actions.rs`) und sind
 dort noch nicht vorhanden.
 
@@ -868,10 +873,12 @@ count?}`, danach der bestätigte Folgestand per S2C 23 `INVENTORY` (`seq`
   Quellrest (UUID) und vergibt dem Teil eine neue UUID.
 * `equip` (`item_uuid`, `slot` als kanonischer DB-Schlüssel, unbekannt →
   `unknown_slot`): vorhandene Regeln (`try_equip`: Kategorie
-  Weapon/Armor/Accessory, `min_level`/Klasse aus dem Serverstand,
-  Defekt-Schutz) → `not_equippable`/`cannot_equip`/`broken_item`,
+  Weapon/Armor/Accessory, Slot gemäß Achsen-Ableitung §7.1/§7.2 seit
+  Eintrag 27, `min_level`/Klasse aus dem Serverstand,
+  Defekt-Schutz) → `not_equippable`/`wrong_slot`/`cannot_equip`/`broken_item`,
   belegt → `slot_occupied`. Die Slot-Zulässigkeit aus der Definition
-  (§7.1/§7.2) ist beschlossen, aber hier noch **nicht** eingebaut.
+  (§7.1/§7.2) ist eingebaut: ein Slot außerhalb der Ableitung antwortet
+  `wrong_slot`, fehlende Achsen bleiben fail-closed abgelehnt.
 * `unequip` (`slot`): leer → `slot_empty`; Zielplatz nach vorhandener
   Regel (passender Stack, sonst freier Slot), voll → `inventory_full`.
 * `use` (Heil-/Manaverbrauchsgegenstände, IMPLEMENTIERT — siehe Projekt-Status 15i):

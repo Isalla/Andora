@@ -1062,6 +1062,23 @@ pub async fn handle_attack(
     }
     // Validierung (immutable): Ziel existiert, nicht tot, in Reichweite,
     // Angreifer lebt. NPCs zusätzlich: attackable + nicht in Evade/Return.
+    // Reichweite und Intervall kommen aus der geführten Waffe, ohne Waffe
+    // aus CombatCfg (docs/Ausruestungsfuehrung.md §9.3).
+    let (atk_range, atk_duration_ms) = {
+        match world.players.get(&pid) {
+            Some(me) => {
+                let astats = crate::combat::equip::EquipCombatStats::from_player(
+                    me,
+                    &world.item_definitions,
+                );
+                (
+                    astats.weapon_range.unwrap_or(cfg.weapon_range),
+                    astats.weapon_duration_ms.unwrap_or(cfg.weapon_duration_ms),
+                )
+            }
+            None => (cfg.weapon_range, cfg.weapon_duration_ms),
+        }
+    };
     let valid = {
         let me = match world.players.get(&pid) {
             Some(me) => me,
@@ -1073,13 +1090,13 @@ pub async fn handle_attack(
             world.npcs.get(target_id).is_some_and(|n| {
                 n.status == crate::npc::NpcStatus::Alive
                     && n.effective_attackable()
-                    && (me.x - n.x).hypot(me.y - n.y) <= cfg.weapon_range
+                    && (me.x - n.x).hypot(me.y - n.y) <= atk_range
             })
         } else {
             world
                 .players
                 .get(target_id)
-                .is_some_and(|t| t.hp > 0 && (me.x - t.x).hypot(me.y - t.y) <= cfg.weapon_range)
+                .is_some_and(|t| t.hp > 0 && (me.x - t.x).hypot(me.y - t.y) <= atk_range)
         }
     };
     if !valid {
@@ -1107,7 +1124,7 @@ pub async fn handle_attack(
         // bewaffnet; `seq` ist an dieser Stelle nicht verfügbar und nicht
         // erforderlich (Korrelation, keine Berechtigung).
         let cadence_from = me.last_strike.unwrap_or_else(|| {
-            now.checked_sub(std::time::Duration::from_millis(cfg.weapon_duration_ms))
+            now.checked_sub(std::time::Duration::from_millis(atk_duration_ms))
                 .unwrap_or(now)
         });
         me.combat = Some(CombatState {

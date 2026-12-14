@@ -900,15 +900,24 @@ pub fn npc_tick(
                     };
                     let (res, dmg) = {
                         let t = world.players.get(&tid).unwrap();
+                        // Verteidigerwerte aus effektiver Ausrüstung
+                        // (Ausruestungsfuehrung.md §9.3): getragene Rüstung
+                        // und Attributboni wirken auch gegen Monsterschläge.
+                        let dstats = crate::combat::equip::EquipCombatStats::from_player(
+                            t,
+                            &world.item_definitions,
+                        );
                         let cap = class_cap(cfg, &t.char_class);
-                        let effective_armor =
-                            crate::attributes::effective_armor(t.armor, t.attributes.endurance);
+                        let effective_armor = crate::attributes::effective_armor(
+                            dstats.armor,
+                            dstats.attrs.endurance,
+                        );
                         let (res, raw) =
                             resolve_attack(cfg, rng, dmg_weapon, skill, effective_armor, cap, 0, 0);
                         // A2: Attribut-/Skill-Reduktion (physisch) des Spielers nach
                         // der Rüstungsreduktion — PvE-Pfad (docs/Kampfsystem.md §7).
                         let defense = crate::combat::attribute_skill_reduction(
-                            &t.attributes,
+                            &dstats.attrs,
                             crate::combat::SkillDefense::default(),
                             crate::combat::DamageType::Physical,
                         );

@@ -21,6 +21,7 @@ pub mod ability;
 pub mod aoe;
 pub mod cooldowns;
 pub mod effects;
+pub mod equip;
 pub mod events;
 pub mod targeting;
 
@@ -336,7 +337,17 @@ pub fn combat_tick(
         let Some(elapsed) = now.checked_duration_since(c.last_attack) else {
             continue;
         };
-        if elapsed < Duration::from_millis(cfg.weapon_duration_ms) {
+        // Ausrüstungswerte des Angreifers (`Ausruestungsfuehrung.md` §9.3):
+        // die geführte Waffe führt Schaden/Intervall/Reichweite, ohne Waffe
+        // bleibt der CombatCfg-Fallback (unbewaffnet). Kraft/Glück wirken aus
+        // den effektiven Attributen (Basis + Ausrüstungsboni).
+        let astats = equip::EquipCombatStats::from_player(a, &world.item_definitions);
+        let duration_ms = astats.weapon_duration_ms.unwrap_or(cfg.weapon_duration_ms);
+        let range = astats.weapon_range.unwrap_or(cfg.weapon_range);
+        let weapon_damage = astats.weapon_damage.unwrap_or(cfg.weapon_damage);
+        let damage_permille = crate::attributes::melee_damage_permille(astats.attrs.strength);
+        let crit_bonus = crate::attributes::crit_bonus_permille(astats.attrs.luck);
+        if elapsed < Duration::from_millis(duration_ms) {
             continue;
         }
         if let Some(t) = world.players.get(tid) {
@@ -347,18 +358,19 @@ pub fn combat_tick(
                 }
                 continue;
             }
-            if dist(a.x, a.y, t.x, t.y) > cfg.weapon_range {
+            if dist(a.x, a.y, t.x, t.y) > range {
                 continue; // außer Reichweite: pausieren, Angriff bleibt aktiv.
             }
+            // Verteidigerwerte aus effektiver Ausrüstung: combat_armor +
+            // getragene Rüstungswerte, Ausdauer inkl. Boni.
+            let dstats = equip::EquipCombatStats::from_player(t, &world.item_definitions);
             let cap = class_cap(cfg, &t.char_class);
             let effective_armor =
-                crate::attributes::effective_armor(t.armor, t.attributes.endurance);
-            let damage_permille = crate::attributes::melee_damage_permille(a.attributes.strength);
-            let crit_bonus = crate::attributes::crit_bonus_permille(a.attributes.luck);
+                crate::attributes::effective_armor(dstats.armor, dstats.attrs.endurance);
             let (result, dmg) = resolve_attack(
                 cfg,
                 rng,
-                cfg.weapon_damage,
+                weapon_damage,
                 *skill,
                 effective_armor,
                 cap,
@@ -366,10 +378,11 @@ pub fn combat_tick(
                 crit_bonus,
             );
             // A2: Reduktionsschicht Attribute/Fertigkeiten (physisch) nach der
-            // Rüstungsreduktion; Skillwerte speist der Server, sobald
-            // Kampfskill-Progression (§4) und Ausrüstungsführung sie führen.
+            // Rüstungsreduktion; die Attributanteile nutzen die effektiven
+            // Werte, die Skillwerte speist der Server, sobald die
+            // Kampfskill-Progression (§4) sie führt (kein erfundener Pfad).
             let defense = attribute_skill_reduction(
-                &t.attributes,
+                &dstats.attrs,
                 SkillDefense::default(),
                 DamageType::Physical,
             );
@@ -391,21 +404,20 @@ pub fn combat_tick(
                 }
                 continue;
             }
-            if dist(a.x, a.y, n.x, n.y) > cfg.weapon_range {
+            if dist(a.x, a.y, n.x, n.y) > range {
                 continue;
             }
             // NPCs nutzen denselben Kampfkern; Rüstungs-Cap: Default
             // (NPCs haben keine Klasse; vorläufig §7). Die Attribut/Skill-
             // Reduktionsschicht (A2) greift hier bewusst nicht: Monster-/
             // Boss-Rüstung ist nicht im Scope und Monster führen kein
-            // Attributeschema.
+            // Attributeschema. Angriffswerte (Schaden/Intervall/Reichweite/
+            // Kraft/Glück) stammen wie beim PvP aus Ausrüstung (§9.3).
             let cap = cfg.armor_cap_default;
-            let damage_permille = crate::attributes::melee_damage_permille(a.attributes.strength);
-            let crit_bonus = crate::attributes::crit_bonus_permille(a.attributes.luck);
             let (result, dmg) = resolve_attack(
                 cfg,
                 rng,
-                cfg.weapon_damage,
+                weapon_damage,
                 *skill,
                 n.armor,
                 cap,
@@ -2060,8 +2072,265 @@ mod tests {
             wall(),
             20.0,
         );
-        let prog = w.players["a"].quests
-            .get("q_wolfcull").unwrap().progress[0].current;
+        let prog = w.players["a"].quests.get("q_wolfcull").unwrap().progress[0].current;
         assert_eq!(prog, 1, "loaded Definition + serverconfirmed Tod → +1");
+    }
+
+    // --- Ausrüstungswerte im Kampf (docs/Ausruestungsfuehrung.md §9.3) ---
+
+    fn sword_item(
+        base_damage: Option<f64>,
+        duration_ms: Option<i64>,
+        range: Option<f64>,
+    ) -> crate::item::ItemDefinition {
+        let mut d =
+            crate::item::ItemDefinition::new("schw", "Schwert", crate::item::ItemCategory::Weapon);
+        d.equip_subtype = Some("sword".into());
+        d.handling = Some("one_handed".into());
+        d.base_damage = base_damage;
+        d.duration_ms = duration_ms;
+        d.range = range;
+        d
+    }
+
+    fn chest_item(id: &str, armor_value: Option<f64>) -> crate::item::ItemDefinition {
+        let mut d = crate::item::ItemDefinition::new(id, id, crate::item::ItemCategory::Armor);
+        d.equip_subtype = Some("chest".into());
+        d.handling = Some("none".into());
+        d.armor_value = armor_value;
+        d
+    }
+
+    fn equip(
+        w: &mut World,
+        pid: &str,
+        def: crate::item::ItemDefinition,
+        slot: crate::inventory::EquipSlot,
+        uuid: &str,
+    ) {
+        let item_id = def.item_id.clone();
+        w.item_definitions.insert(item_id.clone(), def);
+        let inst =
+            crate::item::ItemInstance::new(uuid, &item_id, crate::item::ItemModifiers::default());
+        w.players
+            .get_mut(pid)
+            .unwrap()
+            .inventory
+            .equipped
+            .insert(slot, inst);
+    }
+
+    fn tick_once(w: &mut World, cfg: &CombatCfg, now: Instant, at: Duration) {
+        combat_tick(
+            w,
+            cfg,
+            &crate::config::LootCfg::default(),
+            &crate::progression::ProgressionCfg::default(),
+            &groups(),
+            &crate::quest::QuestService::new(),
+            &mut ScriptedRng::from(&[0.8, 0.9]),
+            now + at,
+            wall(),
+            20.0,
+        );
+    }
+
+    #[test]
+    fn wielded_weapon_replaces_cfg_damage() {
+        let cfg = test_cfg(); // weapon_damage 100
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        equip(
+            &mut w,
+            "a",
+            sword_item(Some(25.0), None, None),
+            crate::inventory::EquipSlot::MainHand,
+            "u-w",
+        );
+        let now = Instant::now();
+        // armed_player nutzt last_attack = jetzt − 2000 ms.
+        tick_once(&mut w, &cfg, now, Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 975, "Waffenschaden 25 statt cfg 100");
+    }
+
+    #[test]
+    fn weapon_without_base_damage_falls_back_to_cfg() {
+        let cfg = test_cfg();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        // Stab ohne base_damage (NULL): kein erfundener Wert → cfg-Fallback.
+        equip(
+            &mut w,
+            "a",
+            sword_item(None, None, None),
+            crate::inventory::EquipSlot::MainHand,
+            "u-w",
+        );
+        tick_once(&mut w, &cfg, Instant::now(), Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 900, "unbewaffneter cfg-Schaden");
+    }
+
+    #[test]
+    fn weapon_duration_gates_the_tick() {
+        let cfg = test_cfg(); // 2000 ms
+        let now = Instant::now();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        armed_player(&mut a, "b", now); // last_attack = jetzt − 2000 ms
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        equip(
+            &mut w,
+            "a",
+            sword_item(Some(25.0), Some(5000), None),
+            crate::inventory::EquipSlot::MainHand,
+            "u-w",
+        );
+        // elapsed = 2001 ms < 5000 ms Waffen-Intervall → kein Schlag.
+        tick_once(&mut w, &cfg, now, Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 1000, "langsame Waffe bremst den Takt");
+        // elapsed = 5001 ms → der Schlag der langsamen Waffe trifft.
+        tick_once(&mut w, &cfg, now, Duration::from_millis(3001));
+        assert_eq!(w.players["b"].hp, 975, "nach Ablauf des Waffenintervalls");
+    }
+
+    #[test]
+    fn fast_weapon_strikes_before_cfg_duration() {
+        let cfg = test_cfg();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        equip(
+            &mut w,
+            "a",
+            sword_item(Some(25.0), Some(500), None),
+            crate::inventory::EquipSlot::MainHand,
+            "u-w",
+        );
+        tick_once(&mut w, &cfg, Instant::now(), Duration::from_millis(1));
+        assert_eq!(
+            w.players["b"].hp, 975,
+            "schnelle Waffe schlägt trotz cfg-2000"
+        );
+    }
+
+    #[test]
+    fn weapon_range_reaches_further_than_cfg() {
+        let cfg = test_cfg(); // Reichweite 2.0
+        let mk = |range: Option<f64>| -> World {
+            let mut w = World::new();
+            let (mut a, _) = player("a", 100, "Warrior");
+            let (mut b, _) = player("b", 1000, "Warrior");
+            b.x = 5.0;
+            armed_player(&mut a, "b", Instant::now());
+            w.players.insert("a".into(), a);
+            w.players.insert("b".into(), b);
+            equip(
+                &mut w,
+                "a",
+                sword_item(Some(25.0), None, range),
+                crate::inventory::EquipSlot::MainHand,
+                "u-w",
+            );
+            w
+        };
+        let mut w = mk(Some(10.0));
+        tick_once(&mut w, &cfg, Instant::now(), Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 975, "Waffenreichweite 10 trifft auf 5");
+        let mut w = mk(None);
+        let now = Instant::now();
+        tick_once(&mut w, &cfg, now, Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 1000, "ohne Waffe: cfg-Reichweite 2");
+        assert!(w.players["a"].combat.is_some(), "Angriff pausiert nur");
+    }
+
+    #[test]
+    fn equipped_defender_armor_counts_in_pvp() {
+        let cfg = test_cfg();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        // 20 Rüstung → 40 % Reduktion (2 %/Pkt, Kappa 50 %) → 60 Schaden.
+        equip(
+            &mut w,
+            "b",
+            chest_item("brust", Some(20.0)),
+            crate::inventory::EquipSlot::Chest,
+            "u-c",
+        );
+        tick_once(&mut w, &cfg, Instant::now(), Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 940, "getragene Rüstung mindert");
+    }
+
+    #[test]
+    fn equipment_attribute_bonus_feeds_damage() {
+        let cfg = test_cfg();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        let (mut b, _) = player("b", 1000, "Warrior");
+        b.x = 1.0;
+        a.attributes.strength = 20; // +10 % aus Basisattribut
+        armed_player(&mut a, "b", Instant::now());
+        w.players.insert("a".into(), a);
+        w.players.insert("b".into(), b);
+        equip(
+            &mut w,
+            "a",
+            sword_item(Some(25.0), None, None),
+            crate::inventory::EquipSlot::MainHand,
+            "u-w",
+        );
+        // +20 Kraft per Rüstung → effektiv 40 → +20 % → 25 × 1,2 = 30.
+        let mut brust = chest_item("brust", None);
+        brust.attribute_bonuses.insert("strength".into(), 20.0);
+        equip(
+            &mut w,
+            "a",
+            brust,
+            crate::inventory::EquipSlot::Chest,
+            "u-c",
+        );
+        tick_once(&mut w, &cfg, Instant::now(), Duration::from_millis(1));
+        assert_eq!(w.players["b"].hp, 970, "Bonus Kraft wirkt in der Formel");
+    }
+
+    #[test]
+    fn npc_target_uses_wielded_weapon_damage() {
+        let cfg = test_cfg();
+        let mut w = World::new();
+        let (mut a, _) = player("a", 100, "Warrior");
+        armed_player(&mut a, "npc_1", Instant::now());
+        w.players.insert("a".into(), a);
+        let n = monster("wolf", 1, 100, 1.0, 0.0);
+        w.npcs.insert(n.id.clone(), n);
+        equip(
+            &mut w,
+            "a",
+            sword_item(Some(25.0), None, None),
+            crate::inventory::EquipSlot::MainHand,
+            "u-w",
+        );
+        tick_once(&mut w, &cfg, Instant::now(), Duration::from_millis(1));
+        assert_eq!(w.npcs["npc_1"].hp, 75, "PvE nutzt denselben Waffenschaden");
     }
 }

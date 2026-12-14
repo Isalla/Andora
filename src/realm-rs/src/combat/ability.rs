@@ -408,12 +408,17 @@ fn apply_ability_effect(
 ) {
     let kind = effects::parse_effect_kind(&def.effect_kind);
 
-    // Direktschaden (ohne Effekt-Tick) — skaliert mit Intelligenz (§11).
+    // Direktschaden (ohne Effekt-Tick) — skaliert mit Intelligenz (§11),
+    // inklusive Ausrüstungsboni (Ausruestungsfuehrung.md §9.3).
     if def.effect_kind == "damage" && def.duration_ms == 0 {
         let mult = world
             .players
             .get(caster_id)
-            .map(|p| crate::attributes::magic_damage_multiplier(p.attributes.intelligence))
+            .map(|p| {
+                let cstats =
+                    crate::combat::equip::EquipCombatStats::from_player(p, &world.item_definitions);
+                crate::attributes::magic_damage_multiplier(cstats.attrs.intelligence)
+            })
             .unwrap_or(1.0);
         let amount = (def.effect_value * mult).round() as i32;
         // A2: magische Attribut-/Skill-Reduktion des Ziels (docs/Kampfsystem.md
@@ -422,8 +427,10 @@ fn apply_ability_effect(
         // NICHT reduziert (Blutungsmechanik ausdrücklich außer Scope).
         let amount = match world.players.get(target_id) {
             Some(t) => {
+                let dstats =
+                    crate::combat::equip::EquipCombatStats::from_player(t, &world.item_definitions);
                 let defense = crate::combat::attribute_skill_reduction(
-                    &t.attributes,
+                    &dstats.attrs,
                     crate::combat::SkillDefense::default(),
                     crate::combat::DamageType::Magical,
                 );
@@ -449,7 +456,11 @@ fn apply_ability_effect(
         world
             .players
             .get(caster_id)
-            .map(|p| crate::attributes::magic_damage_multiplier(p.attributes.intelligence))
+            .map(|p| {
+                let cstats =
+                    crate::combat::equip::EquipCombatStats::from_player(p, &world.item_definitions);
+                crate::attributes::magic_damage_multiplier(cstats.attrs.intelligence)
+            })
             .unwrap_or(1.0)
     } else {
         1.0
@@ -1381,6 +1392,81 @@ mod tests {
             wall,
         );
         assert_eq!(w.players["b"].hp, 65, "volle 35 Schaden");
+    }
+
+    /// Ausrüstung (Eintrag 27): Intelligenz-Boni getragener Gegenstände
+    /// wirken in der magischen Reduktionsschicht wie Basisattribute.
+    #[test]
+    fn direct_magic_reduction_uses_equipment_intelligence() {
+        let def = fire_bolt_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut amulett = crate::item::ItemDefinition::new(
+            "am_int",
+            "Amulett der Klarheit",
+            crate::item::ItemCategory::Accessory,
+        );
+        amulett.equip_subtype = Some("amulet".into());
+        amulett.handling = Some("none".into());
+        amulett
+            .attribute_bonuses
+            .insert("intelligence".into(), 30.0);
+        w.item_definitions.insert(amulett.item_id.clone(), amulett);
+        let mut p = make_player("b", 100, 50);
+        p.x = 2.0; // Basis-Intelligenz 0 — nur die Ausrüstung wirkt.
+        p.inventory.equipped.insert(
+            crate::inventory::EquipSlot::Neck,
+            crate::item::ItemInstance::new("u-am", "am_int", crate::item::ItemModifiers::default()),
+        );
+        w.players.insert("b".into(), p);
+        start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        // 35 × (1 − 0,09) = 31,85 → 32 wie beim Basisattribut-Fall.
+        assert_eq!(w.players["b"].hp, 68, "getragene Intelligenz reduziert");
+    }
+
+    /// Ausrüstung (Eintrag 27): Intelligenz-Boni des Wirkenden skalieren den
+    /// Direktschaden (und den DoT-Skalierungswert) mit.
+    #[test]
+    fn caster_equipment_intelligence_scales_magic_damage() {
+        let def = fire_bolt_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut amulett = crate::item::ItemDefinition::new(
+            "am_int",
+            "Amulett der Klarheit",
+            crate::item::ItemCategory::Accessory,
+        );
+        amulett.equip_subtype = Some("amulet".into());
+        amulett.handling = Some("none".into());
+        amulett
+            .attribute_bonuses
+            .insert("intelligence".into(), 20.0);
+        w.item_definitions.insert(amulett.item_id.clone(), amulett);
+        w.players.get_mut("a").unwrap().inventory.equipped.insert(
+            crate::inventory::EquipSlot::Neck,
+            crate::item::ItemInstance::new("u-am", "am_int", crate::item::ItemModifiers::default()),
+        );
+        start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("npc_1"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        // 35 × 1,1 = 38,5 → 39 (NPC-Ziel: keine Reduktionsschicht).
+        assert_eq!(w.npcs["npc_1"].hp, 61, "Intelligenz-Bonus skaliert hoch");
     }
 
     /// A2 Scope-Grenze: DoT-Ticks (Blutungsmechanik) bleiben bewusst

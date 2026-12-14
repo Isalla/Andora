@@ -46,8 +46,9 @@ pub struct Attributes {
     pub endurance: i32,
 }
 
-/// Additive Ausrüstungsboni (§3): Hook, konkrete Items folgen separat.
-#[allow(dead_code)]
+/// Additive Ausrüstungsboni (§3): aufsummiert in `combat/equip.rs`, je
+/// Treffer via `Attributes::effective` angewandt
+/// (`docs/Ausruestungsfuehrung.md` §9.3).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AttributeBonuses {
     pub strength: i32,
@@ -60,8 +61,8 @@ pub struct AttributeBonuses {
 }
 
 impl Attributes {
-    /// Hook für Ausrüstungsboni (§3); konkrete Items folgen separat.
-    #[allow(dead_code)]
+    /// Basiswerte + Ausrüstungsboni, negative Endergebnisse auf 0 geklemmt
+    /// (wie bei Verteilung). Aufrufer: `combat/equip.rs`.
     pub fn effective(&self, bonus: &AttributeBonuses) -> Self {
         Self {
             strength: (self.strength + bonus.strength).max(0),

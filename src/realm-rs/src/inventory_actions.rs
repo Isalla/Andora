@@ -111,6 +111,9 @@ pub enum InventoryReject {
     CannotEquip,
     BrokenItem,
     NotEquippable,
+    /// Slot im Widerspruch zu `category` + `equip_subtype` + `handling`
+    /// (`inventory_system.md` §7.1; `Ausruestungsfuehrung.md` §9.2).
+    SlotMismatch,
     DefinitionUnavailable,
     InventoryFull,
     /// Not an explicitly defined Heil-/Manakonsumable (wrong category or
@@ -142,6 +145,7 @@ impl InventoryReject {
             InventoryReject::CannotEquip => "cannot_equip",
             InventoryReject::BrokenItem => "broken_item",
             InventoryReject::NotEquippable => "not_equippable",
+            InventoryReject::SlotMismatch => "wrong_slot",
             InventoryReject::DefinitionUnavailable => "definition_unavailable",
             InventoryReject::InventoryFull => "inventory_full",
             InventoryReject::NotConsumable => "not_consumable",
@@ -326,6 +330,7 @@ pub fn attempt_inventory_action(
                     InventoryError::CannotEquip => InventoryReject::CannotEquip,
                     InventoryError::BrokenItem => InventoryReject::BrokenItem,
                     InventoryError::NotEquippable => InventoryReject::NotEquippable,
+                    InventoryError::SlotMismatch => InventoryReject::SlotMismatch,
                     InventoryError::NotInInventory => InventoryReject::NotInInventory,
                     _ => InventoryReject::NotInInventory,
                 })?;
@@ -521,7 +526,12 @@ mod tests {
     }
 
     fn sword_def() -> crate::item::ItemDefinition {
-        crate::item::ItemDefinition::new("eisenschwert", "Eisenschwert", ItemCategory::Weapon)
+        let mut d =
+            crate::item::ItemDefinition::new("eisenschwert", "Eisenschwert", ItemCategory::Weapon);
+        // §7.1-Achsen: try_equip leitet den Slot daraus ab (Eintrag 27).
+        d.equip_subtype = Some("sword".to_string());
+        d.handling = Some("one_handed".to_string());
+        d
     }
 
     fn player_with(base_slots: usize) -> crate::world::Player {
@@ -978,6 +988,28 @@ mod tests {
             act(&mut world, &unequip),
             Err(InventoryReject::SlotEmpty)
         );
+    }
+
+    #[test]
+    fn equip_wrong_axis_slot_rejects_wrong_slot() {
+        // §7.1-Achsenaktivierung: Schwerter gehören in die Hauptwaffe —
+        // ein fremder Slot wird abgelehnt, ohne jede Teilmutation.
+        let mut world = world_with_player(3);
+        {
+            let p = world.players.get_mut("p1").unwrap();
+            p.inventory.base_slots[0] = Some(inst("u-sw", "eisenschwert", 1));
+        }
+        let before = snapshot(&world);
+        let req = InventoryRequest {
+            action: InventoryAction::Equip,
+            item_uuid: "u-sw".into(),
+            target: None,
+            count: None,
+            slot: Some(EquipSlot::Head),
+        };
+        assert_eq!(act(&mut world, &req), Err(InventoryReject::SlotMismatch));
+        assert_eq!(InventoryReject::SlotMismatch.reason(), "wrong_slot");
+        assert_eq!(snapshot(&world), before, "keine Teilmutation");
     }
 
     #[test]

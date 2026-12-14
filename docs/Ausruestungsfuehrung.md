@@ -1,7 +1,8 @@
 # Andora – Ausrüstungsführung
 
-**Status: beschlossen als Zielregel. Umsetzung folgt (eigener Auftrag).
-Noch nicht implementiert.**
+**Status: beschlossen als Zielregel. Die Werte-Pipeline und die Slot-Ableitung
+sind umgesetzt (§9, 14.12.2026); der Führungszustand selbst (Cooldown,
+Wechselblock, Einstiegssperre) ist noch nicht implementiert.**
 
 Dieses Dokument regelt, **welche ausgerüstete Ausrüstung gerade wirkt**.
 Die Slot-Zuordnung (`inventory_system.md` §7) bleibt unberührt.
@@ -102,6 +103,12 @@ Drei getrennte Ebenen:
 
 ## 8. Kodierungshinweis (BESTAND)
 
+> **Stand 14.12.2026:** Die Punkte „Ausrüstung wirkt heute nicht im Kampf",
+> „Definitions-Werte … unausgewertet" und die fehlende Slot-Prüfung sind durch
+> §9 erledigt. Offen bleiben Führungszustand, Führungs-Timer und die
+> Persistenz der aktiven Last. Der Text unten bleibt als Bestand des
+> Umsetzungsauftrags erhalten.
+
 Der Bestand bietet die Führung **noch nirgends** an. Die Umsetzung berührt
 deshalb mehr als einen einzigen Haken:
 
@@ -143,6 +150,80 @@ deshalb mehr als einen einzigen Haken:
   Cooldown-Block `combat/ability.rs` prüft sie nicht.
 - **Client (Teststand):** `testclient/tc_inventory.gd` zeigt 21
   Equipment-Slots, aber keine geführte Last und keine 2-Sekunden-Rückmeldung.
+
+---
+
+## 9. Umsetzung: Werte-Pipeline und Slot-Ableitung (14.12.2026)
+
+Auftrag „Ausrüstungswerte im Kampf". Umgesetzt ist die **Werte-Pipeline** und
+die **Slot-Ableitung aus den Achsen** (`inventory_system.md` §7.1). Der
+Führungszustand (§2/§5) bleibt Auftrag A1.
+
+### 9.1 Vorbehalt: ausgerüstet == geführt
+
+Ohne Führungszustand gilt vorläufig: **was ausgerüstet ist, wirkt.** Die
+einzige Ausnahme ist die defekte Ausrüstung (`stats_active()` → `false`).
+Konkret:
+
+- Als Waffe zählt die **Hauptwaffe**, sonst die **Distanzwaffe**
+  (`EquipSlot::MainHand` vor `EquipSlot::RangedWeapon`). Ein gleichzeitiger
+  Schild wirkt mit — die Invariante §3 gilt erst mit A1.
+- Kein Cooldown, kein Wechselblock, keine Einstiegssperre: Werte wirken
+  sofort mit dem nächsten Treffer nach An-/Ablegen.
+- A1 ersetzt diesen Abschnitt: Dann filtert die geführte Last, was hier
+  pauschal „ausgerüstet" ist. Die Werte-Berechnung selbst bleibt unverändert.
+
+### 9.2 Slot-Ableitung (§7.1 aktivieren)
+
+`inventory.rs`: `equip_slots_for(def)` leitet aus `category` +
+`equip_subtype` + `handling` die erlaubten Slots ab (Regeltabelle §7.1,
+einzige Quelle). `try_equip` prüft den gewünschten Slot dagegen; Abweichung
+ist ein Fehler (`InventoryError::SlotMismatch` → Reason `wrong_slot`,
+kanonischer Zielname aus `inventory_system.md` §7.2 — kein zweiter Name).
+Double-Slots (Ohrring 1/2, Ring 1/2) akzeptieren beide Felder.
+Essen/Trinken-Slots (§7.1 Nr. 20/21) bleiben offen: `try_equip` akzeptiert
+weiter nur Weapon/Armor/Accessory; Auto-Consumables sind §8 dort und nicht
+Teil dieses Auftrags.
+
+### 9.3 Werte-Pipeline (`combat/equip.rs`)
+
+Vor jedem Treffer berechnet der Server `EquipCombatStats` aus Inventar und
+`world.item_definitions` — rein abgeleitet, nichts persistiert, Iteration in
+Slot-Reihenfolge (deterministisch). Defekte Gegenstände scheiden aus.
+
+| Wert | Quelle | Fallback |
+|------|--------|----------|
+| Grundschaden | Haupt-/Distanzwaffe: `effective_damage` (`base_damage` + Modifikator) | `cfg.weapon_damage` (unbewaffnet) |
+| Angriffs-Intervall | Waffe: `duration_ms` (ms, direkt vergleichbar) | `cfg.weapon_duration_ms` |
+| Reichweite | Waffe: `range` (Kacheln, `item_properties.md`) | `cfg.weapon_range` |
+| Rüstung | `characters.combat_armor` + Σ `effective_armor` der aktiven Ausrüstung | wie bisher |
+| Attribute | Basis + Σ `effective_attribute_bonus` (def + Modifikator), geklemmt auf ≥ 0 | wie bisher |
+| Kappen | Klassen-Cap unverändert | — |
+
+Die Berechnung fließt in beide Richtungen: Angriff (Schaden/Intervall/
+Reichweite aus der Waffe, Kraft/Glücks-Boni aus den effektiven Attributen)
+und Verteidigung (effektive Rüstung inkl. Ausrüstung, Ausdauer/Intelligenz
+der Reduktionsschichten aus den effektiven Attributen; magischer
+Direktschaden in `ability.rs` ebenso). **Monster/Ziele ohne Inventar bleiben
+unverändert** (`npcs.armor`, keine Attributs-/Skill-Schicht — wie bisher).
+
+### 9.4 ausdrücklich nicht umgesetzt
+
+- **SkillDefense bleibt 0.** Die Fertigkeitenspalten (Schild-/magische
+  Skills) liefert die Kampfskill-Progression (§4, `Kampfsystem.md`); für
+  Ausrüstung existiert **kein spezifiziertes Feld** — weder
+  `weapon_skill_defense` noch Set-Boni sind in `item_properties.md` oder
+  `inventory_system.md` definiert. Nach dem Grundsatz „kein erfundener
+  Datenpfad" (Eintrag 23) wird nichts ergänzt, was keine Regel hat.
+- **`resistances` ohne Verbraucher.** Es gibt keine Elementschadensarten;
+  die Widerstands-Boni bleiben bis dahin ungelesen (Stand wie zuvor).
+- **Regeneration und andere Attributspfade außerhalb des Kampfes** bleiben
+  unberücksichtigt: nur die Kampfpfade lesen die effektiven Werte.
+- **Führung (A1):** Zustand, 2-Sekunden-Cooldown, Wechselblock,
+  Einstiegssperre, Persistenz der aktiven Last und Server-Wechselabsicht.
+- **Content-Seed der Achsen** für Dev-Items (`tc_schwert` …): liegt in der
+  Entwicklungs-DB, wird als separater Schritt nachgezogen (§7.1-Pflicht
+  nach Eintrag 21: ohne Achsen überspringt der Loader diese Definitionen).
 
 ---
 
