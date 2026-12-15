@@ -300,10 +300,14 @@ Abwechslung kommt aus der **Montage**, nicht aus neuen Bildern:
 Reihenfolge der Schritte: A) Montage-Demo aus bestehenden Teilen
 (umgesetzt), B) Giebeldach + Giebelwand-Dreiecke + zweites Stockwerk
 (umgesetzt, Nutzer 15.12.: „ein Gebäude kann auch 2 Stockwerke haben
-oder ein V-Dach“), C) Turm/Zinne/Tor, D) Biome-Sections + prozedurale
-Karten-Generatoren (Flüsse, Seen, Küstenlinien), E) Höhlen-Generator,
-F) Übergabe an Server/Client (Seed statt Assetliste im Protocol —
-eigener Auftrag).
+oder ein V-Dach“; Iteration 6 am 15.12. vom Nutzer angenommen: „fürs
+erste ok nehmen wir, was die grafik angeht können wir später noch dran
+feilen“), C) **Wand-Sorten und Variationen** (Nutzer 15.12.: „wir
+brauchen definitiv mehr sorten und variationen von wänden, das sieht
+nach einem minimum aus“), D) Turm/Zinne/Tor, E) Biome-Sections +
+prozedurale Karten-Generatoren (Flüsse, Seen, Küstenlinien), F)
+Höhlen-Generator, G) Übergabe an Server/Client (Seed statt Assetliste
+im Protocol — eigener Auftrag).
 
 Schritt B im Detail: Die Dachform ist ein Parameter von `dach_kappe`
 (`form = "walm" | "giebel"`). Beim **Giebel** läuft der First parallel zu
@@ -315,7 +319,28 @@ denselben Wandkranz (`stockwerke = 1 | 2`): die Obergeschoss-Wände sitzen
 um `WAND_H` höher, das Dach entsprechend um `stockwerke · WAND_H`; die
 Tür bleibt im Erdgeschoss, Fenster dürfen oben wiederholt werden. Der
 Grundriss, die Möbel und der Innenraum der Demo bleiben das Erdgeschoss
-(der Client blendet Obergeschoss/Dach beim Betreten aus).
+(der Client blendet Obergeschoss/Dach beim Betreten aus). Die
+sichtbare Giebelwand wird **prozedural** gemalt (Putzgrund in der
+Mittellage der Wandtextur, darauf Fachwerk-Balken: Rand, Riegel, Stuhl,
+Streben) — texturbasiertes Sampling kippt bei kleinem Grundriss zu
+breiigen Streifen; so passt sich der Giebel jedem Wandmaterial an.
+Grüne Moos-Sprenkel aus den KI-Rohbildern wäscht `dach_tex_feld`/
+`wand_tex_feld` vor dem Kacheln per Nachbarschaftsmittelwert heraus.
+
+Schritt C im Detail: Jede Wand-Sorte ist ein `[bauteil.wand_*]`-Abschnitt
+und erzeugt automatisch alle vier Rautenseiten × Varianten
+(Standard/Fenster/Tür), passt zu beiden Dachformen und färbt die
+prozeduralen Giebel ein — neue Sorte = neue TOML-Zeile, kein Code.
+Der Nutzer will die Familien **Holz, Stein, Fachwerk** (15.12.: „holz und
+stein dazu fachwerk als wände“); je drei Sorten im Bestand: Holz =
+Stamm (`wand_block`) und Vertikalbrett (`wand_bretter`) plus Fachwerk als
+Holzbausparten, Stein = Bruchmauerwerk (`wand_stein`), Feldstein-
+Bruchstein (`wand_bruchstein`), feine Quader (`wand_stein_quader`), Fachwerk
+= klassisch (`wand_fachwerk`) und dicht gezimmerte Altform
+(`wand_fachwerk_alt`). Zusätzlich in der Spec als Biome-Reserve:
+Backstein (`wand_backstein`), Lehm/Adobe (`wand_lehm`, Wüste) und Verputz
+(`wand_putz`). Mit Dach- und Bodenvariationen wächst so das Haus- und
+Biome-Toolkit ohne neue Bauteil-Arten.
 
 ## 8. Abgrenzung
 

@@ -1259,24 +1259,34 @@ def vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten, path):
     if not wand_tex or not dach_tex or not tiles:
         return
     wnames = list(wand_tex)
-    plans = [("Huette", 2, 2, 1, 11, "walm", 1),
-             ("Kotten", 3, 2, 0, 5, "walm", 1),
-             ("Giebelhaus", 3, 2, 1, 9, "giebel", 1),
-             ("Steinhaus", 3, 3, 1, 21, "walm", 1),
-             ("Zweistoeckig", 3, 3, 0, 17, "giebel", 2),
-             ("Gehoeft", 4, 3, 0, 3, "walm", 2)]
+    def wm(name):
+        return name if name in wnames else wnames[0]
+    # Familien laut Nutzer 15.12.: Holz, Stein, Fachwerk — je mehrere Sorten;
+    # Backstein/Lehm/Verputz als Reserve fuer Biome (Doku §7 Schritt E).
+    plans = [("Huette", 2, 2, wm("wand_bretter"), 11, "walm", 1),
+             ("Blockhaus", 3, 2, wm("wand_block"), 5, "walm", 1),
+             ("Steinhaus", 3, 3, wm("wand_stein"), 21, "walm", 1),
+             ("Giebelhaus", 3, 2, wm("wand_bruchstein"), 9, "giebel", 1),
+             ("Kotten", 3, 2, wm("wand_fachwerk"), 7, "giebel", 1),
+             ("Zweistoeckig", 3, 3, wm("wand_fachwerk_alt"), 17, "giebel", 2),
+             ("Stadthaus", 3, 3, wm("wand_stein_quader"), 8, "walm", 2),
+             ("Gehoeft", 4, 3, wm("wand_fachwerk"), 3, "walm", 2)]
+    for name, (titel, gx, gy) in (("wand_backstein", ("Backsteinhaus", 3, 2)),
+                                  ("wand_lehm", ("Lehmhaus", 3, 2))):
+        if name in wnames:
+            plans.append((titel, gx, gy, name, 4, "giebel", 1))
+    nrow = (len(plans) + 1) // 2
     pw, ph = 480, 380
-    sheet = Image.new("RGBA", (pw * 2 + 32, ph * 3 + 78), (*PARCH, 255))
+    sheet = Image.new("RGBA", (pw * 2 + 32, ph * nrow + 78), (*PARCH, 255))
     dr = ImageDraw.Draw(sheet)
     dr.text((20, 10), "Prozedurale Montage — ein Teile-Vorrat, viele Gebaeude",
             font=font(21), fill=(60, 44, 30, 255))
     dr.text((20, 38), "Grundflaeche, Material, Tuer-/Fensterlage, Dachform (Walm/Giebel) und "
                       "Stockwerke kommen aus dem Seed (gleiches Seed => gleiches Haus)",
             font=font(14), fill=(110, 90, 70, 255))
-    for i, (titel, gx, gy, wi, seed, form, stock) in enumerate(plans):
+    for i, (titel, gx, gy, wnm, seed, form, stock) in enumerate(plans):
         rng = np.random.default_rng(seed)
         var = _waehle_varianten(rng, gx, gy)
-        wnm = wnames[wi]
         dn = (f"dachg_{wnm}_{gx}x{gy}" if form == "giebel" else f"dach_{gx}x{gy}")
         st = stuecke.get(dn)
         if st is None:
@@ -1287,7 +1297,7 @@ def vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten, path):
         oy = 128 + (4 - min(gx, gy)) * 8
         _zeichne_gebaeude(a, ox, oy, gx, gy, wnm, st, ank, var, tiles, pfosten, stuecke,
                           stockwerke=stock)
-        ImageDraw.Draw(a).text((8, ph - 22), f"{titel} · {wnames[wi]} · {gx}×{gy} · {form} · "
+        ImageDraw.Draw(a).text((8, ph - 22), f"{titel} · {wnm} · {gx}×{gy} · {form} · "
                                             f"{stock} St. · seed {seed}",
                                font=font(14), fill=(70, 54, 40, 255))
         sheet.alpha_composite(a, (12 + (i % 2) * (pw + 8), 66 + (i // 2) * (ph + 6)))

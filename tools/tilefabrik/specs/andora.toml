@@ -59,6 +59,54 @@ prompt   = "fantasy house wall facade section, rough grey stone masonry blocks w
 breite   = 1024
 hoehe    = 512
 
+[bauteil.wand_bruchstein]
+typ      = "wand"
+prompt   = "fantasy house wall facade section, irregular fieldstone rubble masonry, roundish uncut stones tightly packed with thick mortar joints, warm grey and beige tones, weathered rustic village wall"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_backstein]
+typ      = "wand"
+prompt   = "fantasy house wall facade section, red clay brick masonry in even running bond rows, light grey mortar joints, slightly sun-faded warm red tones, clean town house wall"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_lehm]
+typ      = "wand"
+prompt   = "fantasy desert house wall facade section, smooth adobe sun-dried clay mud plaster, warm sandy ochre tones, a few dark wooden beam ends sticking out, subtle cracks and hand-smoothed patches"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_block]
+typ      = "wand"
+prompt   = "fantasy log cabin wall facade section, horizontal stacked wooden logs with notched corners, warm honey brown timber, dark shadow gaps between logs, weathered wood grain"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_putz]
+typ      = "wand"
+prompt   = "fantasy town house wall facade section, bright cream white lime plaster over stone, soft mottled surface with subtle cracks, a few exposed stone patches at the bottom, mediterranean old town look"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_bretter]
+typ      = "wand"
+prompt   = "fantasy wooden house wall facade section, vertical weathered timber planks board battens, silvery grey and warm brown sun-faded wood, dark gaps between boards, barn siding texture"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_fachwerk_alt]
+typ      = "wand"
+prompt   = "fantasy old half timbered house wall facade section, dense dark oak timber frame with diagonal braces and crossed beams, aged off-white plaster panels between beams, medieval town guild house wall"
+breite   = 1024
+hoehe    = 512
+
+[bauteil.wand_stein_quader]
+typ      = "wand"
+prompt   = "fantasy castle town wall facade section, neatly cut ashlar stone blocks in even courses, smooth sand beige limestone with thin precise mortar joints, slight weathering at the base"
+breite   = 1024
+hoehe    = 512
+
 [bauteil.dach_ziegel]
 typ      = "dach"
 prompt   = "roof covering seen flat from the side as a slope, neat overlapping rows of terracotta clay shingles running horizontally, a little moss in gaps"
