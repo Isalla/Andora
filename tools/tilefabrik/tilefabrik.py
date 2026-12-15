@@ -510,8 +510,43 @@ def eckpfosten():
     return Image.fromarray(px, "RGBA")
 
 
+def _gruenfreier_texturblick(arr):
+    """KI-Rohbilder haben vereinzelt Moos-/Pflanzen-Sprenkel (grüne Pixel).
+    Die wandern sonst als grüne Kleckse über seam_mirrored aufs Dach. Ersetzt
+    grünliche Pixel iterativ durch den Mittelwert ihrer nicht-grünen Nachbarn."""
+    a = arr.astype(np.int16)
+    mask = (a[..., 1] > a[..., 0] + 25) & (a[..., 1] > a[..., 2] + 25)
+    if not mask.any():
+        return arr
+    out = a.copy()
+    for _ in range(6):                       # reicht für 1-2 px breite Spritzer
+        if not mask.any():
+            break
+        nb = ~mask
+        wgt = nb.astype(np.float32)[..., None]
+        sm = np.zeros_like(out, np.float32)
+        sw = np.zeros(out.shape[:2], np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                sm += np.roll(np.roll(out * wgt, dy, 0), dx, 1)
+                sw += np.roll(np.roll(nb.astype(np.float32), dy, 0), dx, 1)
+        fill = sm / np.maximum(sw, 1)[..., None]
+        out[mask] = fill[mask]
+        mask = (out[..., 1] > out[..., 0] + 25) & (out[..., 1] > out[..., 2] + 25)
+    return out.astype(arr.dtype)
+
+
 def dach_tex_feld(tex_img):
-    return np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS * 2), Image.LANCZOS)).astype(np.float32)
+    clean = _gruenfreier_texturblick(np.asarray(tex_img.convert("RGB")))
+    return np.asarray(seam_mirrored(Image.fromarray(clean)).resize((TS * 2, TS * 2), Image.LANCZOS)).astype(np.float32)
+
+
+def wand_tex_feld(tex_img):
+    """Wandtextur im selben Feld wie wand_segment (2 Kacheln breit, 1 hoch)."""
+    clean = _gruenfreier_texturblick(np.asarray(tex_img.convert("RGB")))
+    return np.asarray(seam_mirrored(Image.fromarray(clean)).resize((TS * 2, TS), Image.LANCZOS)).astype(np.float32)
 
 
 def mal_dachflaeche(canvas, p0, p1, apex, tf, tint=1.0):
@@ -539,6 +574,78 @@ def mal_dachflaeche(canvas, p0, p1, apex, tf, tint=1.0):
     reg[innen, 3] = 255
 
 
+def mal_dach_viereck(canvas, p00, p10, p01, tf, tint=1.0):
+    """Viereck-Dachflaeche als Parallelogramm affin texturiert:
+    p00-p10 = Traufkante (u 0..1), p01 = Punkt der Firstkante ueber p00
+    (v 0 = Traufe, 1 = First). Fuer Giebeldach-Trapezflaechen."""
+    H, W = canvas.shape[:2]
+    ex = (p10[0] - p00[0], p10[1] - p00[1])
+    rx = (p01[0] - p00[0], p01[1] - p00[1])
+    det = ex[0] * rx[1] - ex[1] * rx[0]
+    if abs(det) < 1e-6:
+        return
+    p11 = (p10[0] + rx[0], p10[1] + rx[1])
+    pts = (p00, p10, p11, p01)
+    x0 = max(int(min(p[0] for p in pts)) - 1, 0); x1 = min(int(max(p[0] for p in pts)) + 2, W)
+    y0 = max(int(min(p[1] for p in pts)) - 1, 0); y1 = min(int(max(p[1] for p in pts)) + 2, H)
+    if x1 <= x0 or y1 <= y0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    dx, dy = xx - p00[0], yy - p00[1]
+    u = (dx * rx[1] - dy * rx[0]) / det
+    v = (ex[0] * dy - ex[1] * dx) / det
+    innen = (u >= -0.004) & (u <= 1.004) & (v >= -0.004) & (v <= 1.004)
+    rgb = sample_tex(tf, np.clip(u, 0, 1), np.clip(1 - v, 0, 1)) * tint
+    rgb *= (0.86 + 0.16 * np.clip(v, 0, 1))[..., None]
+    rand = innen & (~((u > 0.012) & (u < 0.988) & (v > 0.012)))
+    rgb[rand] = 0.55 * np.array(ROCKLINE, np.float32) + 0.45 * rgb[rand]
+    reg = canvas[y0:y1, x0:x1]
+    reg[innen, :3] = np.clip(rgb[innen], 0, 255)
+    reg[innen, 3] = 255
+
+
+def mal_giebelwand(canvas, p0, p1, apex, tf, tint=0.95, nseg=1):
+    """Giebelwand-Dreieck (Wandfortsetzung bis zum First): Putzgrund in der
+    mittleren Farblage der Wandtextur, darauf Fachwerk-Balken (Rand, Riegel,
+    Streben) — deterministisch, damit der Giebel nicht wie verschmierte
+    Textur aussieht. u laeuft entlang der Traufkante, v First=0 Traufe=1."""
+    H, W = canvas.shape[:2]
+    x0 = max(int(min(p0[0], p1[0], apex[0])) - 1, 0); x1 = min(int(max(p0[0], p1[0], apex[0])) + 2, W)
+    y0 = max(int(min(p0[1], p1[1], apex[1])) - 1, 0); y1 = min(int(max(p0[1], p1[1], apex[1])) + 2, H)
+    if x1 <= x0 or y1 <= y0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    d = ((p1[1] - apex[1]) * (xx - p1[0]) + (apex[0] - p1[0]) * (yy - p1[1]))
+    d = d / ((p1[1] - apex[1]) * (p0[0] - p1[0]) + (apex[0] - p1[0]) * (p0[1] - p1[1]))
+    e = ((apex[1] - p0[1]) * (xx - apex[0]) + (p0[0] - apex[0]) * (yy - apex[1]))
+    e = e / ((apex[1] - p0[1]) * (p1[0] - apex[0]) + (p0[0] - apex[0]) * (p1[1] - apex[1]))
+    wA = 1 - d - e
+    innen = (d >= -0.004) & (e >= -0.004) & (wA >= -0.004)
+    if not innen.any():
+        return
+    # Putzgrund: helle Mittelage der Wandtextur, vertikal leicht abgedunkelt
+    band = tf[int(0.45 * tf.shape[0]):int(0.70 * tf.shape[0])]
+    putz = np.median(band.reshape(-1, band.shape[-1]), axis=0) * tint
+    putz = np.clip(putz * 1.18, 0, 255)
+    hoehe = max(abs(np.array(apex)[1] - (p0[1] + p1[1]) / 2), 8.0)
+    schatt = (0.90 + 0.10 * np.clip(wA, 0, 1))[..., None]
+    rgb = putz[None, None, :] * schatt
+    # Balken in Balkenstaerke ~ hoehe/14 (px-genau in Baryzentrik umgerechnet)
+    b = (4.2 / hoehe)
+    rand = (d < b) | (e < b) | (wA < b * 1.35)          # Dreiecksrand
+    riegel = (np.abs(wA - 0.50) < b * 0.6) & ~rand       # mittlerer Riegel
+    mittig = (np.abs(d - e) < b * 0.62) & (wA > 0.06) & ~rand   # stehender Stuhl
+    strebe = (np.abs(np.abs(d - e) - 0.30) < b * 0.55) & (wA > 0.06) & (wA < 0.55) & ~rand
+    balken = rand | riegel | mittig | strebe
+    braun = np.array((64, 43, 27), np.float32)
+    rgb[balken] = 0.82 * braun[None, None, :] + 0.18 * rgb[balken]
+    kant2 = innen & ((d < 0.012) | (e < 0.012))          # Schattenkante unter dem Dach
+    rgb[kant2] = 0.55 * np.array(ROCKLINE, np.float32) + 0.45 * rgb[kant2]
+    reg = canvas[y0:y1, x0:x1]
+    reg[innen, :3] = np.clip(rgb[innen], 0, 255)
+    reg[innen, 3] = 255
+
+
 def dach_kappe_felder(n0, e0, s0, w0, rh, ohang=0.07):
     """Traufecken gleichmäßig nach außen schieben (Dachüberstand) + Spitze
     rh über der Traufmitte; liefert (C,[4 Kantenpaare],apex)."""
@@ -551,12 +658,13 @@ def dach_kappe_felder(n0, e0, s0, w0, rh, ohang=0.07):
     return [w, n, e, s], apex
 
 
-def dach_kappe(tex_img, nx, ny):
-    """Freistehendes Walm-Dach fuer nx*ny Rauten. Anker = Grundriss-Mittelpunkt
-    auf Wandkopf-Hoehe (Traufebene); die vier Traufecken liegen (mit
-    Ueberstand ohang) auf den Grundriss-Ecken, die Spitze steigt rh darueber
-    auf. So bleibt die Suedwand unter der Traufe sichtbar — von aussen ein
-    normales Haus (Nutzer 14.12.)."""
+def dach_kappe(tex_img, nx, ny, form="walm", wand_img=None):
+    """Freistehendes Dach fuer nx*ny Rauten. Anker = Grundriss-Mittelpunkt auf
+    Wandkopf-Hoehe (Traufebene). `form = "walm"`: vier Dreiecksflaechen zur
+    Spitze. `form = "giebel"` (V-Dach, Nutzer 15.12.): First parallel zur
+    NE-Kante, zwei Trapezflaechen zur Traufe, an den Giebelenden je ein
+    Wand-Dreieck (`wand_img` = Giebelwand-Material) bis zum First. Die Traufe
+    liegt auf Wandoberkante, so bleibt die Suedwand sichtbar."""
     tf = dach_tex_feld(tex_img)
     rh = int((14 + 5 * (nx + ny)) * Q)
     A, B = nx + ny, nx - ny       # Diagonal-Hälften des Grundrisses (Q-Pixel)
@@ -564,14 +672,28 @@ def dach_kappe(tex_img, nx, ny):
     HH = rh + int(A * IHE // 4 * 1.18) + 3 * Q
     canvas = np.zeros((2 * HH + IHE // 2, 2 * HW, 4), np.float32)
     cx, cy = HW, HH               # (cx, cy) = Grundrissmitte auf Traufebene
-    n0 = (cx - B * IWE // 8 * 2, cy - A * IHE // 8 * 2)
-    e0 = (cx + A * IWE // 8 * 2, cy + B * IHE // 8 * 2)
-    s0 = (cx + B * IWE // 8 * 2, cy + A * IHE // 8 * 2)
-    w0 = (cx - A * IWE // 8 * 2, cy - B * IHE // 8 * 2)
-    eck, apex = dach_kappe_felder(n0, e0, s0, w0, rh)
-    for a, b, t in ((eck[3], eck[0], 0.92), (eck[0], eck[1], 1.0),
-                    (eck[3], eck[2], 0.78), (eck[2], eck[1], 0.88)):
-        mal_dachflaeche(canvas, a, b, apex, tf, t)
+    n0 = (cx - B * IWE // 4, cy - A * IHE // 4)
+    e0 = (cx + A * IWE // 4, cy + B * IHE // 4)
+    s0 = (cx + B * IWE // 4, cy + A * IHE // 4)
+    w0 = (cx - A * IWE // 4, cy - B * IHE // 4)
+    if form == "giebel":
+        t = int(0.07 * A * IWE // 8)            # Traufueberstand senkrecht zum First
+        n, e = (n0[0] + t, n0[1] - t), (e0[0] + t, e0[1] - t)
+        s, w = (s0[0] - t, s0[1] + t), (w0[0] - t, w0[1] + t)
+        r1 = ((n0[0] + w0[0]) / 2, (n0[1] + w0[1]) / 2 - rh)   # Firstende NW
+        r2 = ((s0[0] + e0[0]) / 2, (s0[1] + e0[1]) / 2 - rh)   # Firstende SE
+        if wand_img is not None:
+            tw = wand_tex_feld(wand_img)
+            mal_giebelwand(canvas, n0, w0, r1, tw, 0.84, nseg=ny)  # verdeckter Giebel
+        mal_dach_viereck(canvas, n, e, r1, tf, 1.0)           # NE-Flaeche (hell)
+        mal_dach_viereck(canvas, s, w, r2, tf, 0.84)          # SW-Flaeche (schattig)
+        if wand_img is not None:
+            mal_giebelwand(canvas, s0, e0, r2, tw, 0.97, nseg=ny)  # Giebel zur Kamera
+    else:
+        eck, apex = dach_kappe_felder(n0, e0, s0, w0, rh)
+        for a, b, t in ((eck[3], eck[0], 0.92), (eck[0], eck[1], 1.0),
+                        (eck[3], eck[2], 0.78), (eck[2], eck[1], 0.88)):
+            mal_dachflaeche(canvas, a, b, apex, tf, t)
     im = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8), "RGBA")
     bb = im.getbbox() or (0, 0, 1, 1)
     im = im.crop(bb)
@@ -615,6 +737,11 @@ def build_bauteile(rohdir, bauteil_jobs, outdir):
             st, ank = dach_kappe(dt, nx, ny)
             st.save(os.path.join(od, f"dach_{nx}x{ny}.png"))
             stuecke[f"dach_{nx}x{ny}"], anker[f"dach_{nx}x{ny}"] = st, ank
+            for wn, wim in wand_tex.items():   # Giebelkappe je Wandmaterial
+                st, ank = dach_kappe(dt, nx, ny, form="giebel", wand_img=wim)
+                nm = f"dachg_{wn}_{nx}x{ny}"
+                st.save(os.path.join(od, nm + ".png"))
+                stuecke[nm], anker[nm] = st, ank
     pf = eckpfosten()
     pf.save(os.path.join(od, "eckpfosten.png"))
     print(f"OK  bauteil/: {len(stuecke)} Stuecke", flush=True)
@@ -1085,8 +1212,9 @@ def _waehle_varianten(rng, gx, gy):
     return var
 
 
-def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pfosten, stuecke):
-    """Haus aus Einzelteilen auf malen: Grasfuss, Waende (sortiert), Pfosten, Dach."""
+def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pfosten, stuecke, stockwerke=1):
+    """Haus aus Einzelteilen auf malen: Grasfuss, Waende (sortiert), Pfosten, Dach.
+    `stockwerke` stapelt denselben Wandkranz (EG + OG), Dach auf dem obersten."""
     PX = lambda x, y: (x - y) * (TW // 2)
     PY = lambda x, y: (x + y) * (TH // 2)
     g = tiles.get("gras")
@@ -1102,48 +1230,65 @@ def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pf
         kranz.append((i + 1, 1, "ne", var.get(("ne", i), "")))
         kranz.append((i + 1, gy, "sw", var.get(("sw", i), "")))
     for (tx, ty, seite, v) in sorted(kranz, key=lambda z: z[0] + z[1]):
-        nm = f"{wname}_{seite}" + (f"_{v}" if v else "")
-        seg = stuecke.get(nm) or stuecke.get(f"{wname}_{seite}")
-        if seg:
-            a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
-        if v == "tuer":                        # bewegliches Türblatt in den Rahmen
+        for k in range(stockwerke):               # EG unten, OG darueber
+            vv = v if k == 0 else ("fenster" if v == "fenster" else "")
+            nm = f"{wname}_{seite}" + (f"_{vv}" if vv else "")
+            seg = stuecke.get(nm) or stuecke.get(f"{wname}_{seite}")
+            if seg:
+                a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H * (k + 1)))
+        if v == "tuer":                          # bewegliches Türblatt im Rahmen (EG)
             tb = stuecke.get(f"tuerblatt_{seite}")
             if tb:
                 a.alpha_composite(tb, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
     if pfosten:
-        for (cx, cy) in _block_ecken(gx, gy):
-            a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H - 1))
+        for k in range(stockwerke):
+            for (cx, cy) in _block_ecken(gx, gy):
+                a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H * (k + 1) - 1))
     if dachimg:
         # Anker = Grundrissmitte auf Traufebene → Dach sitzt exakt auf den Wänden
         a.alpha_composite(dachimg, (ox + PX(1, 1) + (gx - gy) * (TW // 4) + TW // 2 - dachank[0],
-                                    oy + PY(1, 1) + (gx + gy) * (TH // 4) - WAND_H - dachank[1]))
+                                    oy + PY(1, 1) + (gx + gy) * (TH // 4)
+                                    - WAND_H * stockwerke - dachank[1]))
 
 
-def vorschau_bauwerke(stuecke, tiles, wand_tex, dach_tex, pfosten, path):
-    """Prozedurale Montage (Doku §7 Schritt A): derselbe Teile-Vorrat, vier
-    Zusammensetzungen — Grundflaeche, Material, Tuer-/Fensterlage aus dem Seed."""
+def vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten, path):
+    """Prozedurale Montage (Doku §7 Schritt A/B): derselbe Teile-Vorrat, sechs
+    Zusammensetzungen — Grundflaeche, Material, Tuer-/Fensterlage aus dem Seed,
+    Dachform (Walm/Giebel) und Stockwerke als Set-Parameter. Gleiches Seed =>
+    gleiches Haus."""
     if not wand_tex or not dach_tex or not tiles:
         return
     wnames = list(wand_tex)
-    dtn = next(iter(dach_tex.values()))
-    plans = [("Huette", 2, 2, 1, 11), ("Kotten", 3, 2, 0, 5),
-             ("Steinhaus", 3, 3, 1, 21), ("Gehoeft", 4, 3, 0, 3)]
-    pw, ph = 480, 336
-    sheet = Image.new("RGBA", (pw * 2 + 32, ph * 2 + 78), (*PARCH, 255))
+    plans = [("Huette", 2, 2, 1, 11, "walm", 1),
+             ("Kotten", 3, 2, 0, 5, "walm", 1),
+             ("Giebelhaus", 3, 2, 1, 9, "giebel", 1),
+             ("Steinhaus", 3, 3, 1, 21, "walm", 1),
+             ("Zweistoeckig", 3, 3, 0, 17, "giebel", 2),
+             ("Gehoeft", 4, 3, 0, 3, "walm", 2)]
+    pw, ph = 480, 380
+    sheet = Image.new("RGBA", (pw * 2 + 32, ph * 3 + 78), (*PARCH, 255))
     dr = ImageDraw.Draw(sheet)
     dr.text((20, 10), "Prozedurale Montage — ein Teile-Vorrat, viele Gebaeude",
             font=font(21), fill=(60, 44, 30, 255))
-    dr.text((20, 38), "Grundflaeche, Wandmaterial, Tuer- und Fensterlage kommen aus dem Seed "
-                      "(gleiches Seed => gleiches Haus)", font=font(14), fill=(110, 90, 70, 255))
-    for i, (titel, gx, gy, wi, seed) in enumerate(plans):
+    dr.text((20, 38), "Grundflaeche, Material, Tuer-/Fensterlage, Dachform (Walm/Giebel) und "
+                      "Stockwerke kommen aus dem Seed (gleiches Seed => gleiches Haus)",
+            font=font(14), fill=(110, 90, 70, 255))
+    for i, (titel, gx, gy, wi, seed, form, stock) in enumerate(plans):
         rng = np.random.default_rng(seed)
         var = _waehle_varianten(rng, gx, gy)
-        st, ank = dach_kappe(dtn, gx, gy)
+        wnm = wnames[wi]
+        dn = (f"dachg_{wnm}_{gx}x{gy}" if form == "giebel" else f"dach_{gx}x{gy}")
+        st = stuecke.get(dn)
+        if st is None:
+            continue
+        ank = anker[dn]
         a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
         ox = pw // 2 - (gx - gy) * (TW // 4) - (TW // 2)
-        oy = 96 + (4 - min(gx, gy)) * 8
-        _zeichne_gebaeude(a, ox, oy, gx, gy, wnames[wi], st, ank, var, tiles, pfosten, stuecke)
-        ImageDraw.Draw(a).text((8, ph - 22), f"{titel} · {wnames[wi]} · {gx}×{gy} · seed {seed}",
+        oy = 128 + (4 - min(gx, gy)) * 8
+        _zeichne_gebaeude(a, ox, oy, gx, gy, wnm, st, ank, var, tiles, pfosten, stuecke,
+                          stockwerke=stock)
+        ImageDraw.Draw(a).text((8, ph - 22), f"{titel} · {wnames[wi]} · {gx}×{gy} · {form} · "
+                                            f"{stock} St. · seed {seed}",
                                font=font(14), fill=(70, 54, 40, 255))
         sheet.alpha_composite(a, (12 + (i % 2) * (pw + 8), 66 + (i // 2) * (ph + 6)))
     sheet.convert("RGB").save(path)
@@ -1178,9 +1323,10 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
         if m:
             wname = m.group("w")
             break
-    if not wname or "dach_4x4" not in stuecke:
+    if not wname or ("dachg_4x4" not in stuecke and "dach_4x4" not in stuecke):
         return
     GX = GY = 4
+    STOCK = 2                      # Aussenansicht zweistoeckig (Nutzer 15.12.)
 
     def st(seite, var=""):
         return stuecke.get(f"{wname}_{seite}" + (f"_{var}" if var else "")) or \
@@ -1189,7 +1335,7 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
     d6 = [(x, y) for x in range(6) for y in range(6)]
     PX = lambda x, y: (x - y) * (TW // 2)
     PY = lambda x, y: (x + y) * (TH // 2)
-    pw, ph = 470, 400
+    pw, ph = 470, 470
     sheet = Image.new("RGBA", (pw * 2 + 32, ph + 66), (*PARCH, 255))
     dr = ImageDraw.Draw(sheet)
     dr.text((20, 10), "Haus-Baukasten (Einzelteile, kein Kartenwechsel)", font=font(21),
@@ -1197,7 +1343,7 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
     dr.text((20, 38), "aussen: Dach + Waende sind eigene Teile        innen: Spieler im Haus — "
                       "Dach und vordere Waende ausgeblendet", font=font(14),
             fill=(110, 90, 70, 255))
-    ox, oy = pw // 2, 150
+    ox, oy = pw // 2, 225
 
     def boden(a, innen):
         for (x, y) in d6:
@@ -1233,13 +1379,14 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
             a.alpha_composite(t, (ox + PX(x, y) + TW // 2 - t.width // 2,
                                   oy + PY(x, y) + TH // 2 - t.height + 3))
 
-    def pfosten_kranz(a, kanten=None):
+    def pfosten_kranz(a, kanten=None, stock=1):
         ecken = _block_ecken(GX, GY)
-        for j, (cx, cy) in enumerate(ecken):
-            if kanten and j not in kanten:
-                continue
-            if pfosten:
-                a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H - 1))
+        for k in range(stock):
+            for j, (cx, cy) in enumerate(ecken):
+                if kanten and j not in kanten:
+                    continue
+                if pfosten:
+                    a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H * (k + 1) - 1))
 
     # — Panel A: aussen —
     a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
@@ -1252,18 +1399,21 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
         plan += [(i + 1, 1, "ne", ""),
                  (i + 1, GY, "sw", "fenster" if i == 2 else "")]
     for (tx, ty, seite, var) in sorted(plan, key=lambda z: (z[0] + z[1])):
-        seg = st(seite, var)
-        if seg:
-            a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
-        if var == "tuer":                        # geschlossenes Türblatt im Rahmen (außen)
+        for k in range(STOCK):                  # EG unten, OG darueber
+            vv = var if k == 0 else ("fenster" if var == "fenster" else "")
+            seg = st(seite, vv)
+            if seg:
+                a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H * (k + 1)))
+        if var == "tuer":                        # geschlossenes Türblatt im Rahmen (EG)
             tb = stuecke.get(f"tuerblatt_{seite}")
             if tb:
                 a.alpha_composite(tb, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
-    pfosten_kranz(a)
-    dach, ank = stuecke["dach_4x4"], anker["dach_4x4"]
+    pfosten_kranz(a, stock=STOCK)
+    dn = next((d for d in (f"dachg_{wname}_4x4", "dachg_4x4", "dach_4x4") if d in stuecke), None)
+    dach, ank = stuecke[dn], anker[dn]
     a.alpha_composite(dach, (ox + PX(1, 1) + (GX - GY) * (TW // 4) + TW // 2 - ank[0],
-                             oy + PY(1, 1) + (GX + GY) * (TH // 4) - WAND_H - ank[1]))
-    ImageDraw.Draw(a).text((8, ph - 24), "aussen: normales Haus — Tuerblatt schliesst den Rahmen",
+                             oy + PY(1, 1) + (GX + GY) * (TH // 4) - WAND_H * STOCK - ank[1]))
+    ImageDraw.Draw(a).text((8, ph - 24), "aussen: 2 Stockwerke, Giebeldach — Tuerblatt schliesst den Rahmen",
                            font=font(14), fill=(70, 54, 40, 255))
     sheet.alpha_composite(a, (12, 60))
     # — Panel B: innen (Spieler im Gebaeude) —
@@ -1370,7 +1520,7 @@ def main():
     if icons:
         vorschau_icons(icons, os.path.join(a.out, "vorschau_icons.png"))
     if stuecke and tiles:
-        vorschau_bauwerke(stuecke, tiles, wand_tex, dach_tex, pfosten,
+        vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten,
                           os.path.join(a.out, "vorschau_bauwerke.png"))
         vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs,
                       os.path.join(a.out, "vorschau_haus.png"))

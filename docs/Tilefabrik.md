@@ -273,8 +273,9 @@ Abwechslung kommt aus der **Montage**, nicht aus neuen Bildern:
 
 1. **Bausatz (Set)** = ein Satz Teile in der Spec (`[set.x]` geplant):
    Wandmaterialien (Fachwerk, Stein, Lehm, Rinde …), Dachmaterial, Tür/Fenster,
-   Grundflächen-Min/Max, Dachform (Walm/Pyramide; Giebel folgt), Turm ja/nein,
-   Traufhöhe. Ein Dorf mischt mehrere Sets (Bauerndorf, Steinhäuser, Burg).
+   Grundflächen-Min/Max, Dachform (**Walm oder Giebel**), **Stockwerke (1–2)**,
+   Turm ja/nein, Traufhöhe. Ein Dorf mischt mehrere Sets (Bauerndorf,
+   Steinhäuser, Burg).
 2. **Montageplan aus Seed:** Grundfläche, Materialwahl, Zahl und Lage von
    Türen/Fenstern, Dachform und -höhe werden deterministisch aus einem Seed
    gezogen (eigener Zufallsstrom je Bauwerk). Server sendet später nur
@@ -297,10 +298,24 @@ Abwechslung kommt aus der **Montage**, nicht aus neuen Bildern:
    Deko-Sets (Moos, Pilzadern, Kristalle sind neue Materialien, kein Code).
 
 Reihenfolge der Schritte: A) Montage-Demo aus bestehenden Teilen
-(umgesetzt), B) Giebeldach + Giebelwand-Dreiecke, C) Turm/Zinne/Tor,
-D) Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
-Küstenlinien), E) Höhlen-Generator, F) Übergabe an Server/Client
-(Seed statt Assetliste im Protocol — eigener Auftrag).
+(umgesetzt), B) Giebeldach + Giebelwand-Dreiecke + zweites Stockwerk
+(umgesetzt, Nutzer 15.12.: „ein Gebäude kann auch 2 Stockwerke haben
+oder ein V-Dach“), C) Turm/Zinne/Tor, D) Biome-Sections + prozedurale
+Karten-Generatoren (Flüsse, Seen, Küstenlinien), E) Höhlen-Generator,
+F) Übergabe an Server/Client (Seed statt Assetliste im Protocol —
+eigener Auftrag).
+
+Schritt B im Detail: Die Dachform ist ein Parameter von `dach_kappe`
+(`form = "walm" | "giebel"`). Beim **Giebel** läuft der First parallel zu
+einer Kantenrichtung; die zwei Trapezflächen neigen zur Traufe, an den
+Giebelenden steht je ein **Wand-Dreieck** (Giebelwand, Material =
+Wandtextur) vom Wandkopf bis zum First. Die Traufe bleibt auf
+Wandoberkante, der First steigt `rh` darüber. **Stockwerke** stapeln
+denselben Wandkranz (`stockwerke = 1 | 2`): die Obergeschoss-Wände sitzen
+um `WAND_H` höher, das Dach entsprechend um `stockwerke · WAND_H`; die
+Tür bleibt im Erdgeschoss, Fenster dürfen oben wiederholt werden. Der
+Grundriss, die Möbel und der Innenraum der Demo bleiben das Erdgeschoss
+(der Client blendet Obergeschoss/Dach beim Betreten aus).
 
 ## 8. Abgrenzung
 
