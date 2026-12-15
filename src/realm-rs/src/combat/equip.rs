@@ -1,11 +1,13 @@
 // combat/equip — Ausrüstungswerte im Kampf
-// (docs/Ausruestungsfuehrung.md §9, Auftrag 14.12.2026).
+// (docs/Ausruestungsfuehrung.md §9/§10, Aufträge 14.12./15.12.2026).
 //
-// Vorläufige Führungsregel (§9.1): **ausgerüstet == geführt.** Defekte
-// Ausrüstung scheidet über `stats_active()` aus; eine Waffe in der Haupt-
-// waffe führt vor der Distanzwaffe. Der Führungszustand selbst (Cooldown,
-// Wechselblock, Einstiegssperre) bleibt Auftrag A1 — er filtert später,
-// was hier „ausgerüstet" ist; die Werte-Berechnung bleibt unverändert.
+// A1 ist umgesetzt (§10): Die **geführte Last** filtert, was wirken darf —
+// Hauptwaffe und Nebenhand gehören zur `main`-Last, die Distanzwaffe zur
+// `ranged`-Last; ohne aktive Last (Cooldown, Einstiegssperre, `empty`,
+// keine nutzbare Hauptwaffe) liefert kein Waffen-Slot Werte und die
+// cfg-Unbewaffnet-Fallbacks greifen. Defekte Ausrüstung scheidet über
+// `stats_active()` aus; Körperrüstung und übrige Slots wirken durchgehend
+// (§2/§5). Die Werte-Berechnung selbst ist seit §9.3 unverändert.
 //
 // Rein abgeleitet: nichts wird persistiert, nichts gesendet. Berechnet wird
 // pro Treffer aus Inventar + `world.item_definitions`. SkillDefense und
@@ -14,9 +16,78 @@
 use std::collections::HashMap;
 
 use crate::attributes::{AttributeBonuses, Attributes};
-use crate::inventory::EquipSlot;
+use crate::inventory::{EquipSlot, HandledLoad, InventoryState};
 use crate::item::{ItemCategory, ItemDefinition, ItemInstance, ATTRIBUTES};
 use crate::world::Player;
+
+/// Slot, der die Last tragen muss (`main` → Hauptwaffe, `ranged` →
+/// Distanzwaffe); `empty` trägt keinen Slot.
+fn load_slot(load: HandledLoad) -> Option<EquipSlot> {
+    match load {
+        HandledLoad::Main => Some(EquipSlot::MainHand),
+        HandledLoad::Ranged => Some(EquipSlot::RangedWeapon),
+        HandledLoad::Empty => None,
+    }
+}
+
+/// Nutzbarkeit einer Last (§10.2): Slot belegt, Definition geladen,
+/// Kategorie Waffe, `stats_active()` (Defekte scheiden aus).
+pub fn is_load_usable(
+    inventory: &InventoryState,
+    defs: &HashMap<String, ItemDefinition>,
+    load: HandledLoad,
+) -> bool {
+    let Some(slot) = load_slot(load) else {
+        return true; // empty ist immer wählbar (§2: Ablegen ohne neue Last)
+    };
+    inventory
+        .equipped
+        .get(&slot)
+        .map(|inst| {
+            defs.get(&inst.item_id)
+                .map(|def| def.category == ItemCategory::Weapon && inst.stats_active())
+                .unwrap_or(false)
+        })
+        .unwrap_or(false)
+}
+
+/// A1 (§10.2): die bei `now` **wirkende** Last — ein Resolutionsschritt.
+///
+/// 1. Cooldown/Einstiegssperre aktiv ⇒ keine Last.
+/// 2. Gespeicherte Referenz nutzbar ⇒ sie wirkt.
+/// 3. Referenz ungültig oder nie gesetzt ⇒ sicherer Standard
+///    „Hauptwaffe, sonst keine Last" (§5).
+/// 4. `empty` ⇒ keine Last bis zum ausdrücklichen Wechsel.
+pub fn active_handled(
+    inventory: &InventoryState,
+    defs: &HashMap<String, ItemDefinition>,
+    now: std::time::SystemTime,
+) -> Option<HandledLoad> {
+    if let Some(ready_at) = inventory.handled_ready_at {
+        if now < ready_at {
+            return None;
+        }
+    }
+    match inventory.handled_load {
+        Some(HandledLoad::Empty) => None,
+        Some(load @ (HandledLoad::Main | HandledLoad::Ranged)) => {
+            if is_load_usable(inventory, defs, load) {
+                Some(load)
+            } else if is_load_usable(inventory, defs, HandledLoad::Main) {
+                Some(HandledLoad::Main)
+            } else {
+                None
+            }
+        }
+        None => {
+            if is_load_usable(inventory, defs, HandledLoad::Main) {
+                Some(HandledLoad::Main)
+            } else {
+                None
+            }
+        }
+    }
+}
 
 /// Aus Equipment + Definitionen abgeleitete Kampfswerte eines Spielers.
 #[derive(Debug, Clone)]
@@ -42,6 +113,9 @@ impl EquipCombatStats {
     /// Definitionen ohne Loader-Eintrag scheiden aus (fail-closed wie im
     /// Rest des Kampfkerns).
     pub fn from_player(player: &Player, defs: &HashMap<String, ItemDefinition>) -> Self {
+        // A1 (§10.2): ein Resolutionsschritt entscheidet, welche Last wirkt.
+        let now = std::time::SystemTime::now();
+        let active = active_handled(&player.inventory, defs, now);
         // f64-Summen je Attribut (ATTRIBUTES-Reihenfolge), Rundung am Ende.
         let mut bonus_sums = [0.0_f64; 7];
         let mut armor_sum = 0.0_f64;
@@ -52,6 +126,18 @@ impl EquipCombatStats {
                 continue;
             };
             if !inst.stats_active() {
+                continue;
+            }
+            // A1-Filter (§10.2): Waffen-Slots liefern Werte nur mit ihrer
+            // aktiven Last. Nebenhand (Schild) gehört zur Hauptwaffenlast —
+            // bei `ranged` oder ohne Last wirkt ihr Panzerwert NICHT
+            // (Invariante §3: kein Bogen+Schild-Dauer-Duo).
+            let belongs = match slot {
+                EquipSlot::MainHand | EquipSlot::OffHand => active == Some(HandledLoad::Main),
+                EquipSlot::RangedWeapon => active == Some(HandledLoad::Ranged),
+                _ => true,
+            };
+            if !belongs {
                 continue;
             }
             for (i, key) in ATTRIBUTES.iter().enumerate() {
@@ -77,7 +163,8 @@ impl EquipCombatStats {
             luck: bonus_sums[5].round() as i32,
             endurance: bonus_sums[6].round() as i32,
         };
-        // Hauptwaffe führt vor Distanzwaffe (§9.1).
+        // A1: der Filter above lässt je höchstens eine Waffenlast zu —
+        // `or` ist nur noch Determinismus-Fallback, keine Regel mehr.
         let weapon = main_hand.or(ranged);
         let (weapon_damage, weapon_duration_ms, weapon_range) = match weapon {
             Some((def, inst)) => (
@@ -235,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn hauptwaffe_fuehrt_vor_distanzwaffe() {
+    fn hauptwaffe_fuehrt_ohne_gespeicherte_referenz() {
         let mut bogen = weapon_def("bogen", "bow", "ranged");
         bogen.base_damage = Some(30.0);
         bogen.duration_ms = Some(500);
@@ -252,14 +339,15 @@ mod tests {
         p.inventory
             .equipped
             .insert(EquipSlot::MainHand, inst("schw", "u1"));
-        // Bogen hätte die höheren Werte — geführt ist die Hauptwaffe (§9.1).
+        // Nie gesetzte Referenz ⇒ sicherer Standard „Hauptwaffe, sonst
+        // keine Last" (§10.2) — der Bogen mit den höheren Werte wirkt nicht.
         let s = EquipCombatStats::from_player(&p, &defs);
         assert_eq!(s.weapon_damage, Some(9));
         assert_eq!(s.weapon_duration_ms, None);
     }
 
     #[test]
-    fn ohne_hauptwaffe_gilt_die_distanzwaffe() {
+    fn distanzlast_ohne_wechsel_ist_nicht_gefuehrt() {
         let mut bogen = weapon_def("bogen", "bow", "ranged");
         bogen.base_damage = Some(22.0);
         let defs: HashMap<String, ItemDefinition> =
@@ -268,6 +356,23 @@ mod tests {
         p.inventory
             .equipped
             .insert(EquipSlot::RangedWeapon, inst("bogen", "ub"));
+        // §10.2: ohne Hauptwaffe und ohne gespeicherte Referenz greift
+        // „sonst keine Last" — der Bogen wirkt erst nach Wechselabsicht.
+        let s = EquipCombatStats::from_player(&p, &defs);
+        assert_eq!(s.weapon_damage, None, "Bogen allein ist nicht automatisch geführt");
+    }
+
+    #[test]
+    fn ausdrueckliche_distanzlast_wirkt() {
+        let mut bogen = weapon_def("bogen", "bow", "ranged");
+        bogen.base_damage = Some(22.0);
+        let defs: HashMap<String, ItemDefinition> =
+            [(bogen.item_id.clone(), bogen)].into_iter().collect();
+        let mut p = test_player();
+        p.inventory
+            .equipped
+            .insert(EquipSlot::RangedWeapon, inst("bogen", "ub"));
+        p.inventory.handled_load = Some(HandledLoad::Ranged);
         let s = EquipCombatStats::from_player(&p, &defs);
         assert_eq!(s.weapon_damage, Some(22));
     }
@@ -278,9 +383,13 @@ mod tests {
         brust.armor_value = Some(40.0);
         let mut schild = armor_def("schild", "shield", "off_hand");
         schild.armor_value = Some(25.0);
+        // Der Schild gehört zur Hauptwaffenlast (§10.1) — ohne nutzbare
+        // Hauptwaffe ist keine Last aktiv und der Schild wirkt nicht mit.
+        let schw = weapon_def("schw", "sword", "one_handed");
         let defs: HashMap<String, ItemDefinition> = [
             (brust.item_id.clone(), brust),
             (schild.item_id.clone(), schild),
+            (schw.item_id.clone(), schw),
         ]
         .into_iter()
         .collect();
@@ -292,8 +401,117 @@ mod tests {
         p.inventory
             .equipped
             .insert(EquipSlot::OffHand, inst("schild", "us"));
+        p.inventory
+            .equipped
+            .insert(EquipSlot::MainHand, inst("schw", "u1"));
         let s = EquipCombatStats::from_player(&p, &defs);
         assert_eq!(s.armor, 75);
+    }
+
+    #[test]
+    fn invariante_bogen_schild_nie_gleichzeitig() {
+        // §3/§10.2: bei geführter Distanzlast scheidet der Schild vollständig
+        // aus — kein Bogen+Schild-Dauer-Duo, kein Rüstungspuschen.
+        let mut bogen = weapon_def("bogen", "bow", "ranged");
+        bogen.base_damage = Some(22.0);
+        let mut schw = weapon_def("schw", "sword", "one_handed");
+        schw.base_damage = Some(9.0);
+        let mut schild = armor_def("schild", "shield", "off_hand");
+        schild.armor_value = Some(25.0);
+        let mut brust = armor_def("brust", "chest", "none");
+        brust.armor_value = Some(40.0);
+        let defs: HashMap<String, ItemDefinition> = [
+            (bogen.item_id.clone(), bogen),
+            (schw.item_id.clone(), schw),
+            (schild.item_id.clone(), schild),
+            (brust.item_id.clone(), brust),
+        ]
+        .into_iter()
+        .collect();
+        let mut p = test_player();
+        p.armor = 10;
+        p.inventory
+            .equipped
+            .insert(EquipSlot::RangedWeapon, inst("bogen", "ub"));
+        p.inventory
+            .equipped
+            .insert(EquipSlot::MainHand, inst("schw", "u1"));
+        p.inventory
+            .equipped
+            .insert(EquipSlot::OffHand, inst("schild", "us"));
+        p.inventory
+            .equipped
+            .insert(EquipSlot::Chest, inst("brust", "uc"));
+        p.inventory.handled_load = Some(HandledLoad::Ranged);
+        let s = EquipCombatStats::from_player(&p, &defs);
+        assert_eq!(s.weapon_damage, Some(22), "Bogen führt");
+        assert_eq!(s.armor, 50, "Körperrüstung wirkt, Schild nicht");
+    }
+
+    #[test]
+    fn wechsel_cooldown_schliest_erst_nach_zwei_sekunden() {
+        // Laufender Cooldown (§10.2 Schritt 1): keine Last wirkt — Waffe und
+        // Schild fallen weg, Körperrüstung bleibt, Waffenwerte auf Fallback.
+        let mut schw = weapon_def("schw", "sword", "one_handed");
+        schw.base_damage = Some(9.0);
+        let mut schild = armor_def("schild", "shield", "off_hand");
+        schild.armor_value = Some(25.0);
+        let defs: HashMap<String, ItemDefinition> =
+            [(schw.item_id.clone(), schw), (schild.item_id.clone(), schild)]
+                .into_iter()
+                .collect();
+        let mut p = test_player();
+        p.armor = 10;
+        p.inventory
+            .equipped
+            .insert(EquipSlot::MainHand, inst("schw", "u1"));
+        p.inventory
+            .equipped
+            .insert(EquipSlot::OffHand, inst("schild", "us"));
+        p.inventory.handled_load = Some(HandledLoad::Main);
+        p.inventory.handled_ready_at =
+            Some(std::time::SystemTime::now() + std::time::Duration::from_secs(2));
+        let s = EquipCombatStats::from_player(&p, &defs);
+        assert_eq!(s.weapon_damage, None, "neue Last erst nach 2 s wirksam");
+        assert_eq!(s.armor, 10, "Schild der wechselnden Last sofort inaktiv");
+        // Abgelaufener Stichtag gibt die Last wieder frei.
+        p.inventory.handled_ready_at =
+            Some(std::time::SystemTime::now() - std::time::Duration::from_millis(1));
+        let s = EquipCombatStats::from_player(&p, &defs);
+        assert_eq!(s.weapon_damage, Some(9));
+        assert_eq!(s.armor, 35);
+    }
+
+    #[test]
+    fn ausdruecklich_abgelegt_laesst_die_hauptwaffe_ruhen() {
+        let mut schw = weapon_def("schw", "sword", "one_handed");
+        schw.base_damage = Some(9.0);
+        let defs: HashMap<String, ItemDefinition> =
+            [(schw.item_id.clone(), schw)].into_iter().collect();
+        let mut p = test_player();
+        p.inventory
+            .equipped
+            .insert(EquipSlot::MainHand, inst("schw", "u1"));
+        p.inventory.handled_load = Some(HandledLoad::Empty);
+        let s = EquipCombatStats::from_player(&p, &defs);
+        assert_eq!(s.weapon_damage, None, "empty bis zum ausdrücklichen Wechsel");
+    }
+
+    #[test]
+    fn ungueltige_referenz_faellt_auf_hauptwaffe_zurueck() {
+        // Referenz `ranged`, aber kein Bogen mehr geführt (§10.2 Schritt 3):
+        // sicherer Standard Hauptwaffe, sonst keine Last.
+        let mut schw = weapon_def("schw", "sword", "one_handed");
+        schw.base_damage = Some(9.0);
+        let defs: HashMap<String, ItemDefinition> =
+            [(schw.item_id.clone(), schw)].into_iter().collect();
+        let mut p = test_player();
+        p.inventory
+            .equipped
+            .insert(EquipSlot::MainHand, inst("schw", "u1"));
+        p.inventory.handled_load = Some(HandledLoad::Ranged);
+        let s = EquipCombatStats::from_player(&p, &defs);
+        assert_eq!(s.weapon_damage, Some(9));
     }
 
     #[test]

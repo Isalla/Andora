@@ -249,6 +249,55 @@ pub struct InventoryState {
     /// Temporärer Sicherheits-Puffer (serverseitiger Ausnahmefall, §11).
     #[serde(skip)]
     pub buffer: Vec<Option<ItemInstance>>,
+    /// A1: gespeicherte Referenz der geführten Last
+    /// (`docs/Ausruestungsfuehrung.md` §10.1) — gehört als Teil des
+    /// Ausrüstungszustands in den Snapshot und die Spalte
+    /// `characters.handled_load` (Migration 033). `None` = nie gesetzt;
+    /// dann greift der sichere Standard „Hauptwaffe, sonst keine Last“.
+    /// Alt-Snapshots ohne Feld lesen als `None` und lassen die Spalte
+    /// unberührt (Analogie `P-18`-Cooldowns).
+    #[serde(default)]
+    pub handled_load: Option<HandledLoad>,
+    /// A1: Wechselzeit (§5) — **flüchtiger Runtime-Zustand**: bis zu diesem
+    /// Zeitpunkt wirkt keine Last (Wechsel-Cooldown, Einstiegssperre).
+    /// Nie serialisiert, nie persistiert (wie `buffer`).
+    #[serde(skip)]
+    pub handled_ready_at: Option<std::time::SystemTime>,
+}
+
+/// A1: die geführte Last (`docs/Ausruestungsfuehrung.md` §10.1). Kanonische
+/// Werte klein (Drahtformat und `characters.handled_load`):
+/// `main` = Hauptwaffenlast (Hauptwaffe + Nebenhand/Schild als Paar),
+/// `ranged` = Distanzlast, `empty` = ausdrücklich abgelegt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum HandledLoad {
+    #[serde(rename = "main")]
+    Main,
+    #[serde(rename = "ranged")]
+    Ranged,
+    #[serde(rename = "empty")]
+    Empty,
+}
+
+impl HandledLoad {
+    /// Kanonischer Wert für DB und Drahtformat.
+    pub fn as_db(self) -> &'static str {
+        match self {
+            HandledLoad::Main => "main",
+            HandledLoad::Ranged => "ranged",
+            HandledLoad::Empty => "empty",
+        }
+    }
+    /// Nur der exakte kanonische Kleinstwert ist gültig; alles andere
+    /// (Groß-/Kleinschreibvarianten, unbekannte Strings) ist `None`.
+    pub fn from_db(s: &str) -> Option<Self> {
+        match s {
+            "main" => Some(HandledLoad::Main),
+            "ranged" => Some(HandledLoad::Ranged),
+            "empty" => Some(HandledLoad::Empty),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,6 +450,8 @@ impl InventoryState {
             bags: Vec::new(),
             equipped: BTreeMap::new(),
             buffer: Vec::new(),
+            handled_load: None,
+            handled_ready_at: None,
         }
     }
 

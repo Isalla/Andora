@@ -43,14 +43,14 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
   Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
 
-Suite-Maßstab: Realm offline **1126/1126** grün (Stand Eintrag 27).
+Suite-Maßstab: Realm offline **1139/1139** grün (Stand Eintrag 29).
 
 ## 2. Was fehlt (Lückenkarte aus den Dokus)
 
 | # | Lücke | Quelle | Größe |
 |---|-------|--------|-------|
 | L1 | ~~rassische Startattribut-Verteilung~~ — **umgesetzt** (Eintrag 22): Migration 030 seeded die Matrix aus `Attribute_und_Regeneration.md` §2 wortgleich, die Charakteranlage liest sie über die RAM-Kopie `world.race_start_attributes` (`db::load_race_start_attributes` → `start_attributes_from`, geprüfter Test) | `Attribute_und_Regeneration.md` §2 | ✓ |
-| L2 | A1 geführte Last: Führungswechsel + 2-s-Cooldown + Wechselblock + Einstiegssperre + Persistenz der Slot-Referenz; bis dahin wirkt §9.1 „ausgerüstet == geführt“, Invariante §3 gilt noch nicht | `Ausruestungsfuehrung.md` §2/§5/§9.4 | M |
+| L2 | ~~A1 geführte Last~~ — **umgesetzt** (Eintrag 29, 15.12.): Wechselabsicht C2S 24 + S2C 28, 2-s-Wechselzeit (flüchtig), Einstiegssperre, Wirksamkeitsfilter in `combat/equip.rs` (Invariante §3 gilt jetzt), Referenz in `characters.handled_load` (Migration 033, Spool-Pfad); Umsetzung in `Ausruestungsfuehrung.md` §10 | `Ausruestungsfuehrung.md` §2/§5/§10 | ✓ |
 | L3 | Echter Klassenwechsel (L9-Wahl existiert, Wechsel-/Trainer-/Fraktions-/Zonensystem folgt) | `Projekt-Status.md` 5, `Klassensystem.md` | M |
 | L4 | Charaktererstellung Stufe 2: Nachname accountgebunden, Startgegenstände je Rasse/Klasse, Appearance | `Projekt-Status.md` 22 | M |
 | L5 | Kampflücken: SkillDefense/Set-Boni ohne spezifiziertes Item-Feld; `resistances` ohne Verbraucher (keine Elementschadensarten); Cleanse/Dispell/Claim offen | `Ausruestungsfuehrung.md` §9.4, `Kampfsystem.md` (V3-Ausnahmen) | M–L |
@@ -76,7 +76,8 @@ in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
 
 1. **L1 rassische Startattribute** — ✓ umgesetzt mit Eintrag 22 (Nachweis in der
    Lückenkarte); entry-5-Text war veraltet.
-2. **L2 A1 geführte Last** — macht die Ausrüstungspipeline komplett (§3-Invariante).
+2. **L2 A1 geführte Last** — ✓ umgesetzt 15.12. (Eintrag 29); macht die
+   Ausrüstungspipeline komplett (§3-Invariante gilt jetzt).
 3. L3 Klassenwechsel + Trainer-Haken (nutzt L1/L2, `faction_transition`-Hook steht).
 4. L4 Charaktererstellung Stufe 2 (Nachname, Start Items je Rasse/Klasse — setzt L1
    voraus, damit die Werte beim Anlegen stimmen).

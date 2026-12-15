@@ -477,6 +477,12 @@ pub async fn handle_hello(
         let world = ctx.shared.lock().await;
         inventory.remove_broken_equipment(&world.item_definitions)
     };
+    // A1 Einstiegssperre (docs/Ausruestungsfuehrung.md §10.3): Wirksamkeit
+    // der geführten Last beginnt erst nach 2 Sekunden; ein Logout/Login
+    // kürzt einen laufenden Führungswechsel nicht. Der Stichtag ist
+    // flüchtig (§5) und wird nie Teil von Snapshot oder DB.
+    inventory.handled_ready_at =
+        Some(std::time::SystemTime::now() + std::time::Duration::from_secs(2));
     // Rested-EXP (docs/Erfahrung_und_Progressionssystem.md §12): einmalige
     // Berechnung beim Login aus dem letzten Logout-Zeitpunkt. Hier wird
     // **nur berechnet** — der Write erfolgt als atomare Offline-Abrechnung
@@ -756,6 +762,39 @@ pub async fn handle_hello(
         let _ = tx.send(Frame::new(0, s2c::INVENTORY, payload).encode());
     }
 
+    // A1 Führungsstand unaufgefordert beim Einstieg (S2C 28 LOAD_RESULT,
+    // Push seq 0, docs/Ausruestungsfuehrung.md §10.3): gespeicherte
+    // Referenz (`load`), die daraus ermittelte wirkende Last (`active`)
+    // und die verbleibende Einstiegssperre. Der Client stellt nur dar —
+    // der maßgebliche Timer läuft beim Server (§4).
+    {
+        let world = ctx.shared.lock().await;
+        if let Some(p) = world.players.get(&c.id) {
+            let now = std::time::SystemTime::now();
+            let active =
+                crate::combat::equip::active_handled(&p.inventory, &world.item_definitions, now);
+            let ready_in_ms = p
+                .inventory
+                .handled_ready_at
+                .and_then(|t| t.duration_since(now).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let _ = tx.send(
+                Frame::new(
+                    0,
+                    s2c::LOAD_RESULT,
+                    serde_json::json!({
+                        "ok": true,
+                        "load": p.inventory.handled_load.map(|l| l.as_db()),
+                        "active": active.map(|l| l.as_db()),
+                        "ready_in_ms": ready_in_ms,
+                    }),
+                )
+                .encode(),
+            );
+        }
+    }
+
     // Current autoritative weather (S2C 26 WEATHER, Push seq 0): the joining
     // player receives the confirmed realm state on world-join (docs §13). The
     // client only represents it; it never decides the state.
@@ -1001,6 +1040,102 @@ pub async fn handle_revive(
     let frame = crate::world::own_state_frame(me);
     me.send(&frame);
     let _ = tx.send(Frame::new(seq, s2c::REVIVE_RESULT, serde_json::json!({"ok": true})).encode());
+}
+
+/// A1 geführte Last (docs/Ausruestungsfuehrung.md §10.3): die einzige
+/// Wechselabsicht `{load: "main"|"ranged"|"empty"}`. Der Server prüft die
+/// Ziel-Last (nutzbare Waffe im Zielslot — geladene Definition, Kategorie
+/// Waffe, nicht defekt), übernimmt sie, setzt die verlassene Last **sofort**
+/// außer Wirksamkeit und startet den 2-Sekunden-Wechselzeitpunkt als
+/// flüchtigen Runtime-Zustand (§5: nie Datei, nie DB). Kein direkter
+/// DB-Schreibpfad: die gespeicherte Referenz gehört zum Ausrüstungszustand
+/// und läuft mit der Dirty-Markierung der Komponente `Inventory` über den
+/// bestehenden Spool-Pfad. Erneuter Wechsel während des Cooldowns ist
+/// erlaubt und startet die 2 Sekunden neu (§2).
+pub async fn handle_load(
+    shared: &Shared,
+    tx: &mpsc::UnboundedSender<String>,
+    conn_id: u64,
+    seq: i64,
+    data: &serde_json::Value,
+) {
+    use crate::inventory::HandledLoad;
+
+    let mut world = shared.lock().await;
+    let Some(pid) = world.by_conn.get(&conn_id).cloned() else {
+        return;
+    };
+    let reject = |reason: &str| {
+        let _ = tx.send(
+            Frame::new(
+                seq,
+                s2c::LOAD_RESULT,
+                serde_json::json!({"ok": false, "reason": reason}),
+            )
+            .encode(),
+        );
+    };
+    let Some(me) = world.players.get(&pid) else {
+        return;
+    };
+    // 1) Nur die drei kanonischen Kleinstwerte sind Wechselabsichten.
+    let raw = data.get("load").and_then(|v| v.as_str()).unwrap_or("");
+    let Some(target) = HandledLoad::from_db(raw) else {
+        crate::security::log_reject(
+            Some(me),
+            conn_id,
+            &crate::security::RejectInfo {
+                reason: "load_invalid_load".into(),
+                msg_type: crate::protocol::c2s::LOAD,
+                detail: raw.chars().take(32).collect(),
+            },
+            0,
+        );
+        reject("invalid_load");
+        return;
+    };
+    // 2) Ziel == gespeicherte Referenz ⇒ kein Wechsel, kein Cooldown (§2).
+    if me.inventory.handled_load == Some(target) {
+        reject("already_handled");
+        return;
+    }
+    // 3) Ziel-Last nutzbar? `empty` (Ablegen ohne neue Last) ist immer
+    //    wählbar; main/ranged verlangen eine nutzbare Waffe im Zielslot.
+    if !crate::combat::equip::is_load_usable(&me.inventory, &world.item_definitions, target) {
+        crate::security::log_reject(
+            Some(me),
+            conn_id,
+            &crate::security::RejectInfo {
+                reason: "load_unavailable".into(),
+                msg_type: crate::protocol::c2s::LOAD,
+                detail: target.as_db().into(),
+            },
+            0,
+        );
+        reject("load_unavailable");
+        return;
+    }
+    // 4) Übernahme: Referenz speichern, verlassene Last sofort inaktiv
+    //    (die Wirksamkeitsermittlung in combat/equip.rs liest den Stichtag),
+    //    Wechselzeit flüchtig.
+    let Some(me) = world.players.get_mut(&pid) else {
+        return;
+    };
+    me.inventory.handled_load = Some(target);
+    me.inventory.handled_ready_at =
+        Some(std::time::SystemTime::now() + std::time::Duration::from_secs(2));
+    me.last_activity = Instant::now();
+    me.mark_dirty(crate::persist::PersistComponent::Inventory);
+    // 5) Antwort: der Server ist die maßgebliche Uhr (§4); `ready_in_ms`
+    //    ist informationelle Nachvollziehbarkeit, nicht die Autorität.
+    let _ = tx.send(
+        Frame::new(
+            seq,
+            s2c::LOAD_RESULT,
+            serde_json::json!({"ok": true, "load": target.as_db(), "ready_in_ms": 2000}),
+        )
+        .encode(),
+    );
 }
 
 /// ATTACK (Combat V1 + V2): Auto-Grundangriff starten oder beenden.
@@ -5359,5 +5494,208 @@ pub(crate) mod tests {
             crate::security::MsgClass::Rare
         );
         assert!(crate::security::is_known_c2s(crate::protocol::c2s::REVIVE));
+    }
+
+    // ── A1 geführte Last (docs/Ausruestungsfuehrung.md §10.3) ──────────────
+
+    /// Rüstungs- und lastfähiger Testcharakter: lebend, an conn 7, mit
+    /// wählbaren Waffen-Definitionen im World-Lookup.
+    async fn load_world_with_bow() -> (
+        crate::world::Shared,
+        mpsc::UnboundedReceiver<String>,
+    ) {
+        let shared = crate::world::new_shared();
+        let mut bow = crate::item::ItemDefinition::new(
+            "bogen",
+            "Bogen",
+            crate::item::ItemCategory::Weapon,
+        );
+        bow.base_damage = Some(20.0);
+        let rx = {
+            let mut w = shared.lock().await;
+            let rx = death_player(&mut w, "a", 100, 0.0, 0.0);
+            w.item_definitions.insert("bogen".into(), bow);
+            w.players
+                .get_mut("a")
+                .unwrap()
+                .inventory
+                .equipped
+                .insert(
+                    crate::inventory::EquipSlot::RangedWeapon,
+                    crate::item::ItemInstance::new(
+                        "ub",
+                        "bogen",
+                        crate::item::ItemModifiers::default(),
+                    ),
+                );
+            w.by_conn.insert(7, "a".into());
+            rx
+        };
+        (shared, rx)
+    }
+
+    fn load_results(rx: &mut mpsc::UnboundedReceiver<String>) -> Vec<(i64, serde_json::Value)> {
+        frames_of(rx, crate::protocol::s2c::LOAD_RESULT)
+    }
+
+    #[tokio::test]
+    async fn load_switch_accepts_only_canonical_values() {
+        // Nur "main"|"ranged"|"empty" (exakt kleingeschrieben) sind Absichten.
+        let (shared, _rx) = load_world_with_bow().await;
+        let (ctx_tx, mut ctx_rx) = mpsc::unbounded_channel();
+        for bad in ["MAIN", "Ranged", "two_handed", "", "offhand"] {
+            handle_load(
+                &shared,
+                &ctx_tx,
+                7,
+                1,
+                &serde_json::json!({"load": bad}),
+            )
+            .await;
+        }
+        let results = load_results(&mut ctx_rx);
+        assert_eq!(results.len(), 5, "je Absicht eine Antwort");
+        for (_, v) in &results {
+            assert_eq!(v["ok"], false);
+            assert_eq!(v["reason"], "invalid_load", " Payload: {v}");
+        }
+        // nichts verändert
+        let w = shared.lock().await;
+        assert_eq!(w.players["a"].inventory.handled_load, None);
+        assert!(w.players["a"].inventory.handled_ready_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn load_switch_to_unusable_target_is_rejected() {
+        // Ziel führt keine nutzbare Waffe ⇒ load_unavailable, Referenz bleibt.
+        let (shared, _rx) = load_world_with_bow().await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_load(&shared, &tx, 7, 3, &serde_json::json!({"load": "main"})).await;
+        let results = load_results(&mut rx);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].1["ok"], false);
+        assert_eq!(results[0].1["reason"], "load_unavailable");
+        let w = shared.lock().await;
+        assert_eq!(w.players["a"].inventory.handled_load, None);
+        assert!(
+            !w.players["a"].dirty.is_dirty(crate::persist::PersistComponent::Inventory),
+            "abgelehnter Wechsel markiert nichts dirty"
+        );
+    }
+
+    #[tokio::test]
+    async fn load_switch_starts_cooldown_and_marks_inventory_dirty() {
+        // Erfolg: Referenz gesetzt, Wechselzeit flüchtig +2 s, dirty=Inventory,
+        // Antwort mit seq-Korrelation und ready_in_ms.
+        let (shared, _rx) = load_world_with_bow().await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_load(&shared, &tx, 7, 9, &serde_json::json!({"load": "ranged"})).await;
+        let results = load_results(&mut rx);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].0, 9, "seq ist Korrelation");
+        assert_eq!(results[0].1["ok"], true);
+        assert_eq!(results[0].1["load"], "ranged");
+        assert_eq!(results[0].1["ready_in_ms"], 2000);
+        let w = shared.lock().await;
+        let p = &w.players["a"];
+        assert_eq!(p.inventory.handled_load, Some(crate::inventory::HandledLoad::Ranged));
+        assert!(
+            p.inventory
+                .handled_ready_at
+                .is_some_and(|t| t > std::time::SystemTime::now()),
+            "Wechselzeit liegt in der Zukunft"
+        );
+        assert!(p
+            .dirty
+            .is_dirty(crate::persist::PersistComponent::Inventory));
+    }
+
+    #[tokio::test]
+    async fn load_switch_to_empty_is_always_selectable() {
+        // §2: Ablegen ohne neue Last ist immer möglich — auch ohne jegliche
+        // ausgerüstete Waffe.
+        let shared = crate::world::new_shared();
+        let _rx = {
+            let mut w = shared.lock().await;
+            let rx = death_player(&mut w, "a", 100, 0.0, 0.0);
+            w.by_conn.insert(7, "a".into());
+            rx
+        };
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_load(&shared, &tx, 7, 2, &serde_json::json!({"load": "empty"})).await;
+        let results = load_results(&mut rx);
+        assert_eq!(results[0].1["ok"], true);
+        assert_eq!(results[0].1["load"], "empty");
+        let w = shared.lock().await;
+        assert_eq!(w.players["a"].inventory.handled_load, Some(crate::inventory::HandledLoad::Empty));
+    }
+
+    #[tokio::test]
+    async fn load_switch_to_same_reference_is_already_handled() {
+        // Ziel == gespeicherte Referenz ⇒ kein Wechsel, kein Cooldown-Neustart.
+        let (shared, _rx) = load_world_with_bow().await;
+        {
+            let mut w = shared.lock().await;
+            w.players
+                .get_mut("a")
+                .unwrap()
+                .inventory
+                .handled_load = Some(crate::inventory::HandledLoad::Ranged);
+        }
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_load(&shared, &tx, 7, 4, &serde_json::json!({"load": "ranged"})).await;
+        let results = load_results(&mut rx);
+        assert_eq!(results[0].1["ok"], false);
+        assert_eq!(results[0].1["reason"], "already_handled");
+        let w = shared.lock().await;
+        assert!(
+            w.players["a"].inventory.handled_ready_at.is_none(),
+            "kein Wechsel ⇒ kein Cooldown"
+        );
+    }
+
+    #[tokio::test]
+    async fn re_switch_during_cooldown_restarts_the_two_seconds() {
+        // §2: Wechsel während des Cooldowns ist erlaubt und startet die
+        // 2 Sekunden neu (zeitverzögert statt blockiert).
+        let (shared, _rx) = load_world_with_bow().await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_load(&shared, &tx, 7, 1, &serde_json::json!({"load": "ranged"})).await;
+        let first = {
+            let w = shared.lock().await;
+            w.players["a"].inventory.handled_ready_at.unwrap()
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        // zurück auf main ist hier unzulässig (keine Hauptwaffe) — deshalb
+        // zweiter Wechsel auf empty, der immer wählbar ist.
+        handle_load(&shared, &tx, 7, 2, &serde_json::json!({"load": "empty"})).await;
+        let second = {
+            let w = shared.lock().await;
+            w.players["a"].inventory.handled_ready_at.unwrap()
+        };
+        assert!(second > first, "Stichtag wird neu gestartet");
+        let results = load_results(&mut rx);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[1].1["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn load_switch_for_unknown_connection_is_silent() {
+        // Keine Sitzung ⇒ keine Antwort, kein/world-Zugriff (Muster wie REVIVE).
+        let (shared, _rx) = load_world_with_bow().await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_load(&shared, &tx, 999, 1, &serde_json::json!({"load": "ranged"})).await;
+        assert!(load_results(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn load_rate_limit_is_the_strict_rare_class() {
+        // Führungswechsel fällt in die strengste Klasse (fail-closed wie
+        // Wiederbelebung und Inventaraktionen).
+        assert_eq!(
+            crate::security::MsgClass::of(crate::protocol::c2s::LOAD),
+            crate::security::MsgClass::Rare
+        );
+        assert!(crate::security::is_known_c2s(crate::protocol::c2s::LOAD));
     }
 }

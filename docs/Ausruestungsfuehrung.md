@@ -159,19 +159,13 @@ Auftrag „Ausrüstungswerte im Kampf". Umgesetzt ist die **Werte-Pipeline** und
 die **Slot-Ableitung aus den Achsen** (`inventory_system.md` §7.1). Der
 Führungszustand (§2/§5) bleibt Auftrag A1.
 
-### 9.1 Vorbehalt: ausgerüstet == geführt
+### 9.1 Vorbehalt: ausgerüstet == geführt (seit A1 ersetzt, siehe §10)
 
-Ohne Führungszustand gilt vorläufig: **was ausgerüstet ist, wirkt.** Die
-einzige Ausnahme ist die defekte Ausrüstung (`stats_active()` → `false`).
-Konkret:
-
-- Als Waffe zählt die **Hauptwaffe**, sonst die **Distanzwaffe**
-  (`EquipSlot::MainHand` vor `EquipSlot::RangedWeapon`). Ein gleichzeitiger
-  Schild wirkt mit — die Invariante §3 gilt erst mit A1.
-- Kein Cooldown, kein Wechselblock, keine Einstiegssperre: Werte wirken
-  sofort mit dem nächsten Treffer nach An-/Ablegen.
-- A1 ersetzt diesen Abschnitt: Dann filtert die geführte Last, was hier
-  pauschal „ausgerüstet" ist. Die Werte-Berechnung selbst bleibt unverändert.
+~~Ohne Führungszustand gilt vorläufig: was ausgerüstet ist, wirkt.~~ Dieser
+Abschnitt ist durch §10 (Auftrag A1, 15.12.2026) **ersetzt**: Die geführte
+Last filtert jetzt, was wirken darf. Die Werte-Berechnung selbst ist
+unverändert geblieben. Historisch (§9.1 a.F.): Hauptwaffe führte vor
+Distanzwaffe, ohne Cooldown/Wechselblock/Einstiegssperre.
 
 ### 9.2 Slot-Ableitung (§7.1 aktivieren)
 
@@ -219,13 +213,105 @@ unverändert** (`npcs.armor`, keine Attributs-/Skill-Schicht — wie bisher).
   die Widerstands-Boni bleiben bis dahin ungelesen (Stand wie zuvor).
 - **Regeneration und andere Attributspfade außerhalb des Kampfes** bleiben
   unberücksichtigt: nur die Kampfpfade lesen die effektiven Werte.
-- **Führung (A1):** Zustand, 2-Sekunden-Cooldown, Wechselblock,
-  Einstiegssperre, Persistenz der aktiven Last und Server-Wechselabsicht.
+- ~~**Führung (A1):** Zustand, 2-Sekunden-Cooldown, Wechselblock,
+  Einstiegssperre, Persistenz der aktiven Last und Server-Wechselabsicht.~~
+  **Umgesetzt — siehe §10.**
 - **Content-Seed der Achsen** für Dev-Items (`tc_schwert` …): liegt in der
   Entwicklungs-DB, wird als separater Schritt nachgezogen (§7.1-Pflicht
   nach Eintrag 21: ohne Achsen überspringt der Loader diese Definitionen).
 
 ---
+
+## 10. Umsetzung A1: geführte Last, Wechsel-Cooldown, Einstiegssperre (15.12.2026)
+
+Auftrag A1 (§2/§5) ist umgesetzt. Die Werte-Berechnung aus §9.3 bleibt
+unverändert; **neu gefiltert wird, was als geführt gilt**.
+
+### 10.1 Datenmodell
+
+- **`HandledLoad`** (kanonische Werte klein): `main` = Hauptwaffenlast
+  (Hauptwaffe + Schild/Nebenhand als Paar), `ranged` = Distanzlast,
+  `empty` = ausdrücklich abgelegt (Wechsel ohne neue Last nach §2).
+- **Gespeicherte Referenz** liegt am Ausrüstungszustand, wörtlich gemäß §5:
+  `InventoryState.handled_load: Option<HandledLoad>` (`None` = nie gesetzt).
+  Persistenz: Spalte `characters.handled_load VARCHAR(16) NULL`
+  (Migration `033_handled_load.sql`); sie fließt im vollständigen
+  Persistenz-Snapshot mit (`InventoryState` serialisiert das Feld additiv,
+  `#[serde(default)]` — Alt-Snapshots bleiben lesbar und lassen die Spalte
+  unberührt, Analogie `P-18`-Cooldowns).
+- **Wechselzeit** ist flüchtig: `InventoryState.handled_ready_at:
+  Option<SystemTime>` mit `#[serde(skip)]` — nie Datei, nie DB (§5).
+
+### 10.2 Welche Last wirkt (ein Resolutionsschritt, Ort `combat/equip.rs`)
+
+Mit `now = SystemTime::now()` und **nutzbarer** Slotbedingung (Slot belegt,
+Definition geladen, Kategorie Waffe, `stats_active()` — defekte Gegenstände
+scheiden aus wie bisher):
+
+1. `handled_ready_at` liegt in der Zukunft ⇒ **keine Last wirkt** (Cooldown
+   oder Einstiegssperre). Körperrüstung und alle übrigen Slots wirken
+   durchgehend (§2/§5).
+2. Gespeicherte Referenz `main`/`ranged` und Slot nutzbar ⇒ sie wirkt.
+3. Referenz ungültig oder nie gesetzt ⇒ sicherer Standard **Hauptwaffe,
+   sonst keine Last** (§5 wortgetreu; eine Distanzwaffe wird nicht
+   automatisch geführt).
+4. Referenz `empty` ⇒ keine Last, bis der Spieler ausdrücklich wechselt.
+
+**Filterwirkung auf §9.3:** Waffen-Schaden/-Intervall/-Reichweite liefert
+nur die aktive Last. Bei `ranged` scheiden Hauptwaffe **und Nebenhand**
+(Rüstungs- und Attributwerte des Schildes inklusive) vollständig aus —
+damit gilt die Invariante §3 (kein Bogen+Schild-Dauer-Duo, kein
+Rüstungspuschen). Bei `main` scheidet die Distanzwaffe aus. Ohne aktive
+Last fallen Schaden/Intervall/Reichweite auf den cfg-Unbewaffnet-Fallback.
+Körperrüstung, Schmuck und alle Nicht-Waffen-Slots sind von der Führung
+unberührt; Attributboni führen nur mit ihrer eigenen Last.
+
+### 10.3 Wechselabsicht und Frames
+
+- **C2S 24 `LOAD`** — `{load: "main"|"ranged"|"empty"}`. Reine Absicht;
+  der Client kann nie Werte setzen, nur diese drei Kanonisierungen.
+- **S2C 28 `LOAD_RESULT`** — `{ok, load?, reason?, ready_in_ms?}`; `seq`
+  ist Korrelation wie bei INVENTORY_RESULT. Stabile reasons:
+  `invalid_load` (unbekannter Wert), `load_unavailable` (Zielslot führt
+  keine nutzbare Waffe), `already_handled` (Ziel == gespeicherte
+  Referenz, kein Wechsel, kein Cooldown).
+- Erfolg: gespeicherte Referenz = Ziel, verlassene Last **sofort** inaktiv,
+  `handled_ready_at = now + 2 s`, Dirty-Markierung der Komponente
+  `Inventory` (Ausrüstungszustand, §5) über den bestehenden Spool-Pfad —
+  kein direkter DB-Schreibpfad. Ein erneuter Wechsel während des
+  Cooldowns startet die 2 Sekunden neu (§2, zeitverzögert statt blockiert).
+- **Login:** nach dem Inventar-Laden wird `handled_ready_at = now + 2 s`
+  gesetzt (Einstiegssperre; Logout/Login kürzt einen laufenden Wechsel
+  nicht). Die Wirksamkeit beginnt danach gemäß §10.2.
+- Angriffe während des Cooldowns laufen unbewaffnet (Fallback) — gesperrt
+  ist das Führen der neuen Last, nicht das Sich-Bewegen/Trinken/Verwalten
+  (§2). Fähigkeiten haben derzeit keine Waffenbindung (`Ability-System.md`,
+  Combat V3): Der Fähigkeits-Sperrteil von §2 ist damit gegenstandslos,
+  bis waffengebundene Fähigkeiten spezifiziert sind.
+
+### 10.4 ausdrücklich nicht umgesetzt
+
+- Keine Anzeigefelder der Führung im S2C 23 INVENTORY (Client-Darstellung
+  folgt mit dem echten Client, `Roadmap.md` Phase 4).
+- Kein automatischer Lastwechsel beim An-/Ablegen von Ausrüstung: Eine
+  An- oder Ablege-Aktion ist keine Wechselabsicht; §10.2 regelt, was wirkt.
+
+### 10.5 Abgrenzungen bei der Fertigstellung (15.12.2026)
+
+- **Wechsel im Tod ist erlaubt.** Die Führungsabsicht ist eine
+  Verwaltungsaktion wie eine Inventarbewegung; die Bewegungs- und
+  Angriffssperre im Tod (`Kampfsystem.md` §13) bleibt davon unberührt
+  bestehen. Die neue Last wirkt ohnehin erst nach ihrem Stichtag.
+- **Kein eigener Rate-Limit-Pfad:** C2S 24 fällt wie REVIVE und INVENTORY
+  in die strengste MsgClass `Rare` (fail-closed, `security.rs`).
+- **Ablage auf dem Selben ist kein Wechsel:** Ziel == gespeicherte
+  Referenz antwortet `already_handled` und startet keinen Cooldown —
+  damit kann der Client den Timer nicht durch Doppelklick verlängern.
+- **Testnachweis:** Suite **1139/1139** offline (Vorlauf 1126; 13 neue
+  Prüfungen: 5 in `combat/equip.rs` zur Wirksamkeitsermittlung, 8 in
+  `handlers.rs` zur Wechselabsicht inkl. Invariante §3 und
+  Cooldown-Neustart beim erneuten Wechsel).
+
 
 *Verwandte Dokumente: `inventory_system.md` (§7 Slot-Zulässigkeit und
 Kombinationsregeln, §9 Equipment-Boni nur aus aktiven Items, §12 Haltbarkeit),

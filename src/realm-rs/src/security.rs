@@ -381,6 +381,7 @@ pub fn is_known_c2s(msg_type: i64) -> bool {
             | PLAYER_TRADE
             | INVENTORY
             | REVIVE
+            | LOAD
     )
 }
 

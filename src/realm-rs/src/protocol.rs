@@ -50,6 +50,11 @@ pub mod c2s {
     /// gelesen. Antwort: S2C 27 REVIVE_RESULT, Erfolg pusht zusätzlich das
     /// eigene STATE (S2C 4) mit der autoritativen Position und HP.
     pub const REVIVE: i64 = 23;
+    /// A1 geführte Last (docs/Ausruestungsfuehrung.md §10.3):
+    /// {load: "main"|"ranged"|"empty"} — reine Wechselabsicht. Der Client
+    /// kann weder Werte setzen noch den 2-Sekunden-Cooldown verkürzen;
+    /// alle Regeln prüft der Server. Antwort: S2C 28 LOAD_RESULT.
+    pub const LOAD: i64 = 24;
 }
 
 /// Server → Client. Vollständige ID-Liste (auch künftige Typen):
@@ -125,6 +130,15 @@ pub mod s2c {
     /// eigenes STATE (S2C 4, seq 0). Ablehnung verändert HP und Position nicht.
     /// `seq` ist ausschließlich Korrelation und wird zurückgespiegelt.
     pub const REVIVE_RESULT: i64 = 27;
+    /// Ergebnis einer C2S-24-Wechselabsicht (docs/Ausruestungsfuehrung.md §10.3):
+    /// {ok, load?, reason?, ready_in_ms?} mit stabilen reasons
+    /// (`invalid_load` | `load_unavailable` | `already_handled`). Erfolg
+    /// bestätigt ausschließlich die Übernahme der Führung: die neue Last
+    /// wirkt nach `ready_in_ms` Millisekunden (Server-Timer, §5), die
+    /// verlassene ist sofort inaktiv. `seq` ist Korrelation und wird
+    /// zurückgespiegelt. Beim Einstieg sendet der Server den aktuellen Stand
+    /// unaufgefordert (ok:true) inklusive verbleibender Einstiegssperre.
+    pub const LOAD_RESULT: i64 = 28;
 }
 
 /// Drahtformat einer Nachricht: {seq, type, data} als JSON-Frame.
@@ -199,6 +213,8 @@ mod tests {
         assert_eq!(s2c::WEATHER, 26);
         assert_eq!(c2s::REVIVE, 23);
         assert_eq!(s2c::REVIVE_RESULT, 27);
+        assert_eq!(c2s::LOAD, 24);
+        assert_eq!(s2c::LOAD_RESULT, 28);
     }
 
     #[test]

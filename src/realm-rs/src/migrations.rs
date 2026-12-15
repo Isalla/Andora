@@ -336,7 +336,8 @@ mod tests {
     /// des atomaren Trade-Commit-Nachweises (023) sowie des Serverautoritat-
     /// wetter-Migration (027), der Briefkasten-Positions-Migration (028),
     /// der Rassetabellen-Migration mit Startwertmatrix (030) und den
-    /// NPC-Verhaltens-Migrationen (031, 032).
+    /// NPC-Verhaltens-Migrationen (031, 032) und der Führungs-Spalte
+    /// `characters.handled_load` (033, `Ausruestungsfuehrung.md` §10).
     /// Nur Dateiebene — es wird keine Migration ausgeführt und keine
     /// Datenbank berührt.
     #[test]
@@ -346,11 +347,11 @@ mod tests {
         let nums: Vec<u32> = files.iter().map(|f| f.num).collect();
         assert_eq!(
             nums,
-            (1..=32).collect::<Vec<_>>(),
-            "Migrationen 001–032 lückenlos"
+            (1..=33).collect::<Vec<_>>(),
+            "Migrationen 001–033 lückenlos"
         );
         let last = files.last().expect("mindestens eine Migration");
-        assert_eq!((last.num, last.tag.as_str()), (32, "npc_monster_v2"));
-        assert_eq!(last.file, "032_npc_monster_v2.sql");
+        assert_eq!((last.num, last.tag.as_str()), (33, "handled_load"));
+        assert_eq!(last.file, "033_handled_load.sql");
     }
 }

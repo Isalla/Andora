@@ -2145,6 +2145,24 @@ pub async fn load_inventory(
         }
     }
 
+    // --- A1 geführte Last (docs/Ausruestungsfuehrung.md §10.1) ---
+    // NULL = nie gesetzt; ein unbekannter Wert wird verworfen (Warnung) und
+    // es greift der sichere Standard „Hauptwaffe, sonst keine Last" (§10.2).
+    let handled_row: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT handled_load FROM characters WHERE id = ?")
+            .bind(char_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| format!("Führungs-Referenz laden: {e}"))?;
+    if let Some((Some(raw),)) = handled_row {
+        match crate::inventory::HandledLoad::from_db(&raw) {
+            Some(load) => state.handled_load = Some(load),
+            None => log::warn!(
+                "loadInventory {char_id}: unbekannter handled_load-Wert {raw:?}; ignoriert"
+            ),
+        }
+    }
+
     // --- Sicherheits-Puffer (temporär) ---
     let buf_rows: Vec<(i64, Option<String>)> = sqlx::query_as(
         "SELECT slot, item_uuid FROM inventory_buffer WHERE char_id = ? ORDER BY slot",
@@ -2268,6 +2286,18 @@ pub(crate) async fn write_inventory(
             .execute(&mut **tx)
             .await
             .map_err(|e| format!("Equipment speichern: {e}"))?;
+    }
+    // A1 (docs/Ausruestungsfuehrung.md §10.1): die gespeicherte Führungs-
+    // Referenz gehört zum Ausrüstungszustand. Alt-Snapshots ohne Feld
+    // (`None`) lassen die Spalte bewusst unberührt (Analogie P-18); ein
+    // gesetzter Wert wird kanonisch klein geschrieben.
+    if let Some(load) = state.handled_load {
+        sqlx::query("UPDATE characters SET handled_load = ? WHERE id = ?")
+            .bind(load.as_db())
+            .bind(char_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| format!("handled_load schreiben ({char_id}): {e}"))?;
     }
     // Puffer: in V1 nicht persistiert (temporär; §11). Zeilen werden
     // beim Logout gelöscht (wipe_logout_buffer) und niemals geschrieben.

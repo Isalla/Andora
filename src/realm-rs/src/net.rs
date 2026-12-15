@@ -1039,6 +1039,7 @@ async fn dispatch(
         c2s::REVIVE => {
             handlers::handle_revive(&ctx.shared, tx, conn_id, frame.seq, &ctx.cfg.death).await
         }
+        c2s::LOAD => handlers::handle_load(&ctx.shared, tx, conn_id, frame.seq, &data).await,
         // AUCTION_LIST / AUCTION_BID: künftig (wie Übergangsstand).
         // Unbekannte Typen werden bereits vor dem Gate verworfen.
         other => log::info!("unknown type {other}"),
