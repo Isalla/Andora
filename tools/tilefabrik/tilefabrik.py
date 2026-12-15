@@ -1445,6 +1445,156 @@ def vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs, path):
     print(f"OK  {path}", flush=True)
 
 
+# ── Kultur-Sets: Elfen und Nomaden (Doku §7 Schritt D) ───────────────────────
+ELFEN_PLAT_H = 84          # Plattformhoehe aller Baumhuetten (eine Welt, ein Wert)
+
+
+def _kultur_sockel(a, tiles, material, fx, fy, x0, y0):
+    for sy in range(fy):
+        for sx in range(fx):
+            t = tiles.get(material)
+            if t:
+                a.alpha_composite(t, (x0 + (sx - sy) * (TW // 2),
+                                      y0 + (sx + sy) * (TH // 2)))
+
+
+def _kultur_setze(a, sp, j, sx, sy, x0, y0, hoehe=None):
+    """Sprite unten-Mitte auf Kachelmitte (wie vorschau_karte)."""
+    t = sp
+    h = hoehe or spritehoehe(j)
+    sc = h / sp.height
+    t = sp.resize((max(1, round(sp.width * sc)), h), Image.LANCZOS)
+    px = x0 + (sx - sy) * (TW // 2) + TW // 2
+    py = y0 + (sx + sy) * (TH // 2) + TH
+    return (sx + sy, int(px) - t.width // 2, int(py) - t.height + 4, t)
+
+
+def _seilbruecke(a, p, q, yplatte):
+    """Bohlenweg mit Seillaennen zwischen Plattformankern p,q
+    (Bildschirmkoordinaten, gleiche Hoehe => yplatte)."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    laenge = math.hypot(dx, dy)
+    if laenge < 12:
+        return
+    dr = ImageDraw.Draw(a)
+    n = int(laenge)
+    ux, uy = dx / laenge, dy / laenge
+    def linie(t, dy_):
+        return (p[0] + dx * t, p[1] + dy * t + yplatte + dy_)
+    # Pfosten
+    for s in (0.0, 0.5, 1.0):
+        x, y = linie(s, 0)
+        dr.line([x, y - 2, x, y - 16], fill=(96, 68, 40, 255), width=2)
+    # Seile (mit Durchhang)
+    for oben in (-15, -13):
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            sag = 7.0 * math.sin(math.pi * t)
+            x, y = linie(t, oben + sag)
+            pts.append((x, y))
+        dr.line(pts, fill=(120, 96, 60, 220), width=1)
+    # Bohlenweg
+    pts = [linie(i / n, 0) for i in range(n + 1)]
+    dr.line(pts, fill=(70, 48, 28, 255), width=7)
+    dr.line([linie(i / n, -0.5) for i in range(n + 1)], fill=(152, 112, 70, 255), width=4)
+    for i in range(0, n + 1, 6):               # Bohlenfougen quer
+        t = i / laenge
+        if t > 1:
+            break
+        x, y = linie(t, 0)
+        dr.line([x - uy * 3, y + ux * 3, x + uy * 3, y - ux * 3],
+                fill=(92, 62, 36, 255), width=1)
+
+
+def vorschau_kulturen(sprites, tiles, jobs, path):
+    """Kultur-Sets (Doku §7 Schritt D): Elendorf — Baumhuetten auf konstanter
+    Plattformhoehe, prozedurale Seilbruecken; Nomadenlager — Zelte um das
+    Lagerfeuer. Kein neuer Bauteil-Typ, nur Sets aus bestehenden Klassen."""
+    hat_elfen = "flora.elfenbaum" in sprites and "gebaeude.elfenhuette" in sprites
+    zelte = [k for k in ("gegenstand.zelt_klein", "gegenstand.zelt_mittel",
+                         "gegenstand.zelt_gross", "gegenstand.lagerfeuer")
+             if k in sprites]
+    if not (hat_elfen or zelte):
+        return
+    pw, ph = 480, 430
+    sheet = Image.new("RGBA", (pw * 2 + 32, ph + 78), (*PARCH, 255))
+    dr = ImageDraw.Draw(sheet)
+    dr.text((20, 10), "Kultur-Sets — Elfen im Wald, Nomaden in der Steppe",
+            font=font(21), fill=(60, 44, 30, 255))
+    dr.text((20, 38), "Elfen: Baumhaeusen auf Plattformhoehe, prozedurale Seilbruecken · "
+                      "Nomaden: Zelte und Lagerfeuer als Einzelteile (Doku §7 D)",
+            font=font(14), fill=(110, 90, 70, 255))
+
+    if hat_elfen:
+        a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        x0, y0 = pw // 2 - (6 - 5) * (TW // 4) - TW // 2, 150
+        _kultur_sockel(a, tiles, "gras", 6, 5, x0, y0)
+        baum, huette = sprites["flora.elfenbaum"], sprites["gebaeude.elfenhuette"]
+        def baum_h(s):
+            return int((90 + 55 * 2) * s)
+        ein = []
+        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], 1, 1, x0, y0,
+                                 hoehe=baum_h(1.0)))          # A
+        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], 1, 4, x0, y0,
+                                 hoehe=baum_h(0.92)))         # C
+        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], 4, 2, x0, y0,
+                                 hoehe=baum_h(1.04)))         # B
+        for _, px, py, t in sorted(ein):
+            a.alpha_composite(t, (px, py))
+        # Huetten auf Plattformhoehe ueber den Ankerpunkten der Baeume
+        huetten = {}
+        for (nm, (sx, sy)) in (("A", (1, 1)), ("C", (1, 4)), ("B", (4, 2))):
+            ax = x0 + (sx - sy) * (TW // 2) + TW // 2
+            ay = y0 + (sx + sy) * (TH // 2) + TH
+            hh = 96
+            sc = hh / huette.height
+            t = huette.resize((max(1, round(huette.width * sc)), hh), Image.LANCZOS)
+            a.alpha_composite(t, (int(ax - t.width / 2), int(ay - ELFEN_PLAT_H - hh + 4)))
+            huetten[nm] = (ax, ay - ELFEN_PLAT_H + 4, t.width)
+        _seilbruecke(a, (huetten["A"][0], huetten["A"][1]),
+                     (huetten["B"][0], huetten["B"][1]), -6)
+        _seilbruecke(a, (huetten["A"][0] - huetten["A"][2] * 0.20, huetten["A"][1]),
+                     (huetten["C"][0] + huetten["C"][2] * 0.10, huetten["C"][1]), -4)
+        ImageDraw.Draw(a).text((8, ph - 22),
+                               "Elendorf · baumhueten auf 84 px Plattform + Seilbruecken",
+                               font=font(14), fill=(70, 54, 40, 255))
+        sheet.alpha_composite(a, (12, 66))
+
+    if zelte:
+        b = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        x0, y0 = pw // 2 - (7 - 5) * (TW // 4) - TW // 2, 180
+        _kultur_sockel(b, tiles, "sand", 7, 5, x0, y0)
+        ein = []
+        if "gegenstand.zelt_gross" in sprites:
+            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_gross"],
+                                     jobs["gegenstand.zelt_gross"], 3, 0, x0, y0))
+        if "gegenstand.zelt_mittel" in sprites:
+            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_mittel"],
+                                     jobs["gegenstand.zelt_mittel"], 0, 2, x0, y0))
+            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_mittel"],
+                                     jobs["gegenstand.zelt_mittel"], 6, 2, x0, y0))
+        if "gegenstand.lagerfeuer" in sprites:
+            ein.append(_kultur_setze(b, sprites["gegenstand.lagerfeuer"],
+                                     jobs["gegenstand.lagerfeuer"], 3, 3, x0, y0))
+        if "gegenstand.zelt_klein" in sprites:
+            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_klein"],
+                                     jobs["gegenstand.zelt_klein"], 1, 4, x0, y0))
+            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_klein"],
+                                     jobs["gegenstand.zelt_klein"], 5, 4, x0, y0))
+        if "gegenstand.fass" in sprites:
+            ein.append(_kultur_setze(b, sprites["gegenstand.fass"],
+                                     jobs["gegenstand.fass"], 4, 4, x0, y0))
+        for _, px, py, t in sorted(ein):
+            b.alpha_composite(t, (px, py))
+        ImageDraw.Draw(b).text((8, ph - 22),
+                               "Nomadenlager · Jurte + Firstzelt + Kegzelt um das Feuer",
+                               font=font(14), fill=(70, 54, 40, 255))
+        sheet.alpha_composite(b, (pw + 20, 66))
+    sheet.convert("RGB").save(path)
+    print(f"OK  {path}", flush=True)
+
+
 # ── Haupteingang ─────────────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser(description="Tilefabrik — Spec -> Comfy -> Kacheln/Sprites")
@@ -1534,6 +1684,7 @@ def main():
                           os.path.join(a.out, "vorschau_bauwerke.png"))
         vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs,
                       os.path.join(a.out, "vorschau_haus.png"))
+    vorschau_kulturen(sprites, tiles, jobs, os.path.join(a.out, "vorschau_kulturen.png"))
     print("TILEFABRIK_FERTIG", flush=True)
     sys.exit(0 if ok else 2)
 

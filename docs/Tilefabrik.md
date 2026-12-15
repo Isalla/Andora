@@ -302,12 +302,42 @@ Reihenfolge der Schritte: A) Montage-Demo aus bestehenden Teilen
 (umgesetzt, Nutzer 15.12.: „ein Gebäude kann auch 2 Stockwerke haben
 oder ein V-Dach“; Iteration 6 am 15.12. vom Nutzer angenommen: „fürs
 erste ok nehmen wir, was die grafik angeht können wir später noch dran
-feilen“), C) **Wand-Sorten und Variationen** (Nutzer 15.12.: „wir
-brauchen definitiv mehr sorten und variationen von wänden, das sieht
-nach einem minimum aus“), D) Turm/Zinne/Tor, E) Biome-Sections +
-prozedurale Karten-Generatoren (Flüsse, Seen, Küstenlinien), F)
-Höhlen-Generator, G) Übergabe an Server/Client (Seed statt Assetliste
-im Protocol — eigener Auftrag).
+feilen“), C) **Wand-Sorten und Variationen** (umgesetzt, Iteration 7 —
+Nutzer 15.12.: „wir brauchen definitiv mehr sorten und variationen von
+wänden, das sieht nach einem minimum aus“), D) **Kultur-Sets Elfen und
+Nomaden** (Nutzer 15.12.: „Wir haben auch ein Elfen Volk in den Wäldern,
+da müssen die häuser entsprechend aussehen und mit brücken verbunden
+werden kleine hütten räume im baum stil und wir haben ein Volk das aus
+Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) Turm/Zinne/Tor, F)
+Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
+Küstenlinien), G) Höhlen-Generator, H) Übergabe an Server/Client (Seed
+statt Assetliste im Protocol — eigener Auftrag).
+
+Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
+sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
+* **Elfen (Wald):** `flora.elfenbaum` (Riese mit Laubkuppel) und
+  `gebaeude.elfenhuette` (gewachsene Holz-Kapsel mit Balkonring) werden
+  auf einer **Plattformhöhe** (Konstante `ELFEN_PLAT_H`, ein Wert für die
+  ganze Welt) zusammengesetzt: Hütte auf den Stamm, Laubkuppel dahinter.
+  **Brücken sind prozedural**: ein Bohlenweg aus Dielen-Textur mit
+  Seilen, verlegt zwischen zwei Plattform-Ankern im Raster (Länge =
+  Kachelachse, Richtungen NE/NW); Höhe immer exakt `ELFEN_PLAT_H`, damit
+  jede Kombination bündig schließt. Am Boden stehen Leiter/Wurzelanstieg
+  als Zugang (später). Sichtbarkeits-Vertrag wie beim Haus: beim Betreten
+  blendet der Client Kuppel + vordere Wande.
+* **Nomaden:** Zelte als Boden-Einzelteile (Anker unten-Mitte, wie
+  Gegenstände): `zelt_klein` (Kegel), `zelt_mittel` (Firstzelt),
+  `zelt_gross` (Jurte des Anführers) + `lagerfeuer` — das Lager entsteht
+  prozedural aus Seed-Positionen. Die große Zeltbahn ist als künftiges
+  begehbares Innere vorgemerkt (Teppich-Boden statt Dielen, gleiche
+  Freischalt-Regel wie Häuser); V1 liefert sie als geschlossenes Zelt.
+  Umsetzung (Iteration 8): `vorschau_kulturen.png` zeigt beide Sets —
+  Elendorf mit drei Bäumen, Kapselhütten auf `ELFEN_PLAT_H = 84` px und
+  prozeduralen Seilbrücken (Bohlenweg + Seillaennen + Pfosten, Länge aus
+  Kachelachse); Nomadenlager auf Sand mit Jurte, zwei Firstzelten, zwei
+  Kegzelten, Lagerfeuer und Fass. Die Hütten sitzen in der Laubkuppel
+  (KI-Rohling bringt Stammfuß und Balkonring selbst mit), die Brücken
+  schließen an den Balkonanlegern an.
 
 Schritt B im Detail: Die Dachform ist ein Parameter von `dach_kappe`
 (`form = "walm" | "giebel"`). Beim **Giebel** läuft der First parallel zu
