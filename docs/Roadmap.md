@@ -1,0 +1,106 @@
+# Andora – Roadmap
+
+**Zweck:** Ein zusammenhängender Arbeitsplan: Was hat der Bestand (Code im Repository),
+was fehlt laut den Dokus, und in welcher Reihenfolge arbeiten wir die Lücken ab.
+Die Detailstände je System stehen in `Projekt-Status.md` (Bestandsliste) und den
+Fachdokumenten; dieses Dokument ist die **Reihenfolge**, nicht die Specification.
+
+**Regeln:** Wie überall — erst Doku, dann Code, dann Commit. Ein Auftrag gilt als
+erledigt, wenn sein Status in `Projekt-Status.md` nachgezogen ist und diese Roadmap
+den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
+
+---
+
+## 1. Was wir haben (Kurzinventar, Stand 15.12.2026)
+
+- **Account & Betrieb:** Auth-API (TOTP single-use, Rate-Limit normalisiert,
+  Health-Listener gehärtet — Audits Phase 1 abgearbeitet), Loginserver, IPv4/IPv6
+  Dual-Stack, Elternsystem + Verwaltung, Monitor-/Web-Panel, Andora-Agent,
+  Coordinator; Spool-/Persistenz-Nachweise (P-11/P-12) erledigt.
+- **Realm-Grundsystem:** Einstieg, Charakter, Chat, Serverautorität &
+  Anti-Manipulation V1, Spielertod V1; Klassenbasis (Adventurer + 4 Grundklassen,
+  Level-9-Wahl, L10-Progressions-Hook `faction_transition`), 7 Grundattribute
+  (neutral Default 10), HP-/Mana-Regeneration.
+- **Kampf:** Combat V1–V3 (Grundangriff, Fähigkeiten mit Cast/Kanal, Cooldowns),
+  Reduktion durch Attribute/Fertigkeiten (Eintrag 23), Ausrüstungswerte-Pipeline +
+  Slot-Ableitung (Eintrag 27); NPC-Verhalten V1 und Monster-Verhalten V2
+  (Rudel/Lager/Flucht/Respawn).
+- **Item-/Inventarwelt:** Item System V1, Inventory V1 (instanzgenaue Operationen,
+  Instanz-Lifecycle, Haltbarkeit/Defekt), Ausrüstungs-Achsen `equip_subtype`/
+  `handling` (Migration 029, Slot-Zuordnung aktiv), NPC-Händler, Heil-/Mana-Nutzung,
+  Zwei-Charakter-Trade-Baustein + Dialog/Angebote (serverseitig).
+- **Quest & Post:** Quest-Protokoll V1/V1.3, Durable Completion (Spool/Drain/
+  Receipt), NPC-Freitext-Gespräch Realm↔Coordinator, Killquest-Vorarbeiten,
+  Mail-System V1 (Rückerstattung real), Briefkästen als Weltobjekte mit
+  Server-Positionen (M2).
+- **Gruppen:** Gruppensystem V1 (Pull, Zielübernahme im Kampf).
+- **Welt & Assets:** Iso-Baker; Tilefabrik mit Iterationen 1–8 — 51 Kacheln,
+  10 Wand-Sorten in Familien, Walm-/Giebeldach, 2 Stockwerke, 223 Bauteile,
+  Kultur-Sets Elfen (Baumhäuser + prozedurale Seilbrücken) und Nomaden (Zelte);
+  Testkarten-Atlanten und -Vorschauen.
+- **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
+  Inventar/EQ2-Anordnung, Händler, Quest-Panel, Post, Karte, Tod).
+- **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
+  Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
+
+Suite-Maßstab: Realm offline **1126/1126** grün (Stand Eintrag 27).
+
+## 2. Was fehlt (Lückenkarte aus den Dokus)
+
+| # | Lücke | Quelle | Größe |
+|---|-------|--------|-------|
+| L1 | Rassische Startattribut-Verteilung: Matrix ist verbindlich dokumentiert, aber angelegte Charaktere bekommen weiter neutral 10 | `Attribute_und_Regeneration.md` §2 | S |
+| L2 | A1 geführte Last: Führungswechsel + 2-s-Cooldown + Wechselblock + Einstiegssperre + Persistenz der Slot-Referenz; bis dahin wirkt §9.1 „ausgerüstet == geführt“, Invariante §3 gilt noch nicht | `Ausruestungsfuehrung.md` §2/§5/§9.4 | M |
+| L3 | Echter Klassenwechsel (L9-Wahl existiert, Wechsel-/Trainer-/Fraktions-/Zonensystem folgt) | `Projekt-Status.md` 5, `Klassensystem.md` | M |
+| L4 | Charaktererstellung Stufe 2: Nachname accountgebunden, Startgegenstände je Rasse/Klasse, Appearance | `Projekt-Status.md` 22 | M |
+| L5 | Kampflücken: SkillDefense/Set-Boni ohne spezifiziertes Item-Feld; `resistances` ohne Verbraucher (keine Elementschadensarten); Cleanse/Dispell/Claim offen | `Ausruestungsfuehrung.md` §9.4, `Kampfsystem.md` (V3-Ausnahmen) | M–L |
+| L6 | Quest-Kette ganz zumachen: 18b Persistenzfreigabe, 18e dynamische/Gruppen-/Gildenquests (nur Konzept) | `Projekt-Status.md` 18 | M |
+| L7 | Mail-System: Integration teilweise verifiziert, Freigabe ausstehend | `Projekt-Status.md` 18g | S–M |
+| L8 | Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad | `Projekt-Status.md` 15d/15e | M |
+| L9 | Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript | `Lua-Scripting-System.md` | L |
+| L10 | Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte | `Projekt-Status.md` 11 | M |
+| L11 | Weltinhalte: Türme/Zinnen/Torhaus, Biome-Sections + prozedurale Kartengeneratoren (Flüsse, Seen, Küsten), Höhlen, Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 E–G | M je Schritt |
+| L12 | Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol — Bindeglied zwischen Tilefabrik und echtem Client | `Tilefabrik.md` §7 H, `Architektur.md` | M |
+| L13 | Echter Client: Testclient-Ersatz mit Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md` | L |
+| L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a | `Projekt-Status.md` | S |
+| L15 | Voice, Telemetrie-Implementierung, Wetter V1.1-Offene-Punkte | `Projekt-Status.md` 7, `Telemetrie_und_Analyse.md`, `ANDORA-WEATHER_V1.md` | später |
+
+Offene Entscheidungen (keine Arbeit, nur Antwort nötig): `Assetplanung_Testszene.md` §5
+Fragen A–D (Starter-Pack-Geometrie, Icon-Beschaffung, Lieferreihenfolge,
+`.tmp`→`testclient/art/`-Backup).
+
+## 3. Die Reihenfolge
+
+**Phase 1 — Charakter und Kampf vollständig machen (Server).** Alles hier ist bereits
+in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
+
+1. **L1 rassische Startattribute** — Matrix anwenden: klein, klar spezifiziert,
+   der erste Haken der Liste.
+2. **L2 A1 geführte Last** — macht die Ausrüstungspipeline komplett (§3-Invariante).
+3. L3 Klassenwechsel + Trainer-Haken (nutzt L1/L2, `faction_transition`-Hook steht).
+4. L4 Charaktererstellung Stufe 2 (Nachname, Start Items je Rasse/Klasse — setzt L1
+   voraus, damit die Werte beim Anlegen stimmen).
+5. L5 Kampf-Lücken — zuerst Doku (Elementschaden + Widerstände, SkillDefense-
+   Itemfeld, Set-Boni), dann Code.
+
+**Phase 2 — Inhalte zuschnüren (Server).** Bestehende Systeme fertig machen statt
+neue anfangen: L6 Quest-Kette, L7 Mail-Freigabe, L8 Handels-Vollzug, dann L9 Lua
+(erste echte Content-Skripte ersetzen Seed-Tabellen) und L10 i18n.
+
+**Phase 3 — Welt bauen (Tilefabrik → Server).** L11 Türme/Tore und Biome-Sections +
+prozedurale Kartengeneratoren, L12 Übergabe (Seed ins Protocol), dann Höhlen und
+Kultur-Ausbau. Diese Phase erzeugt erst die Welt, auf der die Testszene läuft.
+
+**Phase 4 — Client und Betrieb.** L13 echter Client (baut auf L12 auf), L14
+Abnahmefahrten (Test-Pi, grafische Abnahme), L15 Voice/Telemetrie/Wetter.
+
+Begründung der Reihenfolge: Phase 1 ist reine Server-Arbeit an spezifizierten Regeln
+(kein Design-Risiko), verfeinert den Charakter- und Kampfkern, und alles Folgende
+(Start-Items, Kampf-Lücken, Client-Darstellung) hängt an genau diesen Grundlagen.
+
+## 4. Pflege
+
+- Erledigt: Eintrag in `Projekt-Status.md` (neue Nummer), Haken hier, Datum dazu.
+- Neue Ideen landen erst hier in der passenden Phase, bevor Code entsteht.
+- Reihenfolge-Änderungen sind erlaubt, wenn der Nutzer sie wünscht — dann diesen
+  Abschnitt mitschreiben.
