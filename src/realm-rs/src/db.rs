@@ -2626,6 +2626,20 @@ pub async fn load_merchant_catalog(
     Ok(catalog)
 }
 
+// ===== Klassentrainer-Rollen (Migration 034, docs/Klassensystem.md) =====
+// Content-Schicht je RealmDB: reine Rollen-Zeichen (Spawn-IDs) analog der
+// Händlerrolle — welche Platzierungen Trainer sind, pflegt der
+// Content-Betrieb. Kein Seed, kein Runtime-Schreibpfad.
+
+/// Lädt die Spawn-IDs mit Klassentrainerrolle (`world.trainer_spawns`).
+pub async fn load_class_trainers(pool: &Pool<MySql>) -> Result<std::collections::HashSet<i64>, String> {
+    let spawns: Vec<i64> = sqlx::query_scalar("SELECT spawn_id FROM npc_class_trainers")
+        .fetch_all(pool)
+        .await
+        .map_err(|e| format!("Klassentrainer-Rollen laden: {e}"))?;
+    Ok(spawns.into_iter().collect())
+}
+
 // ===== Briefkasten-Positionen (Migration 028, M2 Mailbox Position Delivery) =====
 // Content-Schicht je RealmDB: reine Positionsangaben (Meter) ohne Beziehung zu
 // anderen Tabellen — kein NPC-Zweig, keine Welt-Entität, kein Reichweiten-/

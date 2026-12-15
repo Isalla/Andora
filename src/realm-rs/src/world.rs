@@ -294,6 +294,12 @@ pub struct World {
     /// kein Tick-/Persistenzeingriff.
     #[allow(dead_code)]
     pub race_start_attributes: Vec<RaceStartAttributes>,
+    /// Klassentrainer-Rollen des Realms (Content-Schicht, Migration 034):
+    /// Spawn-IDs mit Trainerrolle, beim Start geladen
+    /// (`db::load_class_trainers`, analog `merchant_catalog`), danach
+    /// unveränderlich. Konsument ist `class_trainer.rs`
+    /// (docs/Klassensystem.md, Umsetzung Klassentrainer).
+    pub trainer_spawns: std::collections::HashSet<i64>,
     /// Spielerhandel-Dialoge (docs/Handelssystem.md §15): charaktergebundene
     /// Runtime-Dialoge (Dialog-ID → Dialog), höchstens einer je Charakter
     /// (Charakter → Dialog-ID, Einladung zählt mit). Keine Persistenz
@@ -371,6 +377,7 @@ impl World {
             merchant_catalog: crate::trade::MerchantCatalog::default(),
             mailbox_locations: Vec::new(),
             race_start_attributes: Vec::new(),
+            trainer_spawns: std::collections::HashSet::new(),
             player_trade_dialogs: HashMap::new(),
             player_trade_by_char: HashMap::new(),
             player_trade_next_id: 1,

@@ -8,6 +8,7 @@
 mod attributes;
 mod auth_api;
 mod class;
+mod class_trainer;
 mod combat;
 mod config;
 mod conversation;
@@ -380,6 +381,16 @@ async fn async_main() -> Result<(), String> {
     {
         let mut w = tick_shared.lock().await;
         w.merchant_catalog = merchant_catalog;
+    }
+
+    // Klassentrainer-Rollen (Migration 034, docs/Klassensystem.md): Spawn-IDs
+    // mit Trainerrolle je RealmDB, analog Händlerkatalog. Ein Ladefehler
+    // bremst den Start (kein halber Realm); danach unveränderlich.
+    let trainer_spawns = db::load_class_trainers(&pool).await?;
+    log::info!("{} Klassentrainer geladen", trainer_spawns.len());
+    {
+        let mut w = tick_shared.lock().await;
+        w.trainer_spawns = trainer_spawns;
     }
 
     // Briefkasten-Positionen (Migration 028, M2 Mailbox Position Delivery):

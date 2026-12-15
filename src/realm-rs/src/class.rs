@@ -114,6 +114,29 @@ impl ClassStatus {
         !matches!(self, ClassStatus::Adventurer)
     }
 
+    /// Deutsche Anzeigenamen der Grundklassen (docs/Klassensystem.md §1–4;
+    /// reine Anzeige — gewechselt/validiert wird ausschließlich über die
+    /// kanonischen Namen).
+    pub fn display_name(self) -> &'static str {
+        match self {
+            ClassStatus::Adventurer => "Abenteurer",
+            ClassStatus::Fighter => "Kämpfer",
+            ClassStatus::Mage => "Magier",
+            ClassStatus::Priest => "Priester",
+            ClassStatus::Scout => "Kundschafter",
+        }
+    }
+
+    /// Die wählbaren Grundklassen in Doku-Reihenfolge
+    /// (docs/Klassensystem.md §1–4); Angebot und Validierung nutzen genau
+    /// diese Liste — sonst nichts.
+    pub const BASE_CLASSES: [ClassStatus; 4] = [
+        ClassStatus::Fighter,
+        ClassStatus::Mage,
+        ClassStatus::Priest,
+        ClassStatus::Scout,
+    ];
+
     /// Tutorial-Phase für das aktuelle Level (nur im neutralen Startgebiet
     /// bzw. vor Klassenwahl relevant; Level 1–8 wie in
     /// docs/Klassensystem.md; ab L9 ist die Auswahl möglich).
@@ -288,6 +311,29 @@ mod tests {
         assert_eq!(ClassStatus::Mage.primary_attributes(), ("Intelligence", "Wisdom"));
         assert_eq!(ClassStatus::Priest.primary_attributes(), ("Intelligence", "Wisdom"));
         assert_eq!(ClassStatus::Adventurer.primary_attributes(), ("", ""));
+    }
+
+    #[test]
+    fn display_names_and_base_class_list_are_canonical() {
+        // Anzeige ist deutsch, Wahl/Draht bleiben kanonisch englisch; die
+        // Grundklassenliste ist genau die Angebotsreihenfolge (L3).
+        assert_eq!(ClassStatus::Fighter.display_name(), "Kämpfer");
+        assert_eq!(ClassStatus::Mage.display_name(), "Magier");
+        assert_eq!(ClassStatus::Priest.display_name(), "Priester");
+        assert_eq!(ClassStatus::Scout.display_name(), "Kundschafter");
+        assert_eq!(ClassStatus::Adventurer.display_name(), "Abenteurer");
+        assert_eq!(
+            ClassStatus::BASE_CLASSES,
+            [
+                ClassStatus::Fighter,
+                ClassStatus::Mage,
+                ClassStatus::Priest,
+                ClassStatus::Scout
+            ]
+        );
+        for c in ClassStatus::BASE_CLASSES {
+            assert_ne!(c.display_name(), c.canonical_db_name());
+        }
     }
 
     #[test]

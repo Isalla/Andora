@@ -25,6 +25,10 @@ const C2S = {
 # action = open/buy/sell/buyback. Buyback nur per history_id (volle Einträge).
 # Zusätzlich Questangebot/-annahme (Quest-System.md §27.27):
 # {npc_id, action: quest_offers/quest_accept, quest_id?}; nur Kennungen/Absicht.
+# Zusätzlich Klassenwahl (docs/Klassensystem.md, Umsetzung Klassentrainer):
+# {npc_id, action: class_offers/class_choose, class?}; Antwort per S2C 8
+# NPC_TEXT {ok, action, npc_id, ...}; nur Kennungen/Absicht, alle Regeln
+# (Level >= 9, einmalig, kanonischer Grundklassenname) prüft der Server.
 
 const S2C = {
 	"WELCOME": 1, "SPAWN": 2, "DESPAWN": 3, "STATE": 4, "DAMAGE": 5,

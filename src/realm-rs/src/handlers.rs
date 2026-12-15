@@ -1972,8 +1972,28 @@ pub async fn handle_npc_talk(
         crate::conversation::handle(ctx, tx, conn_id, seq, data).await;
         return;
     }
-    if matches!(get_str(data, "action").as_str(), "quest_offers" | "quest_accept") {
+    if matches!(
+        get_str(data, "action").as_str(),
+        "quest_offers" | "quest_accept"
+    ) {
         crate::npc_quest::handle(ctx, tx, conn_id, seq, data).await;
+        return;
+    }
+    // L3 Klassentrainer (docs/Klassensystem.md): Angebot und Wahl laufen
+    // auf derselben NPC_TALK/NPC_TEXT-Leitung, Reichweite wie beim Handel.
+    if matches!(
+        get_str(data, "action").as_str(),
+        "class_offers" | "class_choose"
+    ) {
+        crate::class_trainer::handle(
+            &ctx.shared,
+            tx,
+            conn_id,
+            seq,
+            data,
+            ctx.cfg.loot.pickup_radius,
+        )
+        .await;
         return;
     }
     if matches!(get_str(data, "action").as_str(), "quest_turn_ins" | "quest_turn_in") {

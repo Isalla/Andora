@@ -264,8 +264,11 @@ Migration `012_class_progression.sql`):
   Schema-Spalte für die Phase.
 * **Klassenwahl ab L9:** permanent bei einem Klassentrainer
   (`try_class_choice`: validiert Level ≥ 9, Grundklasse und
-  „einmalig gewählt“). `Adventurer` wird dauerhaft durch die gewählte
-  Grundklasse ersetzt; das Tutorial endet damit automatisch;
+  „einmalig gewählt“). Der Trainer-Weg ist umgesetzt (Abschnitt
+  „Umsetzung Klassentrainer“: NPC_Rolle + NPC_TALK-Aktionen
+  `class_offers`/`class_choose`).
+  `Adventurer` wird dauerhaft durch die gewählte Grundklasse ersetzt;
+  das Tutorial endet damit automatisch;
   **kein Respec**, **keine spätere Unterklassen-Freischaltung**
   (diese fehlt bewusst). Persistiert über `save_character_class`,
   sodass die Wahl über Realm-Neustarts bleibt.
@@ -283,9 +286,77 @@ Migration `012_class_progression.sql`):
   (Hook nur, keine harte Sonderlösung).
 
 **Nicht umgesetzt (bewusst):** konkrete Tutorialquests,
-Klassentrainer-NPCs/Dialoge, vollständige Ability-Listen je Phase,
-fertige Starterausrüstung, Respec, spätere Unterklassen/Mastery,
-vollständiges Fraktionssystem, neues Gegner-/Aggrosystem.
+vollständige Ability-Listen je Phase, fertige Starterausrüstung, Respec,
+spätere Unterklassen/Mastery, vollständiges Fraktionssystem, neues
+Gegner-/Aggrosystem. (Klassentrainer-NPCs/Dialoge waren hier gelistet —
+mit L3 umgesetzt, siehe unten.)
+
+---
+
+## Umsetzung Klassentrainer (L3, 15.12.2026)
+
+Die Klassenwahl ab L9 war als Logik vorhanden (`try_class_choice`), aber
+ohne Weg vom Spieler dorthin. L3 schließt den Weg: **ein Klassentrainer
+ist ein NPC mit Rolle aus der RealmDB; Wahl und Angebot laufen über den
+bestehenden NPC_TALK-Pfad** — keine neue Protokoll-ID, kein direkter
+DB-Schreibpfad.
+
+### Rolle und Datenbasis
+
+- Neue Rollentabelle `npc_class_trainers(spawn_id INT PRIMARY KEY,
+  FK → monster_spawns ON DELETE CASCADE)` (Migration `034`). Analog zu
+  `npc_merchants`: die Rolle hängt an der **Platzierung**, nicht an der
+  Definition; welche Spawns Trainer sind, pflegt der Content-Betrieb je
+  RealmDB (kein Seed in der Migration — keine erfundene Platzierung).
+- Der Loader (`db::load_class_trainers`) liest die Spawn-IDs beim Start
+  in `world.trainer_spawns` (analog `merchant_catalog`). Unbekannte oder
+  gelöschte Spawns entfallen mit der FK-Cascade.
+
+### Protokoll (NPC_TALK C2S 6 → NPC_TEXT S2C 8)
+
+- **Angebot:** `{npc_id, action: "class_offers"}` →
+  `{ok: true, action, npc_id, level, choice_level, chosen, current,
+  tutorial, experienced: [Phasen], classes: [{class, name, attributes:
+  [Hauptattribute]}]}`. `class` ist der kanonische
+  `canonical_db_name` (`Fighter | Mage | Priest | Scout`), `name` die
+  deutsche Anzeige der Grundklassen aus diesem Dokument; `experienced`
+  listet die Tutorial-Phasen (kanonische Namen), die der Abenteurer bis
+  zu seinem Level durchlebt hat, `tutorial` die aktuelle Phase (sonst
+  `null`).
+  Das Angebot ist reine Information — es prüft nur NPC, Rolle und
+  Reichweite.
+- **Wahl:** `{npc_id, action: "class_choose", class: "<kanonischer
+  Name>"}` → Erfolg `{ok: true, action, npc_id, class, name}`; Ablehnung
+  `{ok: false, reason}` mit stabilen reasons:
+  `unknown_npc`, `not_a_trainer`, `npc_unavailable` (Tod/Respawn-Fenster),
+  `out_of_range` (Händler-Reichweite, gleicher cfg-Wert wie beim Handel),
+  `character_dead`, `invalid_class` (kein exakter kanonischer
+  Grundklassenname — Nachschlagen/Aliases wie beim Laden gilt hier
+  bewusst **nicht**, fail-closed), `below_level`, `already_chosen`.
+- Der Client sendet ausschließlich Kennungen und Absicht; Level,
+  Tutorial-Phase und Gültigkeit bestimmt allein der Server
+  (`try_class_choice` als einzige Regelstelle, unverändert).
+
+### Vollzug und Persistenz
+
+- Erfolg im RAM: `player.class` = Grundklasse, `player.char_class` =
+  kanonischer Name; das Tutorial endet damit automatisch (levelabgeleitet,
+  kein Eigenfield). Dirty-Markierung der Komponente `Progression` — die
+  Führung läuft über den bestehenden Spool/Snapshot-Pfad
+  (`write_character_class` im Snapshot), **kein direkter DB-Schreibpfad**.
+  Das `save_character_class`-Einzelstatement bleibt als Reserve
+  ungenutzt.
+- Die Level-10-Regel (`faction_transition`-Hook) und alle übrigen
+  Fraktions-/Zonentemen sind davon unberührt und bleiben offen.
+
+### ausdrücklich nicht umgesetzt (L3-Rand)
+
+- Keine Unterklassen-Freischaltung, kein Respec (Regel wie bisher).
+- Keine Scrollen-/Lehrlings-Handel des Trainers (`Ability-System.md`:
+  bleibt eigene, spätere Funktion).
+- Kein Fraktions-/Zonentor bei der Wahl (Hook steht, System folgt).
+- Keine Client-Oberfläche: Die Godot-Seite rendert Angebote, sobald der
+  echte Client so weit ist (`Roadmap.md` Phase 4).
 
 ---
 
