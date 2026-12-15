@@ -49,7 +49,7 @@ Suite-Maßstab: Realm offline **1126/1126** grün (Stand Eintrag 27).
 
 | # | Lücke | Quelle | Größe |
 |---|-------|--------|-------|
-| L1 | Rassische Startattribut-Verteilung: Matrix ist verbindlich dokumentiert, aber angelegte Charaktere bekommen weiter neutral 10 | `Attribute_und_Regeneration.md` §2 | S |
+| L1 | ~~rassische Startattribut-Verteilung~~ — **umgesetzt** (Eintrag 22): Migration 030 seeded die Matrix aus `Attribute_und_Regeneration.md` §2 wortgleich, die Charakteranlage liest sie über die RAM-Kopie `world.race_start_attributes` (`db::load_race_start_attributes` → `start_attributes_from`, geprüfter Test) | `Attribute_und_Regeneration.md` §2 | ✓ |
 | L2 | A1 geführte Last: Führungswechsel + 2-s-Cooldown + Wechselblock + Einstiegssperre + Persistenz der Slot-Referenz; bis dahin wirkt §9.1 „ausgerüstet == geführt“, Invariante §3 gilt noch nicht | `Ausruestungsfuehrung.md` §2/§5/§9.4 | M |
 | L3 | Echter Klassenwechsel (L9-Wahl existiert, Wechsel-/Trainer-/Fraktions-/Zonensystem folgt) | `Projekt-Status.md` 5, `Klassensystem.md` | M |
 | L4 | Charaktererstellung Stufe 2: Nachname accountgebunden, Startgegenstände je Rasse/Klasse, Appearance | `Projekt-Status.md` 22 | M |
@@ -74,8 +74,8 @@ Fragen A–D (Starter-Pack-Geometrie, Icon-Beschaffung, Lieferreihenfolge,
 **Phase 1 — Charakter und Kampf vollständig machen (Server).** Alles hier ist bereits
 in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
 
-1. **L1 rassische Startattribute** — Matrix anwenden: klein, klar spezifiziert,
-   der erste Haken der Liste.
+1. **L1 rassische Startattribute** — ✓ umgesetzt mit Eintrag 22 (Nachweis in der
+   Lückenkarte); entry-5-Text war veraltet.
 2. **L2 A1 geführte Last** — macht die Ausrüstungspipeline komplett (§3-Invariante).
 3. L3 Klassenwechsel + Trainer-Haken (nutzt L1/L2, `faction_transition`-Hook steht).
 4. L4 Charaktererstellung Stufe 2 (Nachname, Start Items je Rasse/Klasse — setzt L1
