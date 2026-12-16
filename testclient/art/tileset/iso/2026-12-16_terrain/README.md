@@ -11,8 +11,9 @@ weiterhin vom Testclient geladen — der Umstieg ist ein eigener Schritt
 
 | Datei | Inhalt |
 |---|---|
-| `iso_atlas.png` | 57 Kacheln in einer Zeile, je 64 px Breite + 2 px Steg, Höhe 72: Grund-/Kant-/Eck-Kacheln 64×32, Klippen 64×64, Sortierung nach Kachelname |
+| `iso_atlas.png` | 62 Kacheln in einer Zeile, je 64 px Breite + 2 px Steg, Höhe 72: Grund-/Kant-/Eck-Kacheln 64×32, Klippen 64×64, Sortierung nach Kachelname |
 | `vorschau_kacheln.png` | dieselben Kacheln 4× vergrößert, beschriftet (Abnahme-Lesehilfe) |
+| Wasserfall (`wasserfall_lippe`, `wasserfall_front`, `_f1`, `_f2`, `wasserfall_schaum`) | 5 Kacheln, Regel + Phasen in `docs/Tilefabrik.md` §5 1b |
 | `roh/boden_<material>.png` | die fünf 1024²-Basis-Texturen vor der Scherung — Reproduzierbarkeit + Nachbau |
 
 Kacheln je Material: Grundraute; je `uebergänge`-Paar 4 Kanten
@@ -40,11 +41,26 @@ python3 tools/tilefabrik/tilefabrik.py \
   jetzt wärmere Töne und dichtere Rillen — derselbe Seed, zweite Aufnahme.
   Der Nachzug ist in `specs/andora.toml` dokumentiert.
 
+## Wasserfall (zweiter Bauschritt, ebenso 16.12.)
+
+Fünf Kacheln zusätzlich, **ohne neues KI-Bild**: Träger ist die
+Felsfront-Geometrie von `klippe_front`, das Fallsband (18 px an der Kante →
+28 px am Aufprall) wird vertikal durch die ungescherte Wasser-Textur
+geschoben, die drei Phasen verschieben nur den Zugriff — daher die
+3-Bild-Animation. Dazu `wasserfall_lippe` (helle Sturzkante an den beiden
+vorderen Rautenkanten) und `wasserfall_schaum` (Becken). Regeltext:
+`docs/Tilefabrik.md` §5 1b. Reproduzierbar ohne Zufallsanteil.
+
+Hinweis zur Ablage: `wasserfall_front` liegt im **selben Raster** wie seine
+Oberflächen-Kachel (die ersten 16 Zeilen sind bewusst frei) — wer die Kachel
+unter die Lippe setzt statt dahinter, verdeckt den Fall. Das Becken gehört ein
+Raster weiter vorn. Eintragen in den Client-Renderer gehört zu L12.
+
 ## Zustand
 
 * Kanten, Ecken und Klippen sind geometrisch geprüft (2:1-Raute, harte
   Konturlinien, kein Bodenplättchen in der Rautenfläche) und liegen im
   Look der bestehenden Anime-Tusche-Aquarell-Linie.
-* **Offen:** Wasserfall-Kanten (die Fabrik kennt noch keinen Wasserfall-Typ —
-  eigener Code-Schritt, nicht nur eine Spec-Zeile), sowie die
-  Klick-/Sehabnahme durch den Nutzer.
+* **Offen:** die Klick-/Sehabnahme durch den Nutzer (welches Set der Client
+  lädt, ist L12), und die übrigen Block-1-Punkte: Objekt-Sprites in
+  Referenz-Perspektive; Block 2 = Item-Icons 256×256 und NPC-Sprites.

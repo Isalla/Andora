@@ -60,7 +60,7 @@ Die Auslage definiert drei getrennte Ebenen – sie sind **nicht** austauschbar:
 | Ebene | Bestand | Zustand |
 |---|---|---|
 | Top-Down-Kacheln | `art/tileset/andora_anime_tiles_64.png` (Atlas 6×7, 64×64, Autotile-Kanten/-Ecken, Klippen) | fertig, ComfyUI-Basis + deterministische Autotile-Komposition |
-| Iso-Kacheln | alt: `art/tileset/iso/andora_anime_iso_tiles.png` (12.11.); **neu: `art/tileset/iso/2026-12-16_terrain/`** — Gras/Erde/Wasser/Fels/**Sand**, 4 Kanten + 4 Ecken je Übergang, Klippen + Front, 57 Kacheln | Terrain damit vollständig bis auf **Wasserfall-Kanten** (Kabeltyp fehlt in der Fabrik); Client lädt noch das alte Set (L12) |
+| Iso-Kacheln | alt: `art/tileset/iso/andora_anime_iso_tiles.png` (12.11.); **neu: `art/tileset/iso/2026-12-16_terrain/`** — Gras/Erde/Wasser/Fels/**Sand**, 4 Kanten + 4 Ecken je Übergang, Klippen + Front, 57 Kacheln | Terrain **vollständig** inkl. Wasserfall (Lippe/Front in 3 Phasen/Becken, §5 1b der Tilefabrik); Client lädt noch das alte Set (L12) |
 | Iso-Objekte | `art/tileset/iso/houses/` (Cottage, Taverna, Steinhaus, Marktstand, …) | erster Satz; Stil/Perspektive noch nicht gegen die Referenz abgenommen |
 | Blob-47-Wege/Teiche | `autotile47/`, `iso/blob47_*_iso.png` | vorhanden (32er + 64er) |
 | Figuren/KI-Proben | Proben 1–3 (14.12., arc-orchestrator) | siehe §3 |
@@ -90,7 +90,7 @@ Asset-Produktion läuft über die Klassen in §4.
 |---|---|---|---|---|
 | Dorfplatz-Untergrund | Iso-Terrain | 64×32, Base + Kanten/Ecken | ComfyUI-Basis → Autotile-Komposition (bestehende Kette) | teilw. (Gras/Erde) |
 | Wege, Teich | Iso-Terrain (Blob-47) | 64×32, 3×3-Minimal | bestehen, Stil gegen Referenz prüfen | ja |
-| Ufer zu Wasser, Klippen/Wasserfall | Iso-Terrain | 64×32 + Seitenwand | wie Terrain | Sand + Übergänge **seit 16.12.** (`2026-12-16_terrain/`); Wasserfall offen |
+| Ufer zu Wasser, Klippen/Wasserfall | Iso-Terrain | 64×32 + Seitenwand | wie Terrain | Sand + Übergänge + Wasserfall **seit 16.12.** (`2026-12-16_terrain/`) |
 | Häuser, Marktstand, Taverna | Iso-Objekt-Sprite | 128–192 px Feld, Anker unten-Mitte, transparente PNG | AI-Einzelbild + Freisteller (arc-orchestrator-Pipeline) | teilw. |
 | Brunnen, Zaun, Wegweiser, Büsche, Bäume | Iso-Objekt-Sprite | wie oben | wie oben | teilw. |
 | Händler (NPC) — In-Game | Iso-Figuren-Sprite | Stand + 4 Gehrichtungen, 32–48 px hoch | eigener Sprite-Durchgang | offen |

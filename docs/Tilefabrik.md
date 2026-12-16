@@ -132,6 +132,28 @@ Schritte in `--build`:
    RAUTE erst zuletzt (`finish_q`) und dann weich runterskalieren.
    Übergangs-Kacheln (Atlas) als wellige Sieblinie entlang der Iso-Kante.
    Ausgabe `iso_atlas.png` + `vorschau_kacheln.png` (4×, beschriftet).
+
+   1b. **Wasserfall** (Regel 16.12., Assetplanung §5 C — entsteht wie die
+   Klippen aus dem vorhandenen Material, **kein** zusätzliches KI-Bild): wenn
+   `fels` **und** `wasser` in der Spec stehen, baut die Fabrik zusätzlich
+
+   * `wasserfall_lippe` (64×32) — Wasserraute, deren beide **vordere**
+     Rautenkanten (SW-/SE-Kante) durch Fels ersetzt sind, darüber 1–2 px
+     hell: das Wasser liegt sichtbar *auf* der Kante und fällt darüber weg.
+   * `wasserfall_front` (64×64) plus `wasserfall_front_f1`/`_f2` — **drei
+     Phasen** für die 3-Bild-Animation (§9): Träger ist exakt dieselbe
+     Felsfront-Geometrie wie `klippe_front`, darin ein mittig stehendes
+     Fallsband, das sich von 18 px (Sturz) auf 28 px (Aufprall) verjüngt;
+     die obersten 4 px des Bands sind aufgehellt (Anströmung über die Kante). Das Band wird **vertikal** durch die ungescherte
+     Wasser-Textur geschoben (Phase verschiebt den Zugriff, darum fällt das
+     Wasser und rinnt nicht seitlich), beidseitig 2 px Kontaktschatten am
+     Fels, 1 px helle Saumkante, unten 5 px Aufprall-Schaum.
+   * `wasserfall_schaum` (64×32) — Becken am Fuß: Wasserraute mit Weißanteil,
+     der zur Absturzseite (hinten) zunimmt, in drei welligen Bahnen.
+
+   Alle fünf Kacheln haben **keinen Zufallsanteil** (kein `seed_von()` wie bei
+   Kanten/Ecken): gleiches Rohmaterial → bitgleiche Kacheln, und die Phasen
+   sind durch dieselbe Formel fest aneinander gekoppelt.
 2. **Sprites**: Freisteller per Flut_Füllen von den Rändern (Weiß→Alpha,
    Toleranz + De fringe 1 px), Beschnitt, Anker unten-Mitte; keine
    Schattenscheiben im Asset (Schatten ist Client-Sache).
@@ -381,10 +403,12 @@ Biome-Toolkit ohne neue Bauteil-Arten.
   `klippe_w|s|e` + `klippe_front`. Provenienz (Server, Seeds, Nahtwerte,
   Sand-Nachzug) steht in der `README.md` dort. Der Testclient lädt weiterhin
   das Set vom 12.11.; der Umstieg ist L12.
-* **Offen innerhalb von Block 1:** Wasserfall-Kanten — die Fabrik hat dafür
-  noch keinen Kacheltyp (Geometrie „Felsfront + fallendes Wasser"), das ist
-  ein Code-Schritt und keine Spec-Zeile. Objekt-Sprites in
-  Referenz-Perspektive und Block 2 (Icons 256×256, NPC-Sprites) folgen.
+* **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
+  `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
+  materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.
+* **Offen innerhalb von Block 1:** Objekt-Sprites in Referenz-Perspektive;
+  Block 2 = Item-Icons 256×256 und NPC-Sprites; dazu die
+  Sehabnahme durch den Nutzer (§8).
 
 ## 9. Abgrenzung
 

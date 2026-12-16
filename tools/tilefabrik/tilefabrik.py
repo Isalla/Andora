@@ -813,6 +813,75 @@ def build_boden(rohdir, boden_jobs, outdir):
         fade = np.clip((yy2 - 58) / 6.0, 0, 1)
         fa[..., 3] = (fa[..., 3] * (1 - fade)).astype(np.uint8)
         tiles["klippe_front"] = Image.fromarray(fa, "RGBA")
+        # Wasserfall (§5 1b): Felsfront als Traeger, Fallsband aus der
+        # ungescherten Wasser-Textur, drei Phasen fuer die Animation.
+        if "wasser" in qt:
+            water_hi = np.asarray(qt["wasser"]).astype(np.float32)
+
+            def front_base():
+                """Felsfront-Geometrie, identisch zu klippe_front."""
+                f = np.zeros((64, 64, 4), dtype=np.uint8)
+                xq, yq = np.meshgrid(np.arange(64), np.arange(64))
+                tp = np.where(xq <= 32, 16 + xq * 0.5, 16 + (63 - xq) * 0.5)
+                fm2 = (yq >= tp) & (yq < tp + 64)
+                rk = rock_hi[(yq * 2) % TS, (xq * 2) % TS] * 0.88
+                f[fm2, :3] = np.clip(rk[fm2], 0, 255).astype(np.uint8); f[fm2, 3] = 255
+                return f, xq, yq, fm2
+
+            def falls(phase):
+                f, xq, yq, fm2 = front_base()
+                # Band: unten weit (Aufprall), oben schmal (Sturz) — 18 -> 28 px
+                half = 9.0 + 5.0 * np.clip((yq - 30) / 26.0, 0, 1)
+                wob = 2.0 * np.sin(yq / 7.0 + phase * 2.0 * np.pi / 3.0)
+                c = 32.0 + wob * np.clip((yq - 8) / 24.0, 0, 1)
+                ab = np.abs(xq - c)
+                band = (ab <= half) & fm2
+                sh = (ab > half) & (ab <= half + 2) & fm2      # Kontaktschatten
+                f[sh, :3] = (f[sh, :3] * 0.62).astype(np.uint8)
+                wy = ((yq * 3 + phase * 37) * 2) % TS          # vertikal = Faellt
+                wx = (xq * 2) % TS
+                streak = (0.86 + 0.14 * np.sin(xq / 2.2 + phase))[..., None]
+                w = (water_hi[wy, wx] * 1.18 + 22.0) * streak
+                f[band, :3] = np.clip(w[band], 0, 255).astype(np.uint8)
+                f[band, 3] = 255
+                lip = (np.abs(ab - half) <= 0.9) & fm2         # helle Saumkante
+                f[lip, :3] = np.clip(f[lip, :3] * 1.35 + 30, 0, 255).astype(np.uint8)
+                # oberste 4 px des Bands: weissliches Wasser am Sturtrand
+                head = band & (yq <= np.minimum.reduce([yq, 30 + yq * 0 + 4])) & \
+                    (yq - np.where(xq <= 32, 16 + xq * 0.5, 16 + (63 - xq) * 0.5) <= 4)
+                f[head, :3] = np.clip(f[head, :3] * 0.45 + 145, 0, 255).astype(np.uint8)
+                foam = (yq >= 51) & (ab <= half + 5) & fm2      # Aufprall
+                f[foam, :3] = (0.55 * np.array([250, 252, 255]) +
+                               0.45 * f[foam, :3]).astype(np.uint8)
+                fd = np.clip((yq - 58) / 6.0, 0, 1)
+                f[..., 3] = (f[..., 3] * (1 - fd)).astype(np.uint8)
+                return Image.fromarray(f, "RGBA")
+
+            tiles["wasserfall_front"] = falls(0)
+            tiles["wasserfall_front_f1"] = falls(1)
+            tiles["wasserfall_front_f2"] = falls(2)
+            # Lippe und Becken: 64x32-Kacheln aus der Wasser-Raute
+            xh, yh = np.meshgrid(np.arange(64), np.arange(32))
+            unten = np.where(xh <= 32, 16 + xh * 0.5, 16 + (63 - xh) * 0.5)
+            oben = np.where(xh <= 32, 16 - xh * 0.5, 16 - (63 - xh) * 0.5)
+            wa = np.asarray(tiles["wasser"]).astype(np.float32)
+            innen = wa[..., 3] > 8
+            lp = wa.copy()
+            d_v = unten - yh                       # Abstand zur vorderen Kante
+            m1 = innen & (d_v <= 2.0)
+            lp[m1, :3] = np.clip(lp[m1, :3] * 0.6 + 150, 0, 255)   # Schaumkante
+            m2 = innen & (d_v > 2.0) & (d_v <= 4.0)
+            lp[m2, :3] = np.clip(lp[m2, :3] * 1.25 + 20, 0, 255)   # Glanz
+            tiles["wasserfall_lippe"] = Image.fromarray(lp.astype(np.uint8), "RGBA")
+            d_h = yh - oben                        # Abstand zur hinteren Kante
+            st = np.clip((8.0 - d_h) / 8.0, 0, 1) * \
+                (0.55 + 0.45 * np.sin(yh / 2.5 + xh / 6.0))
+            sc = wa[..., :3] * (1 - st[..., None]) + \
+                np.array([248, 252, 255]) * st[..., None]
+            sc = np.where(innen[..., None], sc, wa[..., :3])
+            tiles["wasserfall_schaum"] = Image.fromarray(
+                np.dstack([np.clip(sc, 0, 255).astype(np.uint8),
+                           wa[..., 3].astype(np.uint8)]), "RGBA")
     # Seam-Check: Wrap-Differenz ins Verhaeltnis zum ortsueblichen
     # Nachbar-Kontrast setzen — bei Strukturtexturen ist 1px Sprung normal,
     # eine echte Naht waere ein Vielfaches davon.

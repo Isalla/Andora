@@ -34,8 +34,10 @@ prompt      = "layered grey stone cliff rock face, horizontal cracks, subtle mos
 ansicht     = "side view"
 
 [boden.sand]
-prompt      = "pale golden beach sand, soft ripple lines, a few tiny shells and pebbles"
-uebergaenge = ["wasser"]
+# 16.12. nachgezoegen: die erste Fassung ("pale golden") lieferte fast
+# konturloses Cremeweiss und fiel gegen Gras/Erde deutlich zu hell aus.
+prompt      = "warm golden tan beach sand, dense fine wind ripples and gentle wave lines, scattered small pebbles shells and pebbles grains, sunlit warm tones"
+uebergaenge = ["wasser", "erde"]
 
 [boden.dielen]
 prompt      = "warm brown wooden plank floor, long planks with visible grain, knots and gentle wear"
