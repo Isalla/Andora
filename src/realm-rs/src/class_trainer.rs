@@ -274,6 +274,7 @@ mod tests {
                 last_activity: Instant::now(),
                 tx,
                 char_class: class.canonical_db_name().into(),
+                appearance: Default::default(),
                 class,
                 faction_transition: false,
                 level,

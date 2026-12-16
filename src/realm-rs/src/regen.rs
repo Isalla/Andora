@@ -184,6 +184,7 @@ mod tests {
             last_activity: std::time::Instant::now(),
             tx,
             char_class: class.into(),
+            appearance: Default::default(),
             class: status,
             faction_transition: false,
             level,

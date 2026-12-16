@@ -38,6 +38,12 @@ pub struct Player {
     pub tx: mpsc::UnboundedSender<String>,
     /// Klasse (char_class aus der DB).
     pub char_class: String,
+    /// Appearance-Werte der Charaktererstellung Stufe 2 (L4): rein
+    /// kosmetisches Wissen für die Auslieferung (SPAWN), nie
+    /// Spielmechanik. Default = „nicht gesetzt" (Bestandscharaktere,
+    /// alte Clients) — docs/Charaktererstellung_und_Charakterdarstellung.md,
+    /// Abschnitt „Umsetzung Charaktererstellung Stufe 2 (L4)".
+    pub appearance: crate::appearance::Appearance,
     /// Typsichere Klassenbasis (docs/Klassensystem.md): permanente
     /// Grundklasse oder Adventurer; kanonischer Zustand für Tutorialphase,
     /// Hauptattribute-Metadaten, L9-Wahl und L10-Progressions-Hook.
@@ -205,6 +211,22 @@ pub struct MailboxLocation {
     pub y: f64,
 }
 
+/// Eine Zeile eines Start-Kits (Migration 035, docs Abschnitt L4):
+/// Gegenstands-Kennung und Zielmenge. Die Stapelung gegen `max_stack`
+/// der Definition und die Slotvergabe erfolgen erst bei der Vergabe
+/// (`health.rs::plan_kit_grants`) — hier liegt nur der Rohsatz der
+/// Content-Tabelle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StartKitEntry {
+    pub item_id: String,
+    pub quantity: i64,
+}
+
+/// RAM-Kopie der Start-Kits (L4): `(race, class)` → Einträge, geladen von
+/// `db::load_start_kits`, nach dem Start unveränderlich (Content-Schicht
+/// analog Händlerkatalog/Trainerrollen).
+pub type StartKits = HashMap<(String, String), Vec<StartKitEntry>>;
+
 /// Eine Zeile der rassischen Startwertmatrix (Migration 030, Tabelle
 /// `race_definitions`): kanonischer Rassenwert + sieben Startattribute aus
 /// docs/Attribute_und_Regeneration.md §2. Wird beim Start fail-closed
@@ -300,6 +322,14 @@ pub struct World {
     /// unveränderlich. Konsument ist `class_trainer.rs`
     /// (docs/Klassensystem.md, Umsetzung Klassentrainer).
     pub trainer_spawns: std::collections::HashSet<i64>,
+    /// Start-Kits der Charakteranlage (Content-Schicht, Migration 035):
+    /// (Rasse, kanonische Klassen-Kennung) → Einträge in deterministischer
+    /// Reihenfolge (nach `item_id`), beim Start geladen
+    /// (`db::load_start_kits`, analog Händlerkatalog/Trainerrollen),
+    /// danach unveränderlich. Konsument ist die Anlage
+    /// (`health.rs::create_character_for`); ohne Zeilen verhält sich die
+    /// Anlage exakt wie vor L4 — docs Abschnitt „Umsetzung … (L4)".
+    pub start_kits: StartKits,
     /// Spielerhandel-Dialoge (docs/Handelssystem.md §15): charaktergebundene
     /// Runtime-Dialoge (Dialog-ID → Dialog), höchstens einer je Charakter
     /// (Charakter → Dialog-ID, Einladung zählt mit). Keine Persistenz
@@ -378,6 +408,7 @@ impl World {
             mailbox_locations: Vec::new(),
             race_start_attributes: Vec::new(),
             trainer_spawns: std::collections::HashSet::new(),
+            start_kits: HashMap::new(),
             player_trade_dialogs: HashMap::new(),
             player_trade_by_char: HashMap::new(),
             player_trade_next_id: 1,
@@ -668,7 +699,8 @@ pub fn ensure_visible(o: &mut Player, p: &Player) {
         o.send(&Frame::new(
             0,
             s2c::SPAWN,
-            serde_json::json!({"id": p.id, "kind": "player", "x": p.x, "y": p.y, "face": p.face}),
+            serde_json::json!({"id": p.id, "kind": "player", "x": p.x, "y": p.y, "face": p.face,
+                "appearance": crate::appearance::to_json(&p.appearance)}),
         ));
         o.entities.insert(p.id.clone());
     }
@@ -682,6 +714,20 @@ pub fn ensure_visible(o: &mut Player, p: &Player) {
     ));
 }
 
+/// Eintrag des Positions-Snapshots (`world_tick`): id, Art, x, y, Blick-
+/// richtung, hp, max_hp und Appearance (L4) — bei Spielern `Some` (per `Rc`
+/// einmal gebaut und mit allen Betrachtern geteilt), bei NPCs und Loot `None`.
+pub type TickSnapshotEntry = (
+    String,
+    String,
+    f64,
+    f64,
+    f64,
+    i32,
+    i32,
+    Option<std::rc::Rc<serde_json::Value>>,
+);
+
 /// Welt-Tick: AOFB-Broadcast (SPAWN/STATE/DESPAWN) für alle Spieler UND
 /// NPCs (Combat V2). Wie im Übergangsstand O(list²), ausreichend für die
 /// Kanalgröße (40–70 Spieler). Arbeitet auf einem Positions-Snapshot, damit
@@ -694,7 +740,9 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
     // the resulting visibility. Weather NEVER extends beyond the config radius.
     let aofb_radius = aofb_radius * world.weather.sight_factor();
     // Entity-Snapshot: Spieler + lebende/kehrende NPCs (tote sind unsichtbar).
-    let mut snap: Vec<(String, String, f64, f64, f64, i32, i32)> = Vec::new();
+    // Die Appearance (L4) wird je Spieler einmal gebaut und per Rc geteilt;
+    // NPCs und Loot tragen keine Appearance (dann `None`).
+    let mut snap: Vec<TickSnapshotEntry> = Vec::new();
     for p in world.players.values() {
         snap.push((
             p.id.clone(),
@@ -704,6 +752,7 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
             p.face,
             p.hp,
             p.max_hp,
+            Some(std::rc::Rc::new(crate::appearance::to_json(&p.appearance))),
         ));
     }
     for n in world.npcs.values() {
@@ -712,17 +761,26 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
         }
         // face: Blickrichtung aus dem Verhalten (docs/NPC_Verhalten.md §5) —
         // Feld existed bisher als konstant 0.0.
-        snap.push((n.id.clone(), "npc".into(), n.x, n.y, n.face, n.hp, n.max_hp));
+        snap.push((
+            n.id.clone(),
+            "npc".into(),
+            n.x,
+            n.y,
+            n.face,
+            n.hp,
+            n.max_hp,
+            None,
+        ));
     }
     for l in world.loot_drops.values() {
-        snap.push((l.id.clone(), "loot".into(), l.x, l.y, 0.0, 0, 0));
+        snap.push((l.id.clone(), "loot".into(), l.x, l.y, 0.0, 0, 0, None));
     }
-    for (qid, _, qx, qy, _, _, _) in &snap {
+    for (qid, _, qx, qy, _, _, _, _) in &snap {
         if !world.players.contains_key(qid) {
             continue; // nur Spieler empfangen Frames
         }
         let mut now_visible = HashSet::new();
-        for (pid, _, px, py, _, _, _) in &snap {
+        for (pid, _, px, py, _, _, _, _) in &snap {
             if pid == qid {
                 continue;
             }
@@ -733,17 +791,21 @@ pub fn world_tick(world: &mut World, aofb_radius: f64) {
         let Some(q) = world.players.get_mut(qid.as_str()) else {
             continue;
         };
-        for (pid, kind, px, py, face, hp, max_hp) in &snap {
+        for (pid, kind, px, py, face, hp, max_hp, app) in &snap {
             if pid == qid || !now_visible.contains(pid) {
                 continue;
             }
             if kind == "player" {
                 if !q.entities.contains(pid) {
-                    q.send(&Frame::new(
-                        0,
-                        s2c::SPAWN,
-                        serde_json::json!({"id": pid, "kind": "player", "x": px, "y": py, "face": face}),
-                    ));
+                    let mut spawn = serde_json::json!(
+                        {"id": pid, "kind": "player", "x": px, "y": py, "face": face}
+                    );
+                    // Appearance additiv (L4): nur beim ersten Sichten,
+                    // nie im STATE-Tick-Mirror.
+                    if let Some(a) = app {
+                        spawn["appearance"] = (**a).clone();
+                    }
+                    q.send(&Frame::new(0, s2c::SPAWN, spawn));
                     q.entities.insert(pid.clone());
                 }
                 q.send(&Frame::new(
@@ -997,6 +1059,7 @@ mod tests {
                 last_activity: Instant::now(),
                 tx,
                 char_class: "Adventurer".into(),
+                appearance: Default::default(),
                 class: crate::class::ClassStatus::Adventurer,
                 faction_transition: false,
                 level: 1,

@@ -433,7 +433,10 @@ fn remove_from_slot(slot: &mut Option<ItemInstance>, item_id: &str, mut remainin
 
 static UUID_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-fn new_uuid() -> String {
+/// Laufzeit-Generator für Exemplar-UUIDs (`si-…`). Nutzt auch die
+/// Start-Kit-Vergabe der Charakteranlage (L4) — dieselbe Quelle wie
+/// alle Laufzeit-Instanzen, damit keine Zweit-Taille entsteht.
+pub(crate) fn new_uuid() -> String {
     let n = UUID_COUNTER.fetch_add(1, Ordering::Relaxed);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

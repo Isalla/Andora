@@ -192,6 +192,7 @@ mod tests {
             last_activity: std::time::Instant::now(),
             tx,
             char_class: "Adventurer".into(),
+            appearance: Default::default(),
             class: crate::class::ClassStatus::Adventurer,
             faction_transition: false,
             level: 1,

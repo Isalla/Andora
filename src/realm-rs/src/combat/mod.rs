@@ -824,6 +824,7 @@ mod tests {
                 last_activity: Instant::now(),
                 tx,
                 char_class: class.into(),
+                appearance: Default::default(),
                 class: crate::class::ClassStatus::from_db_name(class),
                 faction_transition: false,
                 level: 1,

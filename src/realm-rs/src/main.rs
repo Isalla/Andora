@@ -5,6 +5,7 @@
 // Portiert nach dem Node.js/TypeScript-Übergangsstand (src/realm), ohne
 // dessen Alt-Architektur-Annahmen (keine character-/world_data-Pools;
 // Einstieg per Handoff statt reiner Session).
+mod appearance;
 mod attributes;
 mod auth_api;
 mod class;
@@ -391,6 +392,17 @@ async fn async_main() -> Result<(), String> {
     {
         let mut w = tick_shared.lock().await;
         w.trainer_spawns = trainer_spawns;
+    }
+
+    // Start-Kits der Charakteranlage (Migration 035, docs Abschnitt
+    // „Umsetzung … (L4)"): Content-Schicht je RealmDB, analog
+    // Händlerkatalog/Trainerrollen — ohne Zeilen vergibt die Anlage
+    // nichts. Ein Ladefehler bremst den Start; danach unveränderlich.
+    let start_kits = db::load_start_kits(&pool).await?;
+    log::info!("{} Start-Kit-Gruppen geladen", start_kits.len());
+    {
+        let mut w = tick_shared.lock().await;
+        w.start_kits = start_kits;
     }
 
     // Briefkasten-Positionen (Migration 028, M2 Mailbox Position Delivery):

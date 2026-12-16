@@ -130,6 +130,9 @@ pub struct Character {
     // Geladen (echte DB-Spalte); konkrete Rassensystem-Nutzung folgt (§2).
     #[allow(dead_code)]
     pub race: String,
+    /// Appearance-Werte (L4); Default „nicht gesetzt" bei
+    /// Bestandscharakteren (Spalten-Defaults) — nie erfundene Werte.
+    pub appearance: crate::appearance::Appearance,
     pub strength: i32,
     pub dexterity: i32,
     pub intelligence: i32,
@@ -176,7 +179,7 @@ pub async fn open_pool(prefix: &str, cfg: &DbConfig) -> Result<Pool<MySql>, Stri
     Ok(pool)
 }
 
-/// DB-Zeile für `load_character` (26 Spalten; sqlx-Tupel-Limit ist 16,
+/// DB-Zeile für `load_character` (32 Spalten; sqlx-Tupel-Limit ist 16,
 /// daher strukturbasierte Zeile wie `NpcStateRow`).
 #[derive(Debug, Clone)]
 struct CharacterRow {
@@ -205,6 +208,16 @@ struct CharacterRow {
     wisdom: i32,
     luck: i32,
     endurance: i32,
+    /// Appearance-Spalten der Anlage-Stufe 2 (Migration 035, SMALLINT —
+    /// daher `i16`-Dekodierung; sqlx ist typstreng). Der Bestand
+    /// (vor 035 angelegte Charaktere) liest als leeres Geschlecht und
+    /// Varianten 0 — kein erfundener Wert.
+    gender: String,
+    appearance_body: i16,
+    appearance_face: i16,
+    appearance_hair: i16,
+    appearance_hair_color: i16,
+    appearance_skin: i16,
 }
 
 impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for CharacterRow {
@@ -236,6 +249,12 @@ impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for CharacterRow {
             wisdom: row.try_get("wisdom")?,
             luck: row.try_get("luck")?,
             endurance: row.try_get("endurance")?,
+            gender: row.try_get("gender")?,
+            appearance_body: row.try_get("body")?,
+            appearance_face: row.try_get("face")?,
+            appearance_hair: row.try_get("hair")?,
+            appearance_hair_color: row.try_get("hair_color")?,
+            appearance_skin: row.try_get("skin")?,
         })
     }
 }
@@ -294,7 +313,8 @@ pub async fn load_character(
     let row: Option<CharacterRow> = sqlx::query_as::<_, CharacterRow>(
         "SELECT id, name, level, exp, free_attr_points, rested_pool, logout_at, idia, persist_revision, hp, char_class, faction_transition, pos_x, pos_y, combat_armor, \
          mana, mana_max, race, strength, agility, intelligence, constitution, wisdom, luck, \
-         endurance FROM characters WHERE id = ? AND account_id = ?",
+         endurance, gender, body, face, hair, hair_color, skin \
+         FROM characters WHERE id = ? AND account_id = ?",
     )
     .bind(char_id)
     .bind(account_id)
@@ -332,38 +352,159 @@ pub async fn load_character(
         wisdom: row.wisdom.max(1),
         luck: row.luck.max(1),
         endurance: row.endurance.max(1),
+        appearance: crate::appearance::from_db(
+            row.gender,
+            row.appearance_body as i64,
+            row.appearance_face as i64,
+            row.appearance_hair as i64,
+            row.appearance_hair_color as i64,
+            row.appearance_skin as i64,
+        ),
     }))
 }
 
 /// Minimal selection view, read only, in this realm's own database.
+/// Stufe 2 (L4) erweitert additiv: realmlokaler Nachname des Accounts
+/// (`account_surnames`, Migration 035; `null` ohne Eintrag) und die
+/// Appearance des Charakters — docs Abschnitt „Umsetzung … (L4)".
 #[derive(Debug, serde::Serialize)]
 pub struct CharacterSelection {
     pub id: String,
     pub name: String,
+    pub surname: Option<String>,
+    pub appearance: crate::appearance::Appearance,
 }
+
+/// Zeile der Auswahlliste (`list_characters`): id, Name, Nachname
+/// (LEFT JOIN — `None` ohne Eintrag) und die sechs Appearance-Spalten
+/// (L4: Geschlecht + fünf Varianten als SMALLINT/`i16`).
+type SelectionRow = (i64, String, Option<String>, String, i16, i16, i16, i16, i16);
 
 pub async fn list_characters(
     pool: &Pool<MySql>,
     account_id: u32,
 ) -> Result<Vec<CharacterSelection>, sqlx::Error> {
-    let rows: Vec<(i32, String)> =
-        sqlx::query_as("SELECT id, name FROM characters WHERE account_id = ? ORDER BY name, id")
-            .bind(account_id)
-            .fetch_all(pool)
-            .await?;
+    // Ein LEFT JOIN: Character ohne Nachname-Eintrag antwortet mit
+    // `"surname": null` — die Liste schlägt nie am fehlenden Satz fehl.
+    let rows: Vec<SelectionRow> = sqlx::query_as(
+        "SELECT c.id, c.name, s.surname, c.gender, c.body, c.face, c.hair, c.hair_color, c.skin \
+         FROM characters c \
+         LEFT JOIN account_surnames s ON s.account_id = c.account_id \
+         WHERE c.account_id = ? ORDER BY c.name, c.id",
+    )
+    .bind(account_id)
+    .fetch_all(pool)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name)| CharacterSelection {
-            id: id.to_string(),
-            name,
-        })
+        .map(
+            |(id, name, surname, gender, body, face, hair, hair_color, skin)| CharacterSelection {
+                id: id.to_string(),
+                name,
+                surname,
+                appearance: crate::appearance::from_db(
+                    gender,
+                    body as i64,
+                    face as i64,
+                    hair as i64,
+                    hair_color as i64,
+                    skin as i64,
+                ),
+            },
+        )
         .collect())
 }
 
-/// Fehlerklassen der Charakteranlage (`POST /characters`, Stufe 1 ohne
-/// Gegenstände). Regelstelle ist
+// ===== Nachname (Migration 035, docs Abschnitt „Umsetzung … (L4)") =====
+// Ein Satz je Account, einmalig. Die Einmaligkeit trägt der Primär-
+// schlüssel — kein zweiter Schreibpfad, kein Update, kein Löschen.
+
+/// Fehler der Nachname-Setzung: `AlreadySet` ist eine fachliche
+/// Ablehnung (bestehender Satz), `Unavailable` die Treiberklasse.
+pub(crate) enum SetSurnameError {
+    AlreadySet,
+    Unavailable,
+}
+
+/// Setzt den Nachnamen des Accounts (sessiongeprüfter Aufrufer in
+/// `health.rs`); ein zweites Setzen antwortet `AlreadySet`.
+pub(crate) async fn set_account_surname(
+    pool: &Pool<MySql>,
+    account_id: u32,
+    surname: &str,
+) -> Result<(), SetSurnameError> {
+    use SetSurnameError::*;
+    let result = sqlx::query("INSERT INTO account_surnames (account_id, surname) VALUES (?, ?)")
+        .bind(i64::from(account_id))
+        .bind(surname)
+        .execute(pool)
+        .await;
+    match result {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            if is_duplicate_key(&e) {
+                return Err(AlreadySet);
+            }
+            log::error!(
+                "{}",
+                db_error_line(
+                    "set_account_surname",
+                    &account_id.to_string(),
+                    db_error_class(&e)
+                )
+            );
+            Err(Unavailable)
+        }
+    }
+}
+
+// ===== Start-Kits der Charakteranlage (Migration 035, docs L4) =====
+// Content-Schicht je Realm analog Händlerkatalog/Trainerrollen: welche
+// Rasse welche Starter-Gegenstände erhält, pflegt der Content-Betrieb.
+// Kein Seed; leere Tabelle heißt: die Anlage vergibt nichts (Festlegung
+// (d)/(j) bleiben inhaltlich wirksam).
+
+/// Überführt geladene Zeilen in die RAM-Kopie, überspringt unbrauchbare
+/// Sätze (Menge < 1) und protokolliert sie — dieselbe Fail-soft-Haltung
+/// wie beim Händlerangebot. Reine Abbildung ohne DB-Zugriff; die
+/// deterministische Reihenfolge (nach `item_id`) kommt aus dem ORDER BY
+/// des Loaders und bleibt in den Listen erhalten.
+pub fn start_kits_from_rows(rows: Vec<(String, String, String, i64)>) -> crate::world::StartKits {
+    let mut kits: crate::world::StartKits = crate::world::StartKits::new();
+    for (race, class, item_id, quantity) in rows {
+        if quantity < 1 {
+            log::warn!("Start-Kit-Zeile ohne gültige Menge übersprungen");
+            continue;
+        }
+        kits.entry((race, class))
+            .or_default()
+            .push(crate::world::StartKitEntry { item_id, quantity });
+    }
+    kits
+}
+
+/// Lädt die Start-Kits in die RAM-Kopie (`world.start_kits`).
+pub async fn load_start_kits(pool: &Pool<MySql>) -> Result<crate::world::StartKits, String> {
+    let rows: Vec<(String, String, String, i32)> = sqlx::query_as(
+        "SELECT race, class, item_id, quantity FROM character_start_kits \
+         ORDER BY race, class, item_id",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| format!("Start-Kits laden: {e}"))?;
+    Ok(start_kits_from_rows(
+        rows.into_iter()
+            .map(|(r, c, i, q)| (r, c, i, q as i64))
+            .collect(),
+    ))
+}
+
+/// Fehlerklassen der Charakteranlage (`POST /characters`, Stufe 2 seit
+/// L4: Appearance geschrieben, Kit-Vergabe möglich — ohne Kit-Zeilen
+/// unverändert „ohne Gegenstände"). Regelstelle ist
 /// `docs/Charaktererstellung_und_Charakterdarstellung.md`, Abschnitt
-/// „Festlegungen zur Charakteranlage (Entscheidungen a–j)".
+/// „Festlegungen zur Charakteranlage (Entscheidungen a–j)" mit
+/// „Umsetzung Charaktererstellung Stufe 2 (L4)".
 pub(crate) enum CreateCharacterError {
     /// Name bereits vergeben — entweder Vorprüfung oder Indexkonflikt auf
     /// `idx_char_name`; beide werden fachlich identisch beantwortet. Die
@@ -417,6 +558,10 @@ fn number_is_duplicate_key(number: u16) -> bool {
 /// World-Sperre — es gibt keine DB-I/O unter World-Sperre. Jeder Fehlerpfad
 /// verwirft die Transaktion uncommittet: Charakter, Attribute und
 /// skills-Zeile verschwinden gemeinsam, kein halb angelegter Charakter.
+// Der Anlage-Statement braucht Konto, Name, Rasse, Startwerte, Waffen-Skill
+// (Konfiguration) und die L4-Anteile (Appearance, Kit-Plan); Aufsplitten
+// verschleierte die eine Transaktion.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn create_character(
     pool: &Pool<MySql>,
     account_id: u32,
@@ -424,6 +569,8 @@ pub(crate) async fn create_character(
     race: &str,
     attrs: &crate::attributes::Attributes,
     weapon_skill_id: &str,
+    appearance: &crate::appearance::Appearance,
+    grants: &[(String, i64)],
 ) -> Result<u64, CreateCharacterError> {
     use CreateCharacterError::*;
     // Vorprüfung AUSSERHALB der Transaktion gegen dieselbe Realm-Datenbank.
@@ -460,12 +607,22 @@ pub(crate) async fn create_character(
         Unavailable
     })?;
     let result = sqlx::query(
-        "INSERT INTO characters (account_id, name, race, char_class) VALUES (?, ?, ?, ?)",
+        "INSERT INTO characters (account_id, name, race, char_class, gender, body, face, hair, hair_color, skin) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(i64::from(account_id))
     .bind(name)
     .bind(race)
     .bind(crate::class::ClassStatus::Adventurer.canonical_db_name())
+    // Appearance (L4): die geprüften Client-Werte werden ausdrücklich
+    // geschrieben (nicht dem Spalten-Default überlassen); ohne
+    // Anlage-Objekt kommt der Default-Satz („nicht gesetzt") durch.
+    .bind(&appearance.gender)
+    .bind(appearance.body as i16)
+    .bind(appearance.face as i16)
+    .bind(appearance.hair as i16)
+    .bind(appearance.hair_color as i16)
+    .bind(appearance.skin as i16)
     .execute(&mut *tx)
     .await;
     // Indexkonflikt wird vor jeder weiteren Zeile der Transaktion behandelt:
@@ -528,6 +685,57 @@ pub(crate) async fn create_character(
             )
         );
         return Err(Unavailable);
+    }
+    // Start-Kit-Vergabe (L4, docs Abschnitt „Umsetzung … (L4)"): je
+    // Stapel genau eine Instanz über denselben Transaktions-Schreibpfad
+    // wie das Inventarspeichern (`write_item_instance`, inklusive
+    // Modifikatoren-Zeile) + lückenlose Slotvergabe `0…`. Die Liste ist
+    // der fertig geplante Plan aus `health.rs::plan_kit_grants`
+    // (Stapelung, Fail-soft und Kapazität sind dort entschieden) — leer
+    // heißt: Anlage verhält sich exakt wie vor L4. Ein Fehler hier
+    // verwirft alles ohne Commit: kein halb angelegter Charakter.
+    for (slot, (item_id, count)) in grants.iter().enumerate() {
+        let instance = crate::item::ItemInstance {
+            item_uuid: crate::inventory::new_uuid(),
+            item_id: item_id.clone(),
+            count: *count,
+            durability_current: None,
+            durability_max: None,
+            binding: crate::item::BindingState::Tradeable,
+            creator_id: None,
+            modifiers: crate::item::ItemModifiers::default(),
+        };
+        if let Err(e) = write_item_instance(&mut tx, &instance).await {
+            let _ = e;
+            log::error!(
+                "{}",
+                db_error_line(
+                    "create_character_kit_instance",
+                    &id.to_string(),
+                    DbErrorClass::Other
+                )
+            );
+            return Err(Unavailable);
+        }
+        if let Err(e) = sqlx::query(
+            "INSERT INTO character_inventory (char_id, slot, item_uuid) VALUES (?, ?, ?)",
+        )
+        .bind(id.to_string())
+        .bind(slot as i64)
+        .bind(&instance.item_uuid)
+        .execute(&mut *tx)
+        .await
+        {
+            log::error!(
+                "{}",
+                db_error_line(
+                    "create_character_kit_slot",
+                    &id.to_string(),
+                    db_error_class(&e)
+                )
+            );
+            return Err(Unavailable);
+        }
     }
     tx.commit().await.map_err(|e| {
         log::error!(
@@ -3209,7 +3417,68 @@ mod race_seed_tests {
     }
 
     // ── Charakteranlage POST /characters (C-1 Stufe 1 ohne Gegenstände;
-    //    C-5: skills-Zeile nach Beschluss 5a, drei Statements je Regel 8b) ──
+    //    C-5: skills-Zeile nach Beschluss 5a, drei Statements je Regel 8b;
+    //    L4: Appearance-Spalten im INSERT, Kit-Zeilen vor dem Commit) ──
+
+    #[test]
+    fn start_kits_from_rows_groups_skips_and_keeps_order() {
+        // Reiner Mapper (L4, Migration 035): Gruppierung je
+        // (race, class), Überspringen unbrauchbarer Sätze (Menge < 1)
+        // bei erhaltener Reihenfolge. Die Tabelle ist bewusst seed-frei
+        // — Zeilen pflegt der Content-Betrieb —, deshalb belegt dieser
+        // Nachweis die Abbildung selbst (Muster der Loader-Nachweise).
+        let rows = vec![
+            (
+                "mensch".to_string(),
+                "Adventurer".to_string(),
+                "holznuss".to_string(),
+                3i64,
+            ),
+            (
+                "mensch".to_string(),
+                "Adventurer".to_string(),
+                "steinaxt".to_string(),
+                0i64,
+            ),
+            (
+                "mensch".to_string(),
+                "Adventurer".to_string(),
+                "verband".to_string(),
+                1i64,
+            ),
+            (
+                "elf".to_string(),
+                "Adventurer".to_string(),
+                "holznuss".to_string(),
+                -2i64,
+            ),
+            (
+                "elf".to_string(),
+                "Fighter".to_string(),
+                "holznuss".to_string(),
+                5i64,
+            ),
+        ];
+        let kits = start_kits_from_rows(rows);
+        assert_eq!(kits.len(), 2, "zwei nutzbare Gruppen");
+        let mensch = &kits[&("mensch".to_string(), "Adventurer".to_string())];
+        assert_eq!(
+            mensch
+                .iter()
+                .map(|e| e.item_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["holznuss", "verband"],
+            "unbrauchbare Menge übersprungen, Reihenfolge erhalten"
+        );
+        assert_eq!(
+            kits[&("elf".to_string(), "Fighter".to_string())][0].quantity,
+            5
+        );
+        assert!(
+            !kits.contains_key(&("elf".to_string(), "Adventurer".to_string())),
+            "nur unbrauchbare Zeilen → keine Gruppe"
+        );
+    }
 
     #[test]
     fn duplicate_key_detection_holds_for_every_non_database_error() {
@@ -3270,16 +3539,31 @@ mod race_seed_tests {
             conflict < attrs_write && attrs_write < skills_insert && skills_insert < commit,
             "Reihenfolge: Konflikt-Rückgabe vor Attributschreiben vor skills-Zeile vor Commit"
         );
-        // Die INSERT-Aussage führt die Startklasse kanonisch und nennt keine
-        // Gegenstände/Abilities/Quests (Stufe 1); nach Beschluss 5a kommt
-        // genau eine skills-Zeile hinzu, sonst nichts.
+        // Die INSERT-Aussage führt die Startklasse kanonisch und die
+        // Appearance-Spalten ausdrücklich (L4); Gegenstände kommen erst
+        // über den Kit-Block (leere Planung = Anlage wie vor L4), Quests
+        // und Abilities schreibt die Anlage nie.
         let insert = body
             .find("INSERT INTO characters")
             .expect("INSERT in characters");
         assert!(body[insert..insert + 400].contains("char_class"));
+        assert!(!body.contains("quest"), "die Anlage schreibt nie an Quests");
         assert!(
-            !body.contains("item") && !body.contains("quest"),
-            "die Anlage schreibt nur die characters-Zeile, die Attribute und eine skills-Zeile"
+            !body.contains("INSERT INTO quests") && !body.contains("character_abilities"),
+            "keine Ability- oder Quest-Schreibpfade in der Anlage"
+        );
+        // Kit-Vergabe (L4): nach der skills-Zeile und VOR dem Commit,
+        // über denselben Instanz-Schreibpfad wie das Inventarspeichern
+        // plus lückenlose Slotvergabe — alles in EINER Transaktion.
+        let kit_instance = body
+            .find("write_item_instance(&mut tx")
+            .expect("Kit-Instanzen laufen über den geteilten Transaktions-Schreibpfad");
+        let kit_slot = body
+            .find("INSERT INTO character_inventory")
+            .expect("Slotvergabe in derselben Transaktion");
+        assert!(
+            skills_insert < kit_instance && kit_instance < kit_slot && kit_slot < commit,
+            "Kit-Zeilen nach der skills-Zeile, vor dem Commit"
         );
     }
 
@@ -3393,19 +3677,25 @@ mod race_seed_tests {
 
     #[test]
     fn create_character_writes_no_column_with_db_default() {
-        // Regel 8b und Feld-zu-Quelle-Tabelle: neben dem Abschluss genau drei
-        // Statements — INSERT über `account_id`, `name`, `race`, `char_class`;
-        // `write_attributes` über die sieben Grundattribute; INSERT einer
-        // skills-Zeile über `char_id`, `skill_id`, `lvl`. Die 17 nicht
-        // geschriebenen `characters`-Spalten (einschließlich `guild_id` und
-        // `logout_at` mit implizitem Standard NULL) kommen in keiner Aussage
-        // vor — ihr DB-Default bleibt unangetastet.
+        // Regel 8b und Feld-zu-Quelle-Tabelle: neben dem Abschluss die
+        // Grund-Statements — INSERT über `account_id`, `name`, `race`,
+        // `char_class` und (L4) die sechs ausdrücklich geschriebenen
+        // Appearance-Spalten; `write_attributes` über die sieben
+        // Grundattribute; INSERT einer skills-Zeile über `char_id`,
+        // `skill_id`, `lvl`; danach optional die Kit-Zeilen (L4). Die
+        // übrigen, nicht geschriebenen `characters`-Spalten (einschließlich
+        // `guild_id` und `logout_at` mit implizitem Standard NULL) kommen in
+        // keiner Aussage vor — ihr DB-Default bleibt unangetastet.
         let body = create_character_function_body();
         assert!(
             body.contains(
-                "INSERT INTO characters (account_id, name, race, char_class) VALUES (?, ?, ?, ?)"
+                "INSERT INTO characters (account_id, name, race, char_class, gender, body, face, hair, hair_color, skin)"
             ),
-            "das characters-INSERT führt genau die vier geschriebenen Spalten"
+            "das characters-INSERT führt genau die geschriebenen Spalten (vier Grundfelder + Appearance)"
+        );
+        assert!(
+            body.contains("VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+            "zehn Platzhalter für zehn geschriebene Spalten"
         );
         assert!(
             body.contains("INSERT INTO skills (char_id, skill_id, lvl) VALUES (?, ?, ?)"),

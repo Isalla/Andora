@@ -44,6 +44,12 @@ const S2C = {
 # LOAD_RESULT (28) Antwort auf C2S 24 (docs/Ausruestungsfuehrung.md §10.3):
 # {ok, load?, reason?, ready_in_ms?}; stabile reasons invalid_load /
 # load_unavailable / already_handled. seq ist Korrelation.
+# SPAWN (2) bei Spielern ADDITIV (L4, docs/Charaktererstellung_und_
+# Charakterdarstellung.md Abschnitt „Umsetzung … (L4)", Realm-Migration 035):
+# appearance {gender, body, face, hair, hair_color, skin} — rein kosmetisch,
+# kommt nur beim ersten Sichten (nie im STATE-Mirror); `face` im Objekt ist
+# die Gesichtsvariante, das obere `face` bleibt die Blickrichtung. Fehlendes
+# Feld oder „"/0-Werte bedeuten „nicht gesetzt" (Bestandscharaktere).
 # WELCOME (1) Payload: {you:{id,name,x,y,mana,max_mana,level}, mailboxes:[...]}.
 # `mailboxes` ist ein ADDITIVES Feld (Realm Migration 028, M2): reine
 # Positionsangaben {id,x,y} in Metern aus der RealmDB, einmalig beim

@@ -70,7 +70,7 @@ pub mod s2c {
     /// Reichweite/Bestand/Berechtigung bleiben ungeprüft (Mail-Inhalte laufen
     /// über die bestehende Mail-API, 18g).
     pub const WELCOME: i64 = 1;
-    pub const SPAWN: i64 = 2; // {id, kind, x, y, face}; kind player|npc; npc: extra {status, aggro, claimed, name, content_id, attackable}
+    pub const SPAWN: i64 = 2; // {id, kind, x, y, face}; kind player|npc; npc: extra {status, aggro, claimed, name, content_id, attackable}; player: appearance {gender,body,face,hair,hair_color,skin} additiv (L4, Migration 035) — `face` im Objekt ist die Gesichtsvariante, das obere `face` bleibt die Blickrichtung; Bestand liest „nicht gesetzt" (leeres Geschlecht, Varianten 0)
     pub const DESPAWN: i64 = 3; // {id}
     pub const STATE: i64 = 4; // {id, x, y, face}; Spieler + {hp, max_hp}; NPC zusätzlich {kind, status, aggro, claimed, attackable} — attackable je Tick, ein Rollenwechsel (Quest-Override) wirkt damit sofort, ohne neuen SPAWN
     pub const DAMAGE: i64 = 5; // {id, amount, from_id, hit} (hit: miss/dodge/parry/block/normal/crit)

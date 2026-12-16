@@ -61,7 +61,8 @@ async fn characters_for(
 }
 
 // ── Charakteranlage: POST /characters (C-1 Stufe 1 ohne Gegenstände; C-5
-//    ergänzt die skills-Zeile nach Beschluss 5a, drei Statements je Regel 8b) ─
+//    ergänzt die skills-Zeile nach Beschluss 5a, drei Statements je Regel 8b;
+//    L4: optionale Appearance, Nachname-Endpunkt, Start-Kit-Vergabe) ─
 // Regelstelle: docs/Charaktererstellung_und_Charakterdarstellung.md,
 // Abschnitt „Festlegungen zur Charakteranlage (Entscheidungen a–j)".
 // Session-/Realm-/Auth-Ablehnungen sind wörtlich dieselben Fälle wie bei der
@@ -98,6 +99,73 @@ fn validate_first_name(raw: &str) -> Option<String> {
         return None;
     }
     Some(trimmed.to_string())
+}
+
+/// Prüft den Nachnamen und liefert die zu speichernde, getrimmte Form
+/// (L4, docs Abschnitt „Umsetzung Charaktererstellung Stufe 2"): 2 bis
+/// 16 Zeichen; Buchstaben inklusive deutscher Umlaute sowie Bindestrich;
+/// keine Ziffern, keine sonstigen Sonderzeichen; leer nach Trim
+/// abgelehnt; reservierte Funktionsbezeichnungen (dieselbe Menge wie
+/// beim Vornamen) abgelehnt. **Keine Eindeutigkeit** über Accounts —
+/// verschiedene Accounts dürfen denselben Nachnamen führen (anders als
+/// beim Vornamen). Die Groß-/Kleinschreibung bleibt erhalten.
+fn validate_surname(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let count = trimmed.chars().count();
+    if !(2..=16).contains(&count) {
+        return None;
+    }
+    if !trimmed.chars().all(|c| {
+        c.is_ascii_alphabetic() || matches!(c, 'ä' | 'ö' | 'ü' | 'Ä' | 'Ö' | 'Ü' | 'ß' | '-')
+    }) {
+        return None;
+    }
+    if RESERVED_FIRST_NAMES.contains(&trimmed.to_lowercase().as_str()) {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Plant die Start-Kit-Vergabe (L4): Kit-Einträge → Stapelplan
+/// `(item_id, count)`. Stapelung folgt `max_stack` der RAM-Definition;
+/// Einträge ohne Definition im Katalog werden übersprungen und
+/// protokolliert (Fail-soft wie beim Händlerangebot — die Anlage
+/// gelingt trotzdem). Stapel jenseits der Basis-Slot-Kapazität werden
+/// nicht vergeben (protokolliert). `db::create_character` schreibt den
+/// Plan lückenlos auf die Slots `0…`; ein leerer Plan bedeutet:
+/// unveränderte Anlage ohne Gegenstände (Festlegung (d)).
+fn plan_kit_grants(
+    entries: &[crate::world::StartKitEntry],
+    definitions: &std::collections::HashMap<String, crate::item::ItemDefinition>,
+    base_slots: usize,
+) -> Vec<(String, i64)> {
+    let mut out: Vec<(String, i64)> = Vec::new();
+    for e in entries {
+        let Some(def) = definitions.get(&e.item_id) else {
+            log::warn!(
+                "Start-Kit: Definition {} fehlt im Katalog — Eintrag übersprungen",
+                e.item_id
+            );
+            continue;
+        };
+        let stack = def.max_stack.max(1);
+        let mut remaining = e.quantity.max(0);
+        while remaining > 0 {
+            if out.len() >= base_slots {
+                log::warn!(
+                    "Start-Kit: Basis-Slots erschöpft ({base_slots} Stapel) — Rest nicht vergeben"
+                );
+                return out;
+            }
+            let take = remaining.min(stack);
+            out.push((e.item_id.clone(), take));
+            remaining -= take;
+        }
+    }
+    out
 }
 
 /// Rasse wählbar? Nur der exakte kanonische, kleingeschriebene Wert aus
@@ -152,6 +220,62 @@ fn create_db_response(
     }
 }
 
+/// Setzt den Nachnamen des Accounts (L4): die Sessionprüfung ist
+/// wörtlich die der `/characters`-Routen (Realm-Prüfung, genau ein
+/// `session_id`, Validierung, `account_id` ausschließlich aus der
+/// Sessionprüfung). Body `{surname}`; Regeln in `validate_surname`.
+/// Einmalig — das entscheidet der Primärschlüssel von
+/// `account_surnames`; ein zweites Setzen antwortet 409 `already_set`,
+/// Änderung und Löschung existieren in V1 nicht.
+async fn set_surname_for(
+    target: &str,
+    realm_id: u32,
+    context: Option<&CharacterListContext>,
+    body: &[u8],
+) -> (u16, serde_json::Value) {
+    let error = |status, reason| (status, serde_json::json!({"error": reason}));
+    let Ok(url) = reqwest::Url::parse(&format!("http://realm{target}")) else {
+        return error(400, "invalid request");
+    };
+    let params: Vec<_> = url.query_pairs().collect();
+    let sessions: Vec<_> = params.iter().filter(|(k, _)| k == "session_id").collect();
+    let realms: Vec<_> = params.iter().filter(|(k, _)| k == "realm_id").collect();
+    if realms.len() != 1 || realms[0].1.parse::<u32>().ok() != Some(realm_id) {
+        return error(400, "wrong realm");
+    }
+    if sessions.len() != 1 || sessions[0].1.is_empty() {
+        return error(401, "invalid session");
+    }
+    let Some(context) = context.filter(|c| c.auth.enabled()) else {
+        return error(503, "auth unavailable");
+    };
+    let session = match context.auth.validate_session(&sessions[0].1).await {
+        Ok(session) => session,
+        Err(_) => return error(503, "auth unavailable"),
+    };
+    let Some(account_id) = session.account_id.filter(|id| session.valid && *id > 0) else {
+        return error(401, "invalid session");
+    };
+    // Body {surname}; unbekannte Zusatzfelder werden verworfen, nie
+    // gelesen (analog der Anlage).
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return error(400, "invalid request");
+    };
+    let surname_raw = value.get("surname").and_then(|v| v.as_str()).unwrap_or("");
+    let Some(surname) = validate_surname(surname_raw) else {
+        return error(400, "invalid surname");
+    };
+    match crate::db::set_account_surname(&context.pool, account_id, &surname).await {
+        Ok(()) => (200, serde_json::json!({"ok": true, "surname": surname})),
+        Err(crate::db::SetSurnameError::AlreadySet) => {
+            (409, serde_json::json!({"error": "already_set"}))
+        }
+        Err(crate::db::SetSurnameError::Unavailable) => {
+            (503, serde_json::json!({"error": "database unavailable"}))
+        }
+    }
+}
+
 async fn create_character_for(
     target: &str,
     realm_id: u32,
@@ -201,14 +325,39 @@ async fn create_character_for(
     if !race_is_selectable(race, &cfg.races.selectable) {
         return error(400, "race not selectable");
     }
-    // Startwerte aus der RAM-Kopie des Starts. Die World-Sperre wird
-    // innerhalb dieses Blocks erworben und VOR jedem DB-Zugriff wieder
-    // freigegeben: keine DB-I/O unter World-Sperre.
-    let attrs = {
+    // Appearance (L4): optionales Objekt — ist es vorhanden, müssen alle
+    // sechs Felder gültig sein (ganz oder gar nicht); fehlt es, gilt der
+    // Default-Satz „nicht gesetzt" (alte Clients bleiben gültig).
+    let appearance = match value.get("appearance") {
+        None => crate::appearance::Appearance::default(),
+        Some(obj) => match crate::appearance::parse(obj) {
+            Some(a) => a,
+            None => return error(400, "invalid appearance"),
+        },
+    };
+    // Startwerte und Start-Kit aus der RAM-Kopie des Starts. Die
+    // World-Sperre wird innerhalb dieses Blocks erworben und VOR jedem
+    // DB-Zugriff wieder freigegeben: keine DB-I/O unter World-Sperre.
+    // Kit-Schlüssel ist (Rasse, Anlageklasse) — die Anlageklasse ist
+    // immer `Adventurer` („Startklasse und Startwerte").
+    let (attrs, grants) = {
         let world = shared.lock().await;
         let attrs = start_attributes_from(&world.race_start_attributes, race);
+        let grants = match world.start_kits.get(&(
+            race.to_string(),
+            crate::class::ClassStatus::Adventurer
+                .canonical_db_name()
+                .to_string(),
+        )) {
+            Some(entries) => plan_kit_grants(
+                entries,
+                &world.item_definitions,
+                cfg.inventory.base_slots as usize,
+            ),
+            None => Vec::new(),
+        };
         drop(world);
-        attrs
+        (attrs, grants)
     };
     // Der fail-closed-Loader garantiert je wählbarer Rasse genau eine
     // Zeile; fehlt sie trotz alledem, sind die Startdaten nicht
@@ -223,6 +372,8 @@ async fn create_character_for(
         race,
         &attrs,
         &cfg.combat.weapon_skill_id,
+        &appearance,
+        &grants,
     )
     .await;
     create_db_response(result, &name)
@@ -712,7 +863,8 @@ async fn accept_loop(
                 return;
             }
 
-            // Charakteranlage (POST /characters, Stufe 1 ohne Gegenstände):
+            // Charakteranlage (POST /characters; Stufe 2 seit L4:
+            // Appearance optional, Kit-Vergabe möglich):
             // direkt neben GET /characters auf demselben Port. Validierung,
             // Sessionprüfung und Transaktion laufen in create_character_for;
             // ohne characters-Kontext (Auth/Pool) antwortet der Pfad 503.
@@ -726,6 +878,15 @@ async fn accept_loop(
                     body,
                 )
                 .await;
+                let _ = sock.write_all(response(status, &body_val).as_bytes()).await;
+                return;
+            }
+
+            // Nachname-Setzung (POST /account/surname, L4): derselbe Port,
+            // dieselben Guards; die Einmaligkeit trägt der Primärschlüssel.
+            if method == "POST" && path.split('?').next() == Some("/account/surname") {
+                let (status, body_val) =
+                    set_surname_for(path, cfg.realm_id, characters.as_ref(), body).await;
                 let _ = sock.write_all(response(status, &body_val).as_bytes()).await;
                 return;
             }
@@ -946,7 +1107,8 @@ mod tests {
     }
 
     // ── Charakteranlage POST /characters (C-1, Stufe 1 ohne Gegenstände;
-    //    C-5 ergänzt den skill_id-Durchgriff auf die Konfiguration) ──
+    //    C-5 ergänzt den skill_id-Durchgriff auf die Konfiguration;
+    //    L4: Appearance optional, Kit-Vergabe, Nachname-Endpunkt) ──
 
     /// Einmaliger Fake-Auth-Dienst wie im GET-Test; antwortet `times` Mal
     /// mit derselben Session-JSON. Der Pool bleibt lazy und unerreichbar:
@@ -1119,6 +1281,214 @@ mod tests {
         // trägt die Kollation, nicht der Validator.
         assert_eq!(validate_first_name("Alda").as_deref(), Some("Alda"));
         assert_eq!(validate_first_name("alda").as_deref(), Some("alda"));
+    }
+
+    #[test]
+    fn surname_rules_hold() {
+        // L4: 2–16 Zeichen (Unicode-Zähler), Buchstaben inklusive
+        // deutscher Umlaute sowie Bindestrich; Trim; reservierte
+        // Funktionsbezeichnungen (dieselbe Menge wie beim Vornamen)
+        // abgelehnt. Keine Eindeutigkeitsregel — der Validator kennt sie
+        // bewusst nicht, verschiedene Accounts dürfen denselben Nachnamen
+        // führen.
+        assert_eq!(validate_surname("Eichholz").as_deref(), Some("Eichholz"));
+        assert_eq!(validate_surname("Mo-Ähre").as_deref(), Some("Mo-Ähre"));
+        assert_eq!(
+            validate_surname("  Az  ").as_deref(),
+            Some("Az"),
+            "Grenze 2"
+        );
+        let grenze = "A".repeat(16);
+        assert_eq!(
+            validate_surname(&grenze).as_deref(),
+            Some(grenze.as_str()),
+            "Grenze 16"
+        );
+        assert_eq!(validate_surname("A"), None, "ein Zeichen zu kurz");
+        assert_eq!(validate_surname(&"A".repeat(17)), None, "zu lang");
+        assert_eq!(validate_surname("  "), None);
+        assert_eq!(validate_surname(""), None);
+        assert_eq!(validate_surname("Nachname9"), None, "Ziffern");
+        assert_eq!(validate_surname("Nach name"), None, "innere Leerzeichen");
+        assert_eq!(validate_surname("Eichholz_"), None);
+        assert_eq!(validate_surname("Eichholz!"), None);
+        for reserved in ["gm", "GM", "admin", "ADMIN", "support"] {
+            assert_eq!(
+                validate_surname(reserved),
+                None,
+                "{reserved} ist reserviert"
+            );
+        }
+        // Groß-/Kleinschreibung bleibt erhalten.
+        assert_eq!(validate_surname("Eichholz").as_deref(), Some("Eichholz"));
+        assert_eq!(validate_surname("eichholz").as_deref(), Some("eichholz"));
+    }
+
+    #[test]
+    fn kit_plan_stacks_skips_and_caps() {
+        // L4: Stapelung gegen max_stack, Fail-soft bei fehlender
+        // Definition, Kappung auf die Basis-Slots; leer heißt Anlage wie
+        // vor L4 (Festlegung (d)).
+        use crate::item::{ItemCategory, ItemDefinition};
+        use crate::world::StartKitEntry;
+        let mut defs = std::collections::HashMap::new();
+        let mut nuss = ItemDefinition::new("holznuss", "Holznuss", ItemCategory::Potion);
+        nuss.max_stack = 2;
+        defs.insert("holznuss".to_string(), nuss);
+        let entries = vec![
+            StartKitEntry {
+                item_id: "holznuss".into(),
+                quantity: 5,
+            },
+            StartKitEntry {
+                item_id: "fehlend".into(),
+                quantity: 3,
+            },
+            StartKitEntry {
+                item_id: "holznuss".into(),
+                quantity: 1,
+            },
+        ];
+        let plan = plan_kit_grants(&entries, &defs, 10);
+        assert_eq!(
+            plan,
+            vec![
+                ("holznuss".to_string(), 2),
+                ("holznuss".to_string(), 2),
+                ("holznuss".to_string(), 1),
+                ("holznuss".to_string(), 1),
+            ],
+            "5 Stück bei max_stack 2 → 2+2+1; fehlende Definition übersprungen"
+        );
+        let capped = plan_kit_grants(&entries, &defs, 2);
+        assert_eq!(
+            capped,
+            vec![("holznuss".to_string(), 2), ("holznuss".to_string(), 2)],
+            "nur so viele Stapel wie Basis-Slots"
+        );
+        assert!(
+            plan_kit_grants(&[], &defs, 6).is_empty(),
+            "ohne Kit-Zeilen: nichts zu vergeben"
+        );
+    }
+
+    #[tokio::test]
+    async fn appearance_is_optional_all_or_nothing_at_creation() {
+        // Valide Session, unerreichbarer Pool: eine abgelehnte Appearance
+        // antwortet 400, bevor der Pool berührt wird (sonst 503); eine
+        // gültige Appearance lässt die Anlage bis zum DB-Versuch durch.
+        let (context, fake) = fake_auth_context(r#"{"valid":true,"account_id":7}"#, 3).await;
+        let shared = shared_with_matrix();
+        let (code, _) = create_character_for(
+            "/characters?realm_id=1&session_id=ok",
+            1,
+            &test_config(),
+            Some(&context),
+            &shared,
+            br#"{"name":"Alda","race":"mensch","appearance":{"gender":"female","body":2,"face":1,"hair":2,"hair_color":4,"skin":3}}"#,
+        )
+        .await;
+        assert_eq!(
+            code, 503,
+            "gültige Appearance erreicht die DB (Pool unerreichbar)"
+        );
+        // Halbobjekt: kein Teilersatz.
+        let (code, v) = create_character_for(
+            "/characters?realm_id=1&session_id=ok",
+            1,
+            &test_config(),
+            Some(&context),
+            &shared,
+            br#"{"name":"Alda","race":"mensch","appearance":{"gender":"female"}}"#,
+        )
+        .await;
+        assert_eq!(
+            (code, v),
+            (400, serde_json::json!({"error": "invalid appearance"})),
+            "unvollständiges Objekt abgelehnt, bevor die DB berührt wird"
+        );
+        // Fremdgeschlecht: fail-closed.
+        let (code, _) = create_character_for(
+            "/characters?realm_id=1&session_id=ok",
+            1,
+            &test_config(),
+            Some(&context),
+            &shared,
+            br#"{"name":"Alda","race":"mensch","appearance":{"gender":"weiblich","body":0,"face":0,"hair":0,"hair_color":0,"skin":0}}"#,
+        )
+        .await;
+        assert_eq!(code, 400);
+        fake.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn surname_endpoint_guards_like_creation() {
+        let body = br#"{"surname":"Eichholz"}"#;
+        // Falsches Realm → 400 (Auth noch nicht berührt).
+        assert_eq!(
+            set_surname_for("/account/surname?realm_id=2&session_id=x", 1, None, body).await,
+            (400, serde_json::json!({"error": "wrong realm"}))
+        );
+        // Session-Parameter wie bei der Anlage: 401 vor jeder Auth-Frage.
+        for target in [
+            "/account/surname?realm_id=1",
+            "/account/surname?realm_id=1&session_id=",
+            "/account/surname?realm_id=1&session_id=x&session_id=y",
+        ] {
+            assert_eq!(
+                set_surname_for(target, 1, None, body).await.0,
+                401,
+                "{target}"
+            );
+        }
+        // Ohne aktivierte Auth ist die Prüfung nicht durchführbar → 503.
+        assert_eq!(
+            set_surname_for("/account/surname?realm_id=1&session_id=x", 1, None, body)
+                .await
+                .0,
+            503
+        );
+    }
+
+    #[tokio::test]
+    async fn surname_validation_precedes_database() {
+        let (context, fake) = fake_auth_context(r#"{"valid":true,"account_id":7}"#, 3).await;
+        // Unlesbarer Body → 400.
+        assert_eq!(
+            set_surname_for(
+                "/account/surname?realm_id=1&session_id=ok",
+                1,
+                Some(&context),
+                b"kein json",
+            )
+            .await
+            .0,
+            400
+        );
+        // Ungültiger Nachname → 400 (der unerreichbare Pool würde 503
+        // antworten — 400 beweist: abgelehnt vor jedem Schreibversuch).
+        assert_eq!(
+            set_surname_for(
+                "/account/surname?realm_id=1&session_id=ok",
+                1,
+                Some(&context),
+                br#"{"surname":"x"}"#,
+            )
+            .await,
+            (400, serde_json::json!({"error": "invalid surname"}))
+        );
+        // Gültig → erreicht die DB (unerreichbarer Pool antwortet 503).
+        assert_eq!(
+            set_surname_for(
+                "/account/surname?realm_id=1&session_id=ok",
+                1,
+                Some(&context),
+                br#"{"surname":"Eichholz"}"#,
+            )
+            .await,
+            (503, serde_json::json!({"error": "database unavailable"}))
+        );
+        fake.await.unwrap();
     }
 
     #[test]

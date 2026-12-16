@@ -337,8 +337,10 @@ mod tests {
     /// wetter-Migration (027), der Briefkasten-Positions-Migration (028),
     /// der Rassetabellen-Migration mit Startwertmatrix (030) und den
     /// NPC-Verhaltens-Migrationen (031, 032), der Führungs-Spalte
-    /// `characters.handled_load` (033, `Ausruestungsfuehrung.md` §10) und
-    /// der Klassentrainer-Rolle (034, `Klassensystem.md`).
+    /// `characters.handled_load` (033, `Ausruestungsfuehrung.md` §10), der
+    /// Klassentrainer-Rolle (034, `Klassensystem.md`) und der
+    /// Charaktererstellung Stufe 2 (035,
+    /// `Charaktererstellung_und_Charakterdarstellung.md`).
     /// Nur Dateiebene — es wird keine Migration ausgeführt und keine
     /// Datenbank berührt.
     #[test]
@@ -348,11 +350,11 @@ mod tests {
         let nums: Vec<u32> = files.iter().map(|f| f.num).collect();
         assert_eq!(
             nums,
-            (1..=34).collect::<Vec<_>>(),
-            "Migrationen 001–034 lückenlos"
+            (1..=35).collect::<Vec<_>>(),
+            "Migrationen 001–035 lückenlos"
         );
         let last = files.last().expect("mindestens eine Migration");
-        assert_eq!((last.num, last.tag.as_str()), (34, "class_trainers"));
-        assert_eq!(last.file, "034_class_trainers.sql");
+        assert_eq!((last.num, last.tag.as_str()), (35, "char_creation_stage2"));
+        assert_eq!(last.file, "035_char_creation_stage2.sql");
     }
 }

@@ -97,8 +97,10 @@ Bei der Charaktererstellung wird ausschließlich der **Vorname** vergeben.
   dadurch teilen alle Charaktere eines Accounts denselben
   Nachnamen, und bei der Erstellung wird weiterhin nur der
   Vorname gewählt. Direkte Ansprache im Spiel verwendet den
-  Namen ohne Nachnamen. Für die Nachnamen existiert derzeit
-  weder Feld noch Regel.
+  Namen ohne Nachnamen. Regeln und Speicherung sind im Abschnitt
+  „Umsetzung Charaktererstellung Stufe 2 (L4)" festgelegt
+  (realmseitige Tabelle `account_surnames`, eigener Endpunkt
+  `POST /account/surname`).
 
 ### Startklasse und Startwerte bei der Erstellung
 
@@ -414,7 +416,9 @@ Abschnitt verweist darauf und wiederholt jene Tabellen nicht.
 ### (d) Keine Starter-Ausrüstung; kanonische Schreibweise der Rasse
 
 - V1 kennt keine Starter-Ausrüstung: ein neu angelegter Charakter
-  beginnt ohne Gegenstände.
+  beginnt ohne Gegenstände. (Anlage ohne Kit-Zeilen tut genau das; die
+  Mechanik für optionale Kits regelt der Abschnitt „Umsetzung
+  Charaktererstellung Stufe 2 (L4)".)
 - Beim Anlegen wird die Rasse in der kleingeschriebenen kanonischen
   Schreibweise gespeichert (`mensch`, `elf`, `andorer`; Abschnitt
   „Spielbare Rassen bei der Erstellung").
@@ -445,6 +449,12 @@ Abschnitt verweist darauf und wiederholt jene Tabellen nicht.
 - Präzisierung des Grundes: Das heißt **nicht** „keine Items in der
   Datenbank". Item-Definitionen sind vorhanden; es fehlt der
   Achsen-Content für die ausrüstbaren Definitionen.
+- Umsetzungsstand (16.12.2026): Die **Mechanik** für Start-Kits ist mit
+  L4 eingebaut (Kit-Tabelle, Start-Loader, Vergabe in der
+  Anlage-Transaktion — Abschnitt „Umsetzung Charaktererstellung Stufe 2
+  (L4)"). An dieser Offenhaltung des **Inhalts** ändert das nichts:
+  ohne vom Content-Betrieb gesetzte Achsen und Kit-Zeilen wird nichts
+  vergeben.
 
 ---
 
@@ -474,6 +484,122 @@ Der Client übermittelt keine:
 * grafischen Dateien
 
 Der Server prüft lediglich, ob die übermittelten Werte für die jeweilige Charaktererstellung gültig sind, und speichert anschließend die kanonischen Appearance-Werte beim Charakter.
+
+---
+
+## Umsetzung Charaktererstellung Stufe 2 (L4, 16.12.2026)
+
+Dieser Abschnitt regelt die drei Säulen der Stufe 2: **Nachname**
+(accountgebunden), **Appearance** (mitsamt Speicherung und Auslieferung)
+und **Startausrüstung** (Mechanik; der Inhalt bleibt die Offenhaltung
+von (j)). Bestehende bindende Abschnitte — „Vorname", „Startklasse und
+Startwerte", „(d)", „(j)" — werden nicht geändert; der Nachname-
+Nachsatz in „Vorname" verweist auf diesen Abschnitt.
+
+### Nachname (accountgebunden)
+
+- **Speicherort:** Tabelle `account_surnames (account_id INT PRIMARY
+  KEY, surname VARCHAR(32) NOT NULL, created_at)` in der Realm-Datenbank
+  (Migration `035`). Die accounts-Tabelle gehört der Auth-Datenbank und
+  wird von Realm-Seite nie geschrieben (Zuständigkeitsgrenze aus
+  `Login_Realm_Architektur.md`); damit ist der Nachname — wie die
+  Charaktere selbst — realmlokal. **Kein Seed, kein Standard.**
+- **Setzen:** ein eigener, sessiongeprüfter Endpunkt `POST
+  /account/surname` auf demselben Port und mit denselben Guards wie
+  `POST /characters` (Realm-Prüfung, genau ein `session_id`,
+  Sessionvalidierung, `account_id` ausschließlich aus der
+  Sessionprüfung). Die Charakteranlage wählt weiterhin **nur den
+  Vornamen** (bindende Regel in „Vorname"); der Body des neuen
+  Endpunkts ist `{surname}`.
+- **Regeln:** trimmen; 2 bis 16 Zeichen; Buchstaben einschließlich
+  deutscher Umlaute sowie Bindestrich — keine Ziffern, keine sonstigen
+  Sonderzeichen; reservierte Funktionsbezeichnungen (`gm`, `admin`,
+  `support`) ebenfalls abgelehnt. **Keine Eindeutigkeit** über Accounts
+  hinweg (verschiedene Accounts dürfen denselben Nachnamen führen —
+  anders als beim Vornamen).
+- **Einmalig:** je Account genau ein Nachname; ein zweites Setzen wird
+  mit `409 already_set` abgelehnt. Änderung und Löschung existieren in
+  V1 nicht. Ein Account kann characterlos ohne Nachname bleiben.
+- **Auslieferung:** `GET /characters` führt den Nachnamen additiv auf
+  (ein `LEFT JOIN`; jede Zeile der Account-Charaktere trägt denselben
+  Wert). **In-Game ändert sich nichts:** SPAWN, STATE und Chat bleiben,
+  wie in „Vorname" vorgeschrieben — direkte Ansprache verwendet den
+  Namen ohne Nachnamen.
+
+### Appearance bei Anlage, Speicherung und Auslieferung
+
+- **Anlage-Payload:** `POST /characters` akzeptiert ein **optionales**
+  Objekt `appearance` mit genau den Feldern des Abschnitts „Appearance
+  beim Erstellen": `gender`, `body`, `face`, `hair`, `hair_color`,
+  `skin`. Ist das Objekt vorhanden, müssen **alle sechs** Felder
+  vorhanden und gültig sein (ganz oder gar nicht; kein Teilersatz).
+  Fehlt das Objekt, gelten die Defaultwerte (`gender` leer, alle
+  Varianten `0`) — alte Clients bleiben gültig.
+- **Validierung (fail-closed):** `gender` ist eines der kanonischen
+  Kleinschreibwerte `male` | `female`; `body`, `face`, `hair`,
+  `hair_color`, `skin` sind ganzzahlige Varianten `0…255`
+  (technische Obergrenze; welche Variante wie aussieht, entscheidet
+  ausschließlich der Client — der Server knüpft keinerlei Bedeutung an
+  den Wert). Ein Ablehnungsgrund ist `invalid appearance` (HTTP 400).
+- **Speicherung:** Spalten in `characters` (Migration `035`): `gender
+  VARCHAR(8) NOT NULL DEFAULT ''` und `body`, `face`, `hair`,
+  `hair_color`, `skin SMALLINT NOT NULL DEFAULT 0`. Die
+  Anlage-Transaktion schreibt die Appearance-Spalten **explizit** (die
+  Werte stammen vom geprüften Client, nicht aus Spalten-Defaults);
+  an der Regel „keine vom Default zu schreibenden Massen-Spalten" für
+  die übrigen Felder ändert das nichts.
+- **Auslieferung (additiv):** `GET /characters` liefert je Charakter
+  ein verschachteltes Objekt `"appearance"` mit denselben Feldnamen
+  (Charakterauswahl); SPAWN von **Spielern** erhält dasselbe
+  verschachtelte Objekt. Der Schlüssel `face` lebt innerhalb des
+  Objekts — das bestehende SPAWN-Feld `face` auf oberster Ebene bleibt
+  die Blickrichtung und wird nicht umgedeutet. STATE bleibt rein
+  Position/Werte; WELCOME bleibt unverändert (der anlegende Client
+  kennt seine eigenen Werte). Die Übertragung bleibt **One-Way**: im
+  Spiel sendet der Client niemals Appearance zum Server.
+
+### Startausrüstung — Mechanik (Inhalt bleibt (j) vorbehalten)
+
+- **Content-Tabelle:** `character_start_kits (race VARCHAR(16) NOT
+  NULL, class VARCHAR(16) NOT NULL, item_id VARCHAR(48) NOT NULL,
+  quantity INT NOT NULL, PRIMARY KEY (race, class, item_id))` mit FK
+  `item_id → item_definitions` (ON DELETE CASCADE), Migration `035`.
+  Analog dem Händlerkatalog (Migration 022): **kein Seed** —
+  Ausrüstungs-Content und Starter-Sets pflegt der Content-Betrieb.
+  Solange keine Zeilen existieren, verhält sich die Anlage exakt wie
+  bisher ((d): keine Gegenstände).
+- **Auffinden:** Schlüssel ist `(Rasse, Anlageklasse)`. Die
+  Anlageklasse ist immer `Adventurer` („Startklasse und Startwerte"),
+  damit erreicht die Anlage in V1 ausschließlich Kits mit `class =
+  'Adventurer'`. Die Kits werden beim Start in die RAM-Kopie geladen
+  (Loader wie beim Händlerkatalog; Zeilen mit `quantity < 1` werden
+  übersprungen und protokolliert; Reihenfolge je Kit deterministisch
+  nach `item_id`). Ein Ladefehler bremst den Start.
+- **Vergabe innerhalb der bestehenden Anlage-Transaktion** (Charakter,
+  Attribute, skills-Zeile und Gegenstände gelten gemeinsam — kein
+  halb angelegter Charakter): je Stapel genau eine
+  `item_instances`-Zeile über denselben Schreibpfad, den auch das
+  Speichern von Inventaren nutzt (Instanz-UUID aus demselben Laufzeit-
+  Generator; `count ≤ max_stack` der Definition — größere Mengen
+  werden in mehrere Stapel geteilt; Haltbarkeit ungesetzt; Bindung
+  frei handelbar; Modifikatoren neutral) + lückenlose Slotvergabe
+  `0…` in `character_inventory` bis zur Basis-Slot-Zahl der
+  Konfiguration.
+- **Fail-soft wie beim Händlerangebot:** eine Kit-Zeile, deren
+  Item-Definition nicht im RAM-Katalog liegt, wird übersprungen und
+  protokolliert; Stapel, die über die Basis-Slots hinausgehen, werden
+  nicht vergeben (protokolliert). Die Anlage gelingt in beiden Fällen.
+  Schlägt ein DB-Schreibvorgang fehl, verwirft die Transaktion
+  alles.
+
+### Offen (nach L4)
+
+- **Content** (kein Serverthema): ausrüstbare Item-Definitionen mit
+  gesetzten Achsen und die Kit-Zeilen selbst — Vorbehalt von (j)
+  bleibt bis dahin inhaltlich wirksam.
+- Nachname-Änderung/-Löschung; realmübergreifender Nachname (das
+  fiele in die Auth-Datenbank und ist in V1 nicht vorgesehen).
+- Client-Oberflächen für Nachname und Appearance-Auswahl.
 
 ---
 

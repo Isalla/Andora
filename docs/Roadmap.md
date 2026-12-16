@@ -43,7 +43,7 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
   Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
 
-Suite-Maßstab: Realm offline **1149/1149** grün (Stand Eintrag 30).
+Suite-Maßstab: Realm offline **1160/1160** grün (Stand Eintrag 31).
 
 ## 2. Was fehlt (Lückenkarte aus den Dokus)
 
@@ -52,7 +52,7 @@ Suite-Maßstab: Realm offline **1149/1149** grün (Stand Eintrag 30).
 | L1 | ~~rassische Startattribut-Verteilung~~ — **umgesetzt** (Eintrag 22): Migration 030 seeded die Matrix aus `Attribute_und_Regeneration.md` §2 wortgleich, die Charakteranlage liest sie über die RAM-Kopie `world.race_start_attributes` (`db::load_race_start_attributes` → `start_attributes_from`, geprüfter Test) | `Attribute_und_Regeneration.md` §2 | ✓ |
 | L2 | ~~A1 geführte Last~~ — **umgesetzt** (Eintrag 29, 15.12.): Wechselabsicht C2S 24 + S2C 28, 2-s-Wechselzeit (flüchtig), Einstiegssperre, Wirksamkeitsfilter in `combat/equip.rs` (Invariante §3 gilt jetzt), Referenz in `characters.handled_load` (Migration 033, Spool-Pfad); Umsetzung in `Ausruestungsfuehrung.md` §10 | `Ausruestungsfuehrung.md` §2/§5/§10 | ✓ |
 | L3 | ~~Klassenwechsel per Trainer~~ — **Trainerpfad umgesetzt** (Eintrag 30, 15.12.): Rolle `npc_class_trainers` (Migration 034) + NPC_TALK-Aktionen `class_offers`/`class_choose` (Regeln unverändert in `try_class_choice`, Persistenz über Spool; `Klassensystem.md` „Umsetzung Klassentrainer“). **Offen** bleiben Fraktions-/Zonensystem (Hook `faction_transition`) und Unterklassen | `Projekt-Status.md` 5, `Klassensystem.md` | ✓ (Trainer) |
-| L4 | Charaktererstellung Stufe 2: Nachname accountgebunden, Startgegenstände je Rasse/Klasse, Appearance | `Projekt-Status.md` 22 | M |
+| L4 | ~~Charaktererstellung Stufe 2~~ — **umgesetzt** (Eintrag 31, 16.12.): Nachname `account_surnames` (Migration 035, einmalig, Endpunkt `POST /account/surname`) + Appearance (sechs Spalten, optionales Anlage-Objekt, SPAWN additiv) + Start-Kit-Mechanik `character_start_kits` (**ohne Seed** — Content offen, Festlegung (j)) | `Projekt-Status.md` 22 | ✓ |
 | L5 | Kampflücken: SkillDefense/Set-Boni ohne spezifiziertes Item-Feld; `resistances` ohne Verbraucher (keine Elementschadensarten); Cleanse/Dispell/Claim offen | `Ausruestungsfuehrung.md` §9.4, `Kampfsystem.md` (V3-Ausnahmen) | M–L |
 | L6 | Quest-Kette ganz zumachen: 18b Persistenzfreigabe, 18e dynamische/Gruppen-/Gildenquests (nur Konzept) | `Projekt-Status.md` 18 | M |
 | L7 | Mail-System: Integration teilweise verifiziert, Freigabe ausstehend | `Projekt-Status.md` 18g | S–M |
@@ -80,8 +80,8 @@ in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
    Ausrüstungspipeline komplett (§3-Invariante gilt jetzt).
 3. **L3 Klassenwechsel + Trainer** — ✓ Trainerpfad umgesetzt 15.12. (Eintrag 30);
    Fraktions-/Zonensystem bleibt eigener Punkt (Hook steht).
-4. L4 Charaktererstellung Stufe 2 (Nachname, Start Items je Rasse/Klasse — setzt L1
-   voraus, damit die Werte beim Anlegen stimmen).
+4. **L4 Charaktererstellung Stufe 2** — ✓ umgesetzt 16.12. (Eintrag 31); setzt L1
+   voraus (Werte beim Anlegen). Kit-Content bleibt eigener Schritt (Festlegung (j)).
 5. L5 Kampf-Lücken — zuerst Doku (Elementschaden + Widerstände, SkillDefense-
    Itemfeld, Set-Boni), dann Code.
 
