@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Andora Tileset – Versionsvergleich (64 vs 32, eckig vs Iso)</title>
+<style>
+  :root { --bg:#f7f1e0; --ink:#4a3626; --card:#fffdf6; --accent:#b56a3a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 26px 8px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { opacity:.75; }
+  nav { position:sticky; top:0; z-index:9; background:var(--bg); padding:10px 26px; border-bottom:2px solid #d9c9a3; }
+  nav button { font-size:15px; padding:7px 14px; margin-right:8px; border:2px solid var(--accent); background:var(--card); color:var(--ink); border-radius:8px; cursor:pointer; }
+  nav button.on { background:var(--accent); color:#fff; }
+  section { display:none; padding:16px 26px 40px; }
+  section.on { display:block; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(430px,1fr)); gap:18px; }
+  .card { background:var(--card); border:2px solid #d9c9a3; border-radius:12px; padding:12px 14px; }
+  .card h3 { margin:0 0 6px; font-size:17px; }
+  .card .meta { font-size:12.5px; opacity:.8; margin-bottom:8px; }
+  .imgbox { overflow:auto; max-height:420px; border:1px solid #cbb891; border-radius:8px; background:repeating-conic-gradient(#e8dfc8 0 25%, #f6efdd 0 50%) 0 0/24px 24px; }
+  .imgbox img { display:block; image-rendering:pixelated; }
+  .toolbar { margin:10px 0; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .toolbar label { font-size:14px; }
+  select, .toolbar button { font-size:14px; padding:5px 10px; border:2px solid var(--accent); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; }
+  canvas { image-rendering:pixelated; border:2px solid #cbb891; border-radius:8px; background:#fffdf6; cursor:crosshair; touch-action:none; }
+  table { border-collapse:collapse; font-size:14px; }
+  td,th { border:1px solid #cbb891; padding:6px 10px; text-align:left; }
+  th { background:#f1e6cc; }
+  .ok { color:#2c7a3f; font-weight:600; } .no { color:#a33; font-weight:600; }
+  .hint { font-size:13px; opacity:.8; }
+  #statusline { font-size:13px; margin-left:8px; font-family:monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Andora-Dorf Tileset &nbsp;·&nbsp; Versionsvergleich</h1>
+  <div class="sub">Zielhardware Raspberry&nbsp;Pi 3–5 · Godot&nbsp;3 (GLES2) · alle Bilder lokal, keine Internetverbindung nötig</div>
+</header>
+<nav>
+  <button data-tab="t0" class="on">Entscheidungs-Hilfe</button>
+  <button data-tab="t1">Galerien 64px</button>
+  <button data-tab="t2">Galerien 32px</button>
+  <button data-tab="t3">Live-Malen (Test)</button>
+  <button data-tab="t4">3D-Look + Häuser</button>
+</nav>
+
+<section id="t0" class="on">
+  <div class="card" style="margin-bottom:16px">
+    <h3>Faktencheck Raspberry Pi &amp; Godot 3</h3>
+    <table>
+      <tr><th>Punkt</th><th>Befund</th></tr>
+      <tr><td>Pi 3 (GLES 2.0)</td><td class="ok">Unterstützt – Projekt fährt bereits <code>driver_name="GLES2"</code> (Godot 3)</td></tr>
+      <tr><td>Textur-Speicher</td><td class="ok">Kein Engpass: gesamtes 64px-Set &lt; 5 MB; mit ETC1-Kompression (ist aktiv) ≈ 1/6 davon</td></tr>
+      <tr><td>Wahrer Flaschenhals</td><td>Fillrate → kleine interne Auflösung (z.B. 480×270–640×360) + Integer-Stretch ist wichtiger als Kachelgröße</td></tr>
+      <tr><td>Iso-Seitenverhältnis</td><td>Immer 2:1 → bei 32px Raster: <b>32×16</b> (wie vermutet)</td></tr>
+      <tr><td>Detailgrenze</td><td class="no">Bei 32×16-Iso-Rauten werden wellige Ränder zu Treppenstufen (siehe Galerie) – Rauten ab 48×24/64×32 bleiben rund</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>Empfehlung</h3>
+    <p><b>Top-Down (quadratisch):</b> 32×32 funktioniert gut (siehe Galerie) – Blob47-Wege bleiben lesbar, Bäume als 32×48-Sprites darüber.</p>
+    <p><b>Iso:</b> 32×16 ist machbar, aber sichtbar kantiger als 64×32. Kompromiss: <b>48×24 oder 64×32 Iso beibehalten</b> – Speicherbedarf ist auch auf dem Pi 3 unkritisch (Fillrate: Iso-Kacheln sind halb so hoch wie breit, kosten also weniger Pixel als sie suggerieren).</p>
+    <p class="hint">Tipp: Im Tab „Live-Malen" kannst du alle vier Modi direkt vergleichen, indem du mit gedrückter Maustaste Wege malst. Rechte Maustaste entfernt Material.</p>
+  </div>
+</section>
+
+<section id="t1">
+  <div class="toolbar"><label>Zoom: <input id="z1" type="range" min="1" max="6" value="2" style="width:160px"></label></div>
+  <div class="grid" id="g1"></div>
+</section>
+
+<section id="t2">
+  <div class="toolbar"><label>Zoom: <input id="z2" type="range" min="1" max="10" value="4" style="width:160px"></label></div>
+  <div class="grid" id="g2"></div>
+</section>
+
+<section id="t4">
+  <div class="toolbar"><label>Zoom: <input id="z3" type="range" min="1" max="4" value="1" style="width:160px"></label>
+  <span class="hint">3D-Platten-Look: Gras/Weg/Ufer als leicht erhöhte Platten mit sichtbarer Seitenkante; Häuser als Freisteller-Sprites (Y-sortiert).</span></div>
+  <div class="grid" id="g3"></div>
+</section>
+
+<section id="t3">
+  <div class="toolbar">
+    <label>Modus
+      <select id="mode">
+        <option value="s64">quadratisch 64×64</option>
+        <option value="s32">quadratisch 32×32</option>
+        <option value="i64">Iso 64×32</option>
+        <option value="i64d">Iso 64×32 · 3D-Platten-Look</option>
+        <option value="i32">Iso 32×16</option>
+      </select>
+    </label>
+    <label>Pinsel
+      <select id="brush">
+        <option value="dirt">Erde (Weg)</option>
+        <option value="water">Wasser (Teich)</option>
+        <option value="erase">Entfernen</option>
+      </select>
+    </label>
+    <button id="clr">Feld leeren</button>
+    <button id="prefill">Dorf-Beispiel</button>
+    <span id="statusline"></span>
+  </div>
+  <div class="hint" style="margin-bottom:8px">Linke Maustaste malen · rechte Maustaste löschen · Blob47: Ränder/Ecken ergänzt die Regel automatisch (Gottes-3 „3x3 minimal" identisch zur Engine)</div>
+  <div class="imgbox" style="max-height:none"><canvas id="cv" width="1200" height="760"></canvas></div>
+</section>
+
+<script>
+"use strict";
+// ---- Kanonische Blob47-Reihenfolge (identisch in allen 6 Atlas-Dateien) ----
+const ORDER = [0,1,4,5,7,16,17,20,21,23,28,29,31,64,65,68,69,71,80,81,84,85,87,92,93,95,112,113,116,117,119,124,125,127,193,197,199,209,213,215,221,223,241,245,247,253,255];
+const IDX = {}; ORDER.forEach((b,i)=>IDX[b]=i);
+const N=1,NO=2,O=4,SO=8,S=16,SW=32,W=64,NW=128;
+function canon(b){
+  let s=b&(N|O|S|W);
+  if((b&NO)&&(b&N)&&(b&O)) s|=NO;
+  if((b&SO)&&(b&O)&&(b&S)) s|=SO;
+  if((b&SW)&&(b&S)&&(b&W)) s|=SW;
+  if((b&NW)&&(b&N)&&(b&W)) s|=NW;
+  return s;
+}
+
+// ---- Galerie-Inhalte ----
+const GAL = {
+ g1:[["autotile47/blob47_demo_wege.png","Wege+Teich Blob47 (eckig, 64px)","Nur gemalt – Kanten automatisch"],
+     ["andora_anime_demo_dorf.png","Dorf-Demo (eckig, 64px)","Layout aus tc_world.gd, klassisches Autotile-Set"],
+     ["iso/andora_anime_iso_demo.png","Dorf-Demo Iso (64×32)","2:1-Rauten, Übergänge aus Scher-Pipeline"],
+     ["iso/blob47_demo_wege_iso.png","Wege+Teich Blob47 Iso (64×32)"],
+     ["autotile47/dirt_blob47_vorschau.png","Atlas dirt Blob47 64px","47 Kacheln, beschriftet"],
+     ["andora_anime_tiles_vorschau.png","Atlas eckig 64px","Kanten/Ecken/Klippen, beschriftet"]],
+ g2:[["small32/village_demo_32.png","Dorf-Demo (eckig, 32px)","Platz/Weg/Teich + Bäume halbiert"],
+     ["small32/iso/village_demo_iso32.png","Dorf-Demo Iso (32×16)","Beachte die Kantigkeit der Raute"],
+     ["small32/iso/iso32_tiles.png","Iso-Basis + Klippen 32px","grass/dirt/water/rock, cliff_w/s/e"],
+     ["small32/dirt_blob47_32.png","Atlas dirt Blob47 32px","47 Kacheln (unbeschriftet, gleiche Reihenfolge wie 64px)"],
+     ["autotile47/blob47_demo_wege.png","Referenz: gleiche Demo in 64px","1:1-Gegenstück zum Vergleich"]]
+};
+function buildGallery(el, arr, zoomEl){
+  el.innerHTML = arr.map(([src,title,meta])=>
+    `<div class="card"><h3>${title}</h3><div class="meta">${meta||""}</div>
+     <div class="imgbox"><img src="${src}" style="width:auto" data-w></div></div>`).join("");
+  const apply=()=>el.querySelectorAll("img").forEach(im=>im.style.width=(im.naturalWidth*zoomEl.value)+"px");
+  zoomEl.oninput=apply;
+  el.querySelectorAll("img").forEach(im=>{ if(im.complete&&im.naturalWidth) im.style.width=(im.naturalWidth*zoomEl.value)+"px"; else im.onload=apply; });
+  setTimeout(apply,300); setTimeout(apply,1200);
+}
+buildGallery(document.getElementById("g1"), GAL.g1, document.getElementById("z1"));
+buildGallery(document.getElementById("g2"), GAL.g2, document.getElementById("z2"));
+const GAL3 = [
+  ["iso/andora_iso_demo_3d.png","Dorf im 3D-Platten-Look (Iso 64×32)","Mit Häusern: Cottage, Taverne, Steinhaus, Marktstand"],
+  ["iso/andora_anime_iso_demo.png","Referenz: flacher Iso-Look","Alles wie bisher ohne Seitenkanten"],
+  ["iso/houses/houses_sheet.png","Haus-/Stall-Sprites (Freisteller)","Anker unten-Mitte, Schlagschatten oval"],
+  ["iso/iso3d_blob47_tiles.png","3D-Blob47-Atlasse","oben dirt, unten water, je 47 Kacheln 64×32"],
+  ["iso/andora_iso_demo_3d.png","Nochmal zum Hineinzoomen","Seitenkanten + Überhang-Lippe an allen Graskanten"]
+];
+buildGallery(document.getElementById("g3"), GAL3, document.getElementById("z3"));
+
+// ---- Live-Editor ----
+const MODES = {
+  s64:{cw:64,ch:64,iso:false,grass:"html_assets/grass64.png",dirt:"autotile47/dirt_blob47_64.png",water:"autotile47/water_blob47_64.png"},
+  s32:{cw:32,ch:32,iso:false,grass:"html_assets/grass32.png",dirt:"small32/dirt_blob47_32.png",water:"small32/water_blob47_32.png"},
+  i64:{cw:64,ch:32,iso:true, grass:"html_assets/grass_iso64.png",dirt:"html_assets/dirt_blob47_iso64_t.png",water:"html_assets/water_blob47_iso64_t.png"},
+  i64d:{cw:64,ch:32,iso:true, grass:"html_assets/grass_iso64.png",dirt:"html_assets/iso3d/dirt_blob47_iso3d.png",water:"html_assets/iso3d/water_blob47_iso3d.png"},
+  i32:{cw:32,ch:16,iso:true, grass:"html_assets/grass_iso32.png",dirt:"html_assets/dirt_blob47_iso32_t.png",water:"html_assets/water_blob47_iso32_t.png"}
+};
+const GW=24, GH=16, COLS=6;
+const cv=document.getElementById("cv"), ctx=cv.getContext("2d");
+ctx.imageSmoothingEnabled=false;
+let M, sheets={}, grassImg=null, cells=new Map(), painting=false, wantMode="i32";
+
+function loadImg(src){ return new Promise(res=>{ const im=new Image(); im.onload=()=>res(im); im.src=src; }); }
+async function setup(mode){
+  M=MODES[mode];
+  grassImg=await loadImg(M.grass);
+  sheets.dirt=await loadImg(M.dirt);
+  sheets.water=await loadImg(M.water);
+  if(M.iso){ cv.width=(GW+GH)*M.cw/2; cv.height=(GW+GH)*M.ch/2; }
+  else { cv.width=GW*M.cw; cv.height=GH*M.ch; }
+  ctx.imageSmoothingEnabled=false;
+  redraw();
+}
+function bits(x,y,src){
+  let b=0;
+  if(cells.has(x+","+(y-1)+","+src))b|=N;
+  if(cells.has((x+1)+","+(y-1)+","+src))b|=NO;
+  if(cells.has((x+1)+","+y+","+src))b|=O;
+  if(cells.has((x+1)+","+(y+1)+","+src))b|=SO;
+  if(cells.has(x+","+(y+1)+","+src))b|=S;
+  if(cells.has((x-1)+","+(y+1)+","+src))b|=SW;
+  if(cells.has((x-1)+","+y+","+src))b|=W;
+  if(cells.has((x-1)+","+(y-1)+","+src))b|=NW;
+  return canon(b);
+}
+function cellRect(x,y){
+  if(M.iso){
+    const off=(GH-1)*M.cw/2;
+    return [ (x-y)*M.cw/2+off, (x+y)*M.ch/2 ];
+  }
+  return [x*M.cw, y*M.ch];
+}
+function drawCell(x,y){
+  const [px,py]=cellRect(x,y);
+  if(M.iso){ ctx.drawImage(grassImg,px,py,M.cw,M.ch); }
+  else ctx.drawImage(grassImg,px,py,M.cw,M.ch);
+  for(const src of ["water","dirt"]){        // dirt zuletzt oben wie in den Demos
+    if(!cells.has(x+","+y+","+src)) continue;
+    const i=IDX[bits(x,y,src)], sh=sheets[src];
+    ctx.drawImage(sh,(i%COLS)*M.cw,Math.floor(i/COLS)*M.ch,M.cw,M.ch,px,py,M.cw,M.ch);
+  }
+}
+function redraw(){
+  ctx.fillStyle="#fffdf6"; ctx.fillRect(0,0,cv.width,cv.height);
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++)drawCell(x,y);
+}
+function neigh(x,y){ return [[x,y],[x-1,y],[x+1,y],[x,y-1],[x,y+1],[x-1,y-1],[x+1,y-1],[x-1,y+1],[x+1,y+1]]; }
+function paintAt(mx,my,erase){
+  let x,y;
+  if(M.iso){
+    const off=(GH-1)*M.cw/2;
+    const a=(mx-off)/(M.cw/2), b=my/(M.ch/2);
+    x=Math.floor((a+b)/2); y=Math.floor((b-a)/2);
+  } else { x=Math.floor(mx/M.cw); y=Math.floor(my/M.ch); }
+  if(x<0||y<0||x>=GW||y>=GH) return;
+  const src=document.getElementById("brush").value;
+  const key=x+","+y;
+  let changed=false;
+  if(erase||src==="erase"){ if(cells.delete(key+","+ "dirt"))changed=true; if(cells.delete(key+","+"water"))changed=true; }
+  else {
+    const had=cells.get(key+",dirt")||cells.get(key+",water");
+    for(const s of ["dirt","water"]) cells.delete(key+","+s);
+    cells.set(key+","+src,true); changed=true;
+  }
+  if(changed) for(const [nx,ny] of neigh(x,y)) if(nx>=0&&ny>=0&&nx<GW&&ny<GH) drawCell(nx,ny);
+  status(x,y,src);
+}
+function status(x,y,src){
+  const el=document.getElementById("statusline");
+  const cx=Math.max(0,Math.min(GW-1,x)), cy=Math.max(0,Math.min(GH-1,y));
+  const s=src==="erase"||!src?"dirt":src;
+  const b=bits(cx,cy,s);
+  el.textContent=`zelle ${cx},${cy} maske=${b} kachel=${IDX[b]}`;
+}
+function toLocal(e){
+  const r=cv.getBoundingClientRect();
+  return [ (e.clientX-r.left)*cv.width/r.width, (e.clientY-r.top)*cv.height/r.height ];
+}
+cv.addEventListener("pointerdown",e=>{painting=true; const[mx,my]=toLocal(e); paintAt(mx,my,e.button===2); e.preventDefault(); cv.setPointerCapture(e.pointerId);});
+cv.addEventListener("pointermove",e=>{ if(painting){const[mx,my]=toLocal(e); paintAt(mx,my,e.buttons===2);} });
+window.addEventListener("pointerup",()=>painting=false);
+cv.addEventListener("contextmenu",e=>e.preventDefault());
+document.getElementById("clr").onclick=()=>{cells.clear();redraw();};
+document.getElementById("prefill").onclick=()=>{
+  cells.clear();
+  for(let x=2;x<17;x++)for(let y=3;y<12;y++)cells.set(x+","+y+",dirt",true);
+  for(let x=17;x<23;x++)cells.set(x+","+7+",dirt",true);
+  for(let x=5;x<9;x++)for(let y=1;y<3;y++)cells.set(x+","+y+",water",true);
+  redraw();
+};
+document.getElementById("mode").onchange=async e=>{
+  const keep=[...cells]; await setup(e.target.value);
+  cells=new Map(keep); redraw();
+};
+document.getElementById("mode").value="i64d";
+setup("i64d");
+
+// ---- Tabs ----
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.tab));
+});
+</script>
+</body>
+</html>

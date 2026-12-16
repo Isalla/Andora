@@ -375,7 +375,13 @@ Biome-Toolkit ohne neue Bauteil-Arten.
 ## 8. Abgrenzung
 
 * Kein Parallax, keine Panorama-Ebenen (`Assetplanung_Testszene.md` §1).
-* Envato-Vorschauen bleiben Look-Referenz, nie Liefermaterial (§1 Rand).
+* Envato-Vorschauen bleiben Look-/Geometrie-Referenz, nie Liefermaterial
+  (§1 Rand). Geometrie-Vorlage für Kanten und Übergänge ist die Iso-Tafel
+  `demo_scr.jpg` („Isometric Game Maps"); ein „Andora-Starter-Pack", wie es die
+  Assetplanung am 14.12. vermutete, existiert nicht — Befund und Begründung in
+  `Assetplanung_Testszene.md` §5 A (16.12.).
+* Der Output ist versionierter Bestand: `testclient/art/` ist seit 16.12. per
+  `.gitignore`-Ausnahme im Repo (§7 Lieferweg, `Assetplanung_Testszene.md` §5 D).
 * Client-Renderer (Godot-3-Iso-Map) und Editor-Maloberfläche sind eigene
   Themen; hier entsteht nur das **Asset-Material** (Atlas, Raster, Übergänge).
 * Animationen (Wasser 3 Frames, Blätter-Wiegen) folgen als eigener Schritt,

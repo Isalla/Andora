@@ -66,9 +66,13 @@ Suite-Maßstab: Realm offline **1224/1224** grün (Stand Eintrag 37).
 | L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a — **Sammelliste steht: `Abnahmen_und_Sichtests.md`** (alle offenen Sichtests, Vorbereitung, Erwartung; Vorbedingungen dort Abschnitt 3) | `Projekt-Status.md`, `Abnahmen_und_Sichtests.md` | S |
 | L15 | Voice, Telemetrie-Implementierung, Wetter V1.1-Offene-Punkte | `Projekt-Status.md` 7, `Telemetrie_und_Analyse.md`, `ANDORA-WEATHER_V1.md` | später |
 
-Offene Entscheidungen (keine Arbeit, nur Antwort nötig): `Assetplanung_Testszene.md` §5
-Fragen A–D (Starter-Pack-Geometrie, Icon-Beschaffung, Lieferreihenfolge,
-`.tmp`→`testclient/art/`-Backup).
+Entschiedene Asset-Fragen (Nutzer, 16.12.): `Assetplanung_Testszene.md` §5 —
+A Geometrie-Vorlage (Befund: ein „Andora-Starter-Pack" existiert nicht, Vorlage
+ist die Iso-Tafel `demo_scr.jpg`), B Icons selbst über den eigenen ComfyUI,
+C Reihenfolge (Block 1 Iso-Terrain + Objekt-Sprites, Block 2 Icons + NPC),
+D Artefakte ins Repo (`testclient/art/` per `.gitignore`-Ausnahme versioniert).
+Offen bleibt die Serverseite von L11/L12; die Pi- und Sichtest-Punkte stehen
+gebündelt in `Abnahmen_und_Sichtests.md` (L14).
 
 ## 3. Die Reihenfolge
 

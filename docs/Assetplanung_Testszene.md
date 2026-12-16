@@ -1,8 +1,8 @@
 # Andora – Assetplanung Testszene (Referenzbilder → Assetklassen)
 
-**Status: Konzept (14.12.2026). Das Grundprinzip ist gesetzt: Die Welt wird aus
-Kacheln/Tilesets gebaut, kein Parallax (§1). Umsetzung der Assetlieferung erst
-nach Freigabe der offenen Fragen in §5.**
+**Status: Freigegeben (Nutzer, 16.12.2026, §5). Das Grundprinzip ist gesetzt:
+Die Welt wird aus Kacheln/Tilesets gebaut, kein Parallax (§1). Umsetzung läuft
+in zwei Blöcken (§5 C); Frage A ist mit Befund beantwortet (§5 A).**
 Grundlage: die Referenzbild-Auslage in `.tmp/pimmo/anime-scene/` (14.12.2026),
 der Art-Bestand in `testclient/art/` und die festen Entscheidungen aus
 `testclient/art/tileset/STATUS.md` (12.11.2026). Stil-Obergrenze bleibt
@@ -29,13 +29,16 @@ Die Auslage definiert drei getrennte Ebenen – sie sind **nicht** austauschbar:
    Augen, cineastisches Licht, gemalte Hintergründe; In-Game-Welt =
    schlanke Figuren auf detailreicher, handgezeichneter 2D-Kachelwelt
    (Stimmungsbild-Panels 1 und 5: Porträt groß, Spielfigur klein).
-2. **Iso-Ansicht** (`demo_vci.jpg`, „Andora Isometric Starter Tileset"):
-   Raster **64×32 px (2:1-Raute)**, Terrain-Klassen Gras, Erde/Pfad, Stein,
-   Wasser, Sand, Fels — jeweils **Base + Übergänge**; Wasser/Felsklippen mit
-   Seitenwänden (Erhöhung). Gebäude, Türme/Brunnen, Bäume, Büsche, Zäune und
-   Schilder sind **Einzel-Sprites, keine Kacheln** (Deckblatt sagt es
-   ausdrücklich). Das bestätigt und ergänzt die bestehende Entscheidung
-   „Iso endgültig 64×32" (STATUS.md §0.2).
+2. **Iso-Ansicht** (`demo_scr.jpg`, „Isometric Game Maps" — **16.12.
+   korrigiert**, siehe §5 A): das echtes Iso-Raster in 2:1-Proportion ist hier
+   die **Geometrie-Vorlage** für Grundrisse, Kantengrad und Seitenwände.
+   Terrain-Klassen Gras, Erde/Pfad, Stein, Wasser, Sand, Fels — jeweils
+   **Base + Übergänge**; Wasser/Felsklippen mit Seitenwänden (Erhöhung).
+   Gebäude, Türme/Brunnen, Bäume, Büsche, Zäune und Schilder sind
+   **Einzel-Sprites, keine Kacheln** (eigene Regel aus §1, kein Deckblatt-Zitat).
+   Das bestätigt und ergänzt die bestehende Entscheidung „Iso endgültig 64×32"
+   (STATUS.md §0.2). `demo_vci.jpg` ist dagegen eine **Icon-Tafel**
+   („Village Craft Icons", 100 Icons 256×256) und gehört zu Ebene 3.
 3. **Ressourcen-Icons** (`Preview_ava.jpg`, `demo_11/2/5/7/8/bb/vci`, Envato-Sets):
    Item-Icons **256×256 px**, gezeichnet, leicht glänzend, einheitlicher
    Lichteinfall oben-links, freigestellt. Abgedeckte Familien: Erze/Balken/
@@ -45,10 +48,12 @@ Die Auslage definiert drei getrennte Ebenen – sie sind **nicht** austauschbar:
 
 > **Rechtlicher Rand (verbindlich):** die `demo_*`/`Preview_ava`-Bildtafeln
 > sind **Wasserzeichen-Vorschauen kommerzieller Envato-Sets**. Sie sind als
-> **Look-Referenz** abgelegt, nicht als Liefermaterial — kein Pixel daraus
-> darf ins Spiel. Das `demo_vci`-Deckblatt bewirbt zusätzlich ein
-> „Starter-Pack" mit „Free for personal and Andora project use"; ob dieses
-> konkret bezogen wird, entscheidet der Nutzer (§5 Frage A).
+> **Look- und Geometrie-Referenz** abgelegt, nicht als Liefermaterial — kein
+> Pixel daraus darf ins Spiel. Ein „Starter-Pack" mit einer
+> „free … Andora project use"-Formel ist auf **keiner** Tafel belegt und liegt
+> in keinem Projektordner (§5 A): ohne tatsächlich bezogenes Paket gibt es kein
+> externes Kachelmaterial, das übernommen werden dürfte — gebaut wird aus der
+> eigenen Tilefabrik (§2, `Tilefabrik.md`).
 
 ## 2. Was bereits besteht (Bestand, gitig-nach `testclient/`-Ignorierung)
 
@@ -98,23 +103,43 @@ Ikon-Umfang für die Testszene orientiert sich an den bestehenden Dev-Items
 Standard-Beute (`wolf_hide`, `wolf_meat`, `boar_tusk`) — dieselben Namen wie
 in `item_definitions`, Icon-Pfad folgt späterem `item_properties`-Beschluss.
 
-## 5. Entscheidungen vor der Umsetzung (bitte freigeben)
+## 5. Entscheidungen (Nutzer, 16.12.2026)
 
-* **A — Geometrie-Vorlage:** das beworbene „Andora-Starter-Pack"
-  (`demo_vci`, Lizenz ausdrücklich „free … Andora project use") als
-  **Kanten-/Übergangs-Vorlage** nutzen (Kachelformen nachbauen, Textur
-  selbst zeichnen) — oder ohne Vorlage rein auf Basis des bestehenden
-  Iso-Grundsatzes arbeiten?
-* **B — Icon-Lieferweg:** Icons selbst generieren (ComfyUI/arc, Look gemäß
-  §1.3) — die Envato-Sets bleiben reine Optik-Referenz. (Empfohlen; Kauf
-  externer Sets wäre eine Beschaffungsentscheidung des Nutzers.)
-* **C — Reihenfolge:** erster Lieferblock = Iso-Terrain-Komplettierung
-  (Sand, Wasserfall, Übergänge) + Objekt-Sprites in Referenz-Perspektive;
-  Icons und NPC-Sprites zweiter Block. Einverstanden?
-* **D — Ablage:** Ergebnisse wandern aus `.tmp/pimmo/anime-scene/` bewusst in
-  den Bestand (`testclient/art/…`); da `testclient/` gitig ist, bleibt
-  wie bisher gesondert zu entscheiden, ob Artefakte ins Repo sollen
-  (STATUS.md warnt bereits davor).
+* **A — Geometrie-Vorlage: „das Starter-Pack nehmen" — Befund: ein solches
+  Pack gibt es nicht.** Beim Nachprüfen (16.12.) ist `demo_vci.jpg` **kein**
+  Tileset-Deckblatt, sondern die Envato-Werbetafel **„Village Craft Icons"**
+  (Titelzeile „100 icons — 256x256 pixels size"): eine Iso-Dorf-Illustration
+  über Icon-Rastern. Kein Kachelraster mit Grund-/Kant-/Eck-Kacheln, kein
+  Lizenztext, kein Andora-Bezug ist auf der Tafel sichtbar; die frühere
+  Lesart in §1.2 und im Rechtsrand war **nicht belegt** (beides korrigiert).
+  Eine Suche nach einem bezogenen Paket ergab nichts (`pimmo/`, `.share/`,
+  `.tmp/pimmo/` — nur die Wasserzeichen-Vorschauen in
+  `.tmp/pimmo/anime-scene/`, keine Archiv-/Lizenzdatei).
+  **Ausführung deshalb:** Geometrie-Vorlage ist `demo_scr.jpg` (echtes
+  Iso-Raster) als **abmesste Kantenvorlage** — Kachelformen werden nachgebaut,
+  die Textur zeichnet die Tilefabrik selbst; kein Pixel wird übernommen
+  (Rechtsrand). **Falls das echte Starter-Pack später vorliegt:** ablegen unter
+  `.share/referenz/starterpack/` (Lesen nur für Mensch/Agent, kein Lade-Pfad),
+  dann ersetzt es `demo_scr.jpg` in dieser Rolle.
+* **B — Icon-Lieferweg: selbst generieren, über unseren ComfyUI.** Bestätigt
+  und machbar: der Server ist erreichbar (`192.168.1.70:8188`, HTTP 200,
+  16.12. geprüft; `Tilefabrik.md` §3), `stil_icon` und `[icon.*]` in
+  `tools/tilefabrik/specs/andora.toml` sowie der Icon-Zweig der Fabrik
+  (`build_sprites(..., "icons", 256)`) bestehen bereits. Die Envato-Icon-Sets
+  (`demo_11`, `demo_vci`, `Preview_ava`, …) bleiben reine Optik-Referenz.
+* **C — Reihenfolge: bestätigt.** **Block 1** = Iso-Terrain-Komplettierung
+  (Sand, Wasserfall, fehlende Übergänge) **und** Objekt-Sprites in
+  Referenz-Perspektive. **Block 2** = Item-Icons (256×256, Familien nach §1.3)
+  und NPC-Sprites.
+* **D — Ablage: die Artefakte kommen ins Repo.** `testclient/` war bisher als
+  Ganzes ignoriert, deshalb ist die Ausnahme in `.gitignore` jetzt
+  `/testclient/*` + `!/testclient/art` (Git kann kein Kind wieder aufnehmen,
+  solange das Elternverzeichnis selbst ignoriert ist). Versioniert ist damit
+  der Art-Bestand `testclient/art/` (Atlas-/Sprite-PNGs, `README.md`,
+  `STATUS.md`, die Archiv-Skripte unter `art/tileset/src/`); Godot-
+  `.import`-Dateien bleiben durch die globale Regel `*.import` draußen.
+  Neue Lieferungen: aus `.tmp/pimmo/<aufgabe>/` bewusst hierher kopieren.
+  Die STATUS.md-Warnung („Entscheidung offen") ist damit erledigt.
 
 ## 6. Nicht Teil dieses Konzepts
 
