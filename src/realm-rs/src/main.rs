@@ -17,6 +17,7 @@ mod db;
 mod group;
 mod handlers;
 mod health;
+mod i18n;
 mod inventory;
 mod inventory_actions;
 mod item;
@@ -103,6 +104,19 @@ async fn apply_drain_tick_status(
 async fn async_main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let cfg = Arc::new(config::load_config(&config::config_path(&args))?);
+
+    // i18n-Key-Resolver (i18n/README.md „Serverseitige Systemzeilen"): der Realm
+    // lädt NUR den Master `en.json` und ist damit autoritativ darüber, WELCHER
+    // Key in eine Spielermeldung gehört — übersetzt wird beim Client. VOR der
+    // Datenbank und vor jedem Spieler, damit ein kaputter Katalog nie ein
+    // laufendes Spiel beeinträchtigt. Leeres `I18N_ROOT` → Resolver inaktiv
+    // (Key-Meldungen werden abgelehnt, Rohtext-Meldungen brauchen ihn nicht).
+    // Ein Fehler ist ein Startfehler: eine ausdrücklich eingeschaltete
+    // Einrichtung wird nicht still übergangen („kein halber Realm").
+    if let Err(e) = i18n::init(&cfg.i18n_root) {
+        log::error!("i18n: {e} — Realm-Start abgelehnt (kein halber Realm)");
+        return Err(format!("i18n: {e}"));
+    }
 
     // Genau EINE Datenbank: die eigene realm_state_<realm>.
     let pool = db::open_pool("REALM_STATE_DB", &cfg.realm_db).await?;

@@ -938,21 +938,33 @@ Auslieferung, Abschnitt 7).
 
 * `andora.emit(name, payload)`: V1 **nur** strukturiertes Betreiber-Log (kein
   erfundener Ausführer). Emit bleibt der Kanal für künftige Orchestrierung.
-* `andora.request("notice", {text=…})`: **einzige ausgeführte V1-Aktion** —
-  der Realm sendet eine Systemzeile an **genau einen** Spieler:
+* `andora.request("notice", …)`: **einzige ausgeführte V1-Aktion** — der Realm
+  sendet eine Systemzeile an **genau einen** Spieler (Payload wörtlich als
+  `{text}` oder lokalisierbar als `{key, args}`, siehe unten):
   * Empfänger ist ausschließlich `ScriptContext.player_id` (Kontext des auslösenden
     Events). Ein `pid`/`player_id` **aus dem Lua-Payload wird ignoriert**; ist der
     Kontext ohne Spieler, wird abgelehnt.
-  * `params` muss exakt `{text}` (String) sein; Länge ≤ 512 Bytes, Steuerzeichen
-    entfernt, Kürzung über dieselbe Chat-Truncation wie Spielertext.
-  * Versand als bestehender S2C-`CHAT`-Frame `{from:"system", channel:"system",
-    text}` über den vorhandenen `Player::send`-Kanal an den Online-Spieler; offline
-    → verworfen (Zähler). **Keine Protokolländerung.**
+  * `params` hat genau **eine** von zwei Formen; beide gleichzeitig oder keine
+    ist ein Formverstoß:
+    * `{text}` (String): bewörtlich gesendete Zeile. Länge ≤ 512 Bytes,
+      Steuerzeichen entfernt, Kürzung über dieselbe Chat-Truncation wie
+      Spielertext. Versand als `{from:"system", channel:"system", text}`.
+    * `{key, args}` (lokalisierbare Systemzeile): der Realm löst **nicht** selbst
+      auf, sondern prüft den Key gegen den i18n-Master (`i18n/en.json`,
+      Realm-Konfiguration `I18N_ROOT`; Regeln in `i18n/README.md`) und sendet
+      `{from:"system", channel:"system", key, args}` — gesehen und übersetzt der
+      Client nach der dortigen Fallback-Kette. Abgelehnt bei: unbekanntem Key,
+      inaktivem Resolver, fehlendem oder überzähligem Argument (die Platzhalter
+      des Mastertextes sind maßgeblich), Arg > 64 Bytes oder mit Steuerzeichen.
+      Dasselbe Frame und derselbe Kanal, nur ein weiteres Feld im JSON-Payload —
+      **keine Protokollversion**, aber der Client braucht dafür einen
+      `key`-Zweig (sonst zeigt er die Zeile nicht an).
+  * Versand über den vorhandenen `Player::send`-Kanal an den Online-Spieler;
+    offline → verworfen (Zähler, kein Nachtrag).
   * Der Text ist Content des Skripts (wie Willkommenszeilen serverseitiger Inhalt
-    sind); eine Content-Lokalisierung über i18n-Keys ist Folgeaufgabe, sobald ein
-    autoritativer Key-Resolver für Systemzeilen existiert.
-* Jede Ablehnung (unbekannte Aktion, Formverstoß, fehlender Kontext) loggt Domäne,
-  Event und Grund — ohne Script-Inhalte unvalidiert in Clients zu leaken.
+    sind); der `key`-Weg ist der lokalisierte Gegenpart dazu.
+  * Jede Ablehnung (unbekannte Aktion, Formverstoß, fehlender Kontext) loggt Domäne,
+    Event und Grund — ohne Script-Inhalte unvalidiert in Clients zu leaken.
 
 ### 24.5 Grenzen und Folgearbeiten
 
@@ -961,10 +973,23 @@ Auslieferung, Abschnitt 7).
 * Kein Hot-Reload (Neustart wie in Abschnitt 21 offengelassen); kein `shared/`-
   Bibliotheks-Load; keine NPC-/Item-/Ability-/Zone-/Region-/Cutscene-Anbindung.
 * Instruction-/Memory-Limits bleiben offen (Abschnitt 22.2).
+* **Lokalisierbare Systemzeile (Nr. 37 / L10):** Der `key`-Zweig von `notice`
+  ist angebunden, aber **kein versioniertes Content-Skript benutzt ihn** — die
+  drei Testquests senden weiterhin `{text}` (bewörtlich, bewusst). Der Grund ist
+  keine Technik, sondern Bestand: `i18n/en.json` kennt keine
+  Quest-Accepted/Erfüllt-Keys, und Keys erfinden hieße übersetzte Inhalte
+  liefern, für die niemand die vier Locales gepflegt hat (L10-Maßstab:
+  Grundgerüst, **keine** übersetzten Inhalte). Ein Skript wechselt auf
+  `{key, args}`, sobald der passende Master-Key existiert.
 * **Nachweis:** Headless-Tests in `src/realm-rs/src/lua/service.rs` (Kaskade
   end-to-end ohne MariaDB: Event → Handler → `notice`-Request → autoritative Ausführung
   gegen echtes `World`/`Player`-Frame; Empfänger nur aus dem Kontext; Offline-Verwurf;
   Freigabeliste; Überlauf-Verwurf ohne Blockade; Fehlerisolation; Definition+Verhalten
   in einer Datei; und die **versionierten Content-Skripte selbst** (`content/quests/`),
   die je passendem Event genau eine `notice` liefern und bei fremder Quest schweigen).
+  Der Key-Zweig ist separat geprüft (`i18n::tests`, `lua::service::tests`): Master lädt
+  aus dem echten `i18n/`-Bestand, Key+Args gehen als `key`/`args` (nie als `text`) raus,
+  Zahlen-Args werden Strings, unbekannter Key / inaktiver Resolver / fehlendes,
+  überzähliges, klammer- oder steuerzeichenbehaftetes Argument lehnt ab, beide Formen
+  schließen sich aus, Offline bleibt Verwurf mit Zähler.
   Pi-Sehtest (Systemzeile im Testclient) bleibt Nutzerabnahme.

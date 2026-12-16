@@ -753,6 +753,11 @@ pub struct Config {
     /// docs/Quest-System.md §2/§27.9). Leer = no Content-Scripts loaded
     /// (leer Registry, Kill-Credit fail-closed).
     pub content_root: String,
+    /// Wurzel der i18n-Kataloge (`<root>/en.json` als Master,
+    /// i18n/README.md „Serverseitige Systemzeilen"). Leer = Key-Resolver
+    /// inaktiv: lokalisierbare Systemzeilen (`notice` mit `key`) werden dann
+    /// abgelehnt, Rohtext-Zeilen sind davon nicht betroffen.
+    pub i18n_root: String,
     /// Freigabe destruktiver Migrationen (nur nach Backup im Update-Ablauf).
     pub allow_destructive: bool,
     /// Vorläufige Combat-V1-Balancingwerte.
@@ -908,6 +913,7 @@ pub fn load_config(path: &std::path::Path) -> Result<Config, String> {
         realm_db,
         migrations_dir: g("REALM_STATE_MIGRATIONS_DIR"),
         content_root: g("CONTENT_ROOT"),
+        i18n_root: g("I18N_ROOT"),
         allow_destructive: g("ALLOW_DESTRUCTIVE_MIGRATIONS") == "1",
         combat: combat_config(&env),
         npc: npc_config(&env),

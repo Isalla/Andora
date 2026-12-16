@@ -7,7 +7,7 @@ Verbindungen brauchen. Jede Aufgabennummer hält ihre Grenze ausdrücklich fest
 Abnahmetag** alle offenen Punkte abarbeitet und danach die Dokus nachgezogen
 werden können.
 
-**Stand:** 16.12.2026, `main` = `2033ef4`, Realm-Suite **1210/1210** offline grün.
+**Stand:** 16.12.2026, `main` = Eintrag 37, Realm-Suite **1224/1224** offline grün.
 Diese Datei ist Arbeitsliste, keine Spezifikation — die Maßregel bleibt die
 jeweils zitierte Nummer.
 
@@ -25,6 +25,9 @@ jeweils zitierte Nummer.
       `tc_trade.gd`, `tc_world.gd`, `tc_post.gd`, `tc_parental.gd`, `tc_icons.gd`).
 * [ ] **Zwei Instanzen** des Testclients startbereit (Handel, Spielertod,
       Gruppen-/Claim-Wege brauchen zwei gleichzeitige Verbindungen).
+* [ ] **`I18N_ROOT`** (Realm-Umgebung): leer = Key-Resolver inaktiv (Punkt A2
+      ist dann nicht prüfbar, Punkte A/B laufen unverändert). Für A2 auf das
+      Repo-Verzeichnis `i18n/` setzen.
 * [ ] **Quest-Content**: siehe Abschnitt 3 (Blocker — ohne gelöste NPC-Referenz
       startet der Realm mit `CONTENT_ROOT` gar nicht).
 * [ ] Notizzettel je Punkt: **Abnahme / Abnahme mit Abweichung / Fehler**
@@ -48,6 +51,30 @@ jeweils zitierte Nummer.
 
 Erwartung im Detail: `docs/Lua-Scripting-System.md` §24.4. Kein neuer Protocolldatensatz —
 die Zeile nutzt den bestehenden `CHAT`-Frame, deshalb ist kein Client-Update nötig.
+
+### A2 — Lokalisierte Systemzeile (`key` + `args`, Nr. 37 / Auftrag L10)
+
+**Zustand:** noch **nicht abnehmbar** — vorgemerkt, weil zwei Dinge fehlen, die
+keine Serverarbeit leisten kann. Punkte A und B sind davon **nicht** betroffen
+(die senden `{text}` und laufen wie bisher).
+
+* [ ] **Vorbedingung Client:** `testclient/tc_chat.gd` braucht einen `key`-Zweig
+      (Frame-Felder `key`/`args` → `I18n.t(key, args)`; ohne Zweig zeigt der
+      Client die Zeile schlicht nicht an). Client-Code liegt nicht im Repo.
+* [ ] **Vorbedingung Inhalt:** ein Content-Skript muss `{key, args}` senden; kein
+      versioniertes Skript tut das heute, und dafür einen Master-Key zu erfinden
+      wäre ein unübersetzter Inhalt (L10-Maßstab: Grundgerüst ohne Texte).
+* [ ] **Realm-Konfiguration:** `I18N_ROOT` auf das `i18n/`-Verzeichnis des Repos
+      setzen (sonst ist der Resolver inaktiv und die Meldung wird abgelehnt) und
+      im Startlog prüfen: `i18n: locale en = 423 keys …` plus je Locale eine
+      Berichtzeile; mit kaputter `en.json` **startet der Realm nicht**.
+* [ ] **Erwartung nach den Vorbedingungen:** im Client erscheint die **übersetzte**
+      Zeile des gewählten Locales (Deutsch → `de.json`, fehlender Key → Englisch),
+      nie ein roher Platzhalter wie `{name}` und nie der Key-Name selbst.
+* [ ] **Negativprüfung (bewusst sichtbar):** Argument weglassen oder einen
+      fremden Key senden → **keine** Zeile im Client, dafür eine
+      `lua-request[…]: notice-Formverstoß …`-Zeile im Realm-Log. Das ist
+      erwünschtes Verhalten (es wird nichts Ungeprüftes gesendet).
 
 ### B — Quest-Kette komplett (Nr. 33 / Auftrag L6)
 
@@ -155,7 +182,7 @@ die Zeile nutzt den bestehenden `CHAT`-Frame, deshalb ist kein Client-Update nö
 
 * [ ] Je Punkt hier auf „erledigt (Datum)" setzen und Abweichungen notieren.
 * [ ] `docs/Projekt-Status.md`: die betroffenen Nummern (4a, 8b, 8c, 15f–15h, 19,
-      24–26, 31, 33, 34, 35, 36) von „Abnahme offen" auf „abgenommen" ziehen.
+      24–26, 31, 33, 34, 35, 36, 37) von „Abnahme offen" auf „abgenommen" ziehen.
 * [ ] `docs/Roadmap.md`: **L14** (Abnahme-Läufe) auf ✓, Suite-/Abnahmemaßstab
       aktualisieren.
 * [ ] Bei Fehlern: neuer Auftrag pro Fehlergruppe, Doku zuerst — diese Datei

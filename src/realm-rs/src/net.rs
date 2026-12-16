@@ -1319,6 +1319,7 @@ mod tests {
             },
             migrations_dir: String::new(),
             content_root: String::new(),
+            i18n_root: String::new(),
             allow_destructive: false,
             combat: crate::config::combat_config(&env),
             npc: crate::config::npc_config(&env),

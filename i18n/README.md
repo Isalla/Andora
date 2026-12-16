@@ -33,6 +33,49 @@ Lokalisierungs-/Terminologieglossar vor.
   sinngemäß umbenannt, solange keine verbindliche Glossarentscheidung vorliegt
   (siehe unten).
 
+## Serverseitige Systemzeilen: Key-Resolver (Realm)
+
+Der Realm **übersetzt nicht**. Er ist aber autoritativ darüber, **welcher Key** in
+eine Spielermeldung gehört — sonst könnte jede Skriptzeile eine Übersetzung
+erzwingen, die niemand gepflegt hat.
+
+* Konfiguration `I18N_ROOT` (Realm-Umgebung, Default **leer** = Resolver inaktiv).
+  Ist sie gesetzt, muss `<I18N_ROOT>/en.json` ladbar sein; sonst bricht der
+  Realm-Start ab (eine ausdrücklich eingeschaltete Einrichtung, „kein halber
+  Realm"). Ohne Resolver werden Key-Meldungen abgelehnt — nie ungeprüft gesendet.
+* Der Resolver lädt **nur den Master** `en.json` und benutzt ihn als Key-Katalog:
+  Ein Key, der im Master existiert, ist sendbar; ein unbekannter Key wird
+  abgelehnt und protokolliert.
+* Ausgesandt werden **Key und Argumente**, nie ein fertiger Satz: der bestehende
+  `CHAT`-Frame (Kanal `system`) trägt dann `key` + `args` statt `text`.
+  Übersetzt der Client mit `I18n.t(key, args)` und genau der oben dokumentierten
+  Fallback-Kette. Damit gilt „keine hartcodierten Clienttexte" auch für
+  serverseitig angestoßene Zeilen, und ein Sprachwechsel braucht keinen neuen
+  Servertext.
+* **Platzhalter sind Teil der Prüfung:** Die Argumente müssen genau die
+  Platzhalter des Mastertextes abdecken — kein fehlendes, kein überzähliges
+  Argument. Args sind Strings oder Zahlen, je ≤ 64 Zeichen, ohne Steuerzeichen
+  und ohne geschweifte Klammern (ein Argument darf nie selbst wie ein
+  Platzhalter aussehen). So kann nie ein halb aufgelöster Text (ein rohes
+  `{name}`) beim Spieler landen. Der Realm normalisiert Zahlen zu Strings, der
+  Client muss also keinen JSON-Typ raten.
+* **Form von Keys und Platzhaltern** (prüft `src/realm-rs/src/i18n.rs` beim
+  Laden des Masters und beim Senden): Key `[A-Za-z0-9_.:-]{1,128}`,
+  Platzhalter `{name}` mit `[a-z0-9_]{1,32}`, höchstens 8 Platzhalter pro Text,
+  Mastertext ≤ 4096 Bytes. Eine einzelne geschweifte Klammer im Master ist ein
+  Ladefehler — ein kaputter Text darf nicht als „gültig" durchlaufen.
+  Empfehlung für Systemzeilen-Keys: Bereichspräfix, also
+  `quest.<id>.<moment>` oder `mail.<moment>`.
+* Die übrigen Locales (`de`, `zh-Hans`, `zh-Hant`) werden beim Start nur
+  eingelesen, um ihren Umfang und ihre Key-Abweichung gegen den Master zu melden.
+  Fehlende Keys in Nicht-Master-Locales sind zulässig (Fallback nach `en`);
+  Keys, die nur in einer Nicht-Master-Datei stehen, sind ein Meldungsgrund,
+  weil sie niemand auflösen kann.
+* Rohtext-Meldungen (`text` statt `key`) bleiben zulässig für Content, der
+  bewusst wörtlich sendet; sie überspringen den Resolver.
+* Neue Systemzeilen: Key zuerst in `en.json`, danach in `de.json` und den
+  chinesischen Dateien — wie für alle übrigen Texte.
+
 ## Terminologie-Grundlage (Glossar-Vorbereitung)
 
 Dieser Abschnitt ist die Startbasis für das zukünftige

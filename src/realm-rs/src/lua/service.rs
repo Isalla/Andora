@@ -521,8 +521,9 @@ pub fn consume_and_execute(handle: &ScriptHandle, world: &mut World) -> Executed
     let stats = execute_delivered(world, &requests, handle.realm_id(), &handle.counters);
     if stats.total() > 0 {
         log::debug!(
-            "lua-ausführung: {} notice gesendet, {} abgelehnt, {} offline, {} emit",
+            "lua-ausführung: {} notice gesendet ({} lokalisiert), {} abgelehnt, {} offline, {} emit",
             stats.notices,
+            stats.notices_localized,
             stats.rejected,
             stats.offline,
             stats.emits
@@ -538,6 +539,8 @@ pub struct Executed {
     pub rejected: usize,
     pub offline: usize,
     pub emits: usize,
+    /// Davon: Meldungen als i18n-Key (Nr. 37 / `i18n/README.md`).
+    pub notices_localized: usize,
 }
 
 impl Executed {
@@ -546,14 +549,42 @@ impl Executed {
     }
 }
 
+/// Eine geprüfte `notice`-Meldung (§24.4): bewörtlich oder als i18n-Key mit
+/// Argumenten. Der Key-Zweig enthält bewusst **keinen** übersetzten Text — der
+/// Realm löst nicht auf, der Client tut es.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    Text(String),
+    Key {
+        key: String,
+        args: Option<serde_json::Map<String, Json>>,
+    },
+}
+
 /// Führt eingehende Requests gegen die Freigabeliste aus (§24.4). Unbekanntes
 /// und Formfehler lehnen ab und protokollieren; es verlässt NIE ungeprüfter
-/// Skript-Inhalt einen Serverkanal.
+/// Skript-Inhalt einen Serverkanal. Der Key-Zweig prüft gegen den
+/// Prozesskatalog (`crate::i18n::global()`), falls keiner geladen ist, wird
+/// jede Key-Meldung abgelehnt.
 pub fn execute_delivered(
     world: &mut World,
     requests: &[DeliveredRequest],
     realm_id: u32,
     counters: &ScriptCounters,
+) -> Executed {
+    let catalog = crate::i18n::global();
+    execute_delivered_with(world, requests, realm_id, counters, catalog)
+}
+
+/// Ausführung mit ausdrücklich übergebenem Katalog (Produktionsweg über
+/// `execute_delivered`; Tests nutzen die Form, um einen Katalog ohne
+/// Prozess-globalen Zustand zu prüfen).
+pub fn execute_delivered_with(
+    world: &mut World,
+    requests: &[DeliveredRequest],
+    realm_id: u32,
+    counters: &ScriptCounters,
+    catalog: Option<&crate::i18n::Catalog>,
 ) -> Executed {
     let mut stats = Executed::default();
     for delivered in requests {
@@ -591,22 +622,38 @@ pub fn execute_delivered(
                     counters.notices_rejected.fetch_add(1, Ordering::Relaxed);
                     continue;
                 };
-                let Some(text) = validated_notice_text(params) else {
-                    log::warn!(
-                        "lua-request[r{realm_id}]: notice-Formverstoß (player {player_id}) abgelehnt"
-                    );
-                    stats.rejected += 1;
-                    counters.notices_rejected.fetch_add(1, Ordering::Relaxed);
-                    continue;
+                let notice = match validate_notice(params, catalog) {
+                    Ok(notice) => notice,
+                    Err(reason) => {
+                        // Nur der Prüfgrund steht im Log, nie der Payload selbst.
+                        log::warn!(
+                            "lua-request[r{realm_id}]: notice-Formverstoß (player {player_id}): {reason}"
+                        );
+                        stats.rejected += 1;
+                        counters.notices_rejected.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    }
+                };
+                let localized = matches!(notice, Notice::Key { .. });
+                let payload = match &notice {
+                    Notice::Text(text) => {
+                        json!({"from": "system", "channel": "system", "text": text})
+                    }
+                    Notice::Key { key, args } => match args {
+                        Some(args) => json!({
+                            "from": "system", "channel": "system",
+                            "key": key, "args": args
+                        }),
+                        None => json!({"from": "system", "channel": "system", "key": key}),
+                    },
                 };
                 match world.players.get(player_id) {
                     Some(player) => {
-                        player.send(&Frame::new(
-                            0,
-                            s2c::CHAT,
-                            json!({"from": "system", "channel": "system", "text": text}),
-                        ));
+                        player.send(&Frame::new(0, s2c::CHAT, payload));
                         stats.notices += 1;
+                        if localized {
+                            stats.notices_localized += 1;
+                        }
                         counters.notices_sent.fetch_add(1, Ordering::Relaxed);
                     }
                     None => {
@@ -621,17 +668,79 @@ pub fn execute_delivered(
     stats
 }
 
-/// `notice`-Parameterprüfung: exakt `{text}` als String; Rohtext ≤ 512 Bytes,
-/// Steuerzeichen entfernt, danach dieselbe Chat-Kürzung wie Spielertext
-/// (§24.4). Zusätzliche Schlüssel (z. B. ein Spielerkennung aus Lua) lehnen ab.
-fn validated_notice_text(params: &Json) -> Option<String> {
-    let obj = params.as_object().filter(|m| m.len() == 1)?;
-    let raw = obj.get("text")?.as_str()?;
-    if raw.len() > NOTICE_MAX_BYTES {
-        return None;
+/// `notice`-Parameterprüfung (§24.4): genau **eine** der beiden Formen.
+///
+/// * `{text}` → Rohtext: ≤ 512 Bytes, Steuerzeichen entfernt, danach dieselbe
+///   Chat-Kürzung wie Spielertext.
+/// * `{key, args?}` → lokalisierbare Zeile: Key gegen den i18n-Master geprüft,
+///   `args` genau die Platzhalter des Mastertextes (`i18n/README.md`). Ohne
+///   geladenen Katalog wird abgelehnt — ein Key wird nie ungeprüft gesendet.
+///
+/// Jede andere Kombination (beides, keines, zusätzliche Schlüssel) ist ein
+/// Formverstoß; ein Spielerkennung aus Lua ist damit ausgeschlossen.
+fn validate_notice(
+    params: &Json,
+    catalog: Option<&crate::i18n::Catalog>,
+) -> Result<Notice, String> {
+    let obj = params
+        .as_object()
+        .ok_or_else(|| "params ist kein Objekt".to_string())?;
+    let has_key = obj.contains_key("key");
+    let has_text = obj.contains_key("text");
+    if has_key == has_text {
+        return Err(if has_key {
+            "params enthält text und key (nur eine Form erlaubt)".to_string()
+        } else {
+            "params enthält weder text noch key".to_string()
+        });
     }
-    // Zeilenumbrüche/Tab → Leerzeichen (Chat ist einzeilig), alle übrigen
-    // Steuerzeichen entfallen; nie wandert ein \n in einen Frame.
+    if has_text {
+        if obj.len() != 1 {
+            return Err("text-Form hat zusätzliche Schlüssel".to_string());
+        }
+        let raw = obj
+            .get("text")
+            .and_then(Json::as_str)
+            .ok_or_else(|| "text ist keine Zeichenkette".to_string())?;
+        return Ok(Notice::Text(validated_notice_text(raw)?));
+    }
+    // Key-Form: nur `key` und optional `args`.
+    for name in obj.keys() {
+        if name != "key" && name != "args" {
+            return Err(format!("key-Form hat zusätzlichen Schlüssel '{name}'"));
+        }
+    }
+    let key = obj
+        .get("key")
+        .and_then(Json::as_str)
+        .ok_or_else(|| "key ist keine Zeichenkette".to_string())?;
+    // Formprüfung zuerst: damit kann ein Key nie Log-Injection tragen.
+    crate::i18n::check_key_name(key).map_err(|e| e.to_string())?;
+    let catalog = catalog.ok_or_else(|| {
+        "i18n-Key-Resolver inaktiv (I18N_ROOT leer) — key-Form nicht nutzbar".to_string()
+    })?;
+    if !catalog.has(key) {
+        return Err(format!("unbekannter i18n-Key '{key}'"));
+    }
+    let args = catalog
+        .normalize_args(key, obj.get("args"))
+        .map_err(|e| e.to_string())?;
+    Ok(Notice::Key {
+        key: key.to_string(),
+        args,
+    })
+}
+
+/// Rohtext-Bereinigung (§24.4): Längengrenze vor der Kürzung, Zeilenumbrüche
+/// und Tab → Leerzeichen (Chat ist einzeilig), übrige Steuerzeichen entfallen;
+/// danach dieselbe Chat-Truncation wie Spielertext.
+fn validated_notice_text(raw: &str) -> Result<String, String> {
+    if raw.len() > NOTICE_MAX_BYTES {
+        return Err(format!(
+            "text ist {} Bytes (max. {NOTICE_MAX_BYTES})",
+            raw.len()
+        ));
+    }
     let cleaned: String = raw
         .chars()
         .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })
@@ -639,13 +748,13 @@ fn validated_notice_text(params: &Json) -> Option<String> {
         .collect();
     let cleaned = cleaned.trim().to_string();
     if cleaned.is_empty() {
-        return None;
+        return Err("text ist leer".to_string());
     }
     let limited = crate::world::truncate_chat(&cleaned);
     if limited.is_empty() {
-        return None;
+        return Err("text bleibt nach Kürzung leer".to_string());
     }
-    Some(limited)
+    Ok(limited)
 }
 
 /// Kompakte, einzeilige Payload-Darstellung für Logs (gekürzt, keine
@@ -1220,5 +1329,199 @@ return quest
     fn consume_all(handle: &ScriptHandle, world: &mut World, requests: &[&DeliveredRequest]) -> Executed {
         let owned: Vec<DeliveredRequest> = requests.iter().map(|d| (**d).clone()).collect();
         execute_delivered(world, &owned, 1, &handle.counters)
+    }
+
+    // --- i18n-Key-Zweig der `notice`-Aktion (Nr. 37, i18n/README.md) ---
+
+    /// Katalog aus einer Mustermaster (nur `en.json` ist maßgeblich).
+    fn catalog_from(master: &str) -> crate::i18n::Catalog {
+        let dir = std::env::temp_dir().join(format!(
+            "pimmo-i18n-service-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("en.json"), master).unwrap();
+        let catalog = crate::i18n::Catalog::load(&dir).expect("Mustermaster lädt");
+        std::fs::remove_dir_all(dir).unwrap();
+        catalog
+    }
+
+    fn request_with(params: Json, player: Option<&str>) -> DeliveredRequest {
+        let mut context = ScriptContext::new();
+        context.player_id = player.map(str::to_string);
+        DeliveredRequest {
+            context,
+            request: RealmRequest::Request {
+                action: ACTION_NOTICE.into(),
+                params,
+            },
+        }
+    }
+
+    fn run(params: Json, catalog: Option<&crate::i18n::Catalog>) -> (Executed, Option<Json>) {
+        let mut world = World::new();
+        let mut prx = player_with_sink(&mut world, "7");
+        let counters = ScriptCounters::default();
+        let stats = execute_delivered_with(
+            &mut world,
+            &[request_with(params, Some("7"))],
+            1,
+            &counters,
+            catalog,
+        );
+        (
+            stats,
+            prx.try_recv()
+                .ok()
+                .and_then(|f| serde_json::from_str(&f).ok()),
+        )
+    }
+
+    /// Nr. 37: Der Key-Zweig sendet **Key und Argumente**, nie einen Text — die
+    /// Übersetzung ist Sache des Clients (`i18n/README.md`).
+    #[test]
+    fn localized_notice_sends_key_and_args_never_text() {
+        let catalog = catalog_with_placeholders();
+        let (stats, frame) = run(
+            json!({"key": "quest.accepted", "args": {"name": "Wölfe"}}),
+            Some(&catalog),
+        );
+        assert_eq!(stats.notices, 1);
+        assert_eq!(stats.notices_localized, 1);
+        assert_eq!(stats.rejected, 0);
+        let data = frame.expect("Frame gesendet")["data"].clone();
+        assert_eq!(data["from"].as_str(), Some("system"));
+        assert_eq!(data["channel"].as_str(), Some("system"));
+        assert_eq!(data["key"].as_str(), Some("quest.accepted"));
+        assert_eq!(data["args"]["name"].as_str(), Some("Wölfe"));
+        assert!(data.get("text").is_none(), "Key-Zweig trägt nie Rohtext");
+    }
+
+    /// Ein Platzhalter-Text ohne args und ein Text mit args unterscheiden sich;
+    /// args werden zu Strings normalisiert (Zahlen inklusive), damit der Client
+    /// nicht den JSON-Typ raten muss.
+    #[test]
+    fn localized_notice_normalizes_args_to_strings() {
+        let catalog = catalog_with_placeholders();
+        let (_, frame) = run(
+            json!({"key": "quest.reward", "args": {"idia": 25, "exp": 10}}),
+            Some(&catalog),
+        );
+        let data = frame.expect("Frame gesendet")["data"].clone();
+        assert_eq!(data["args"]["idia"], json!("25"));
+        assert_eq!(data["args"]["exp"], json!("10"));
+        // Key ohne Platzhalter: kein args-Feld im Frame.
+        let (_, frame) = run(json!({"key": "quest.plain"}), Some(&catalog));
+        let data = frame.expect("Frame gesendet")["data"].clone();
+        assert!(data.get("args").is_none(), "leere args werden weggelassen");
+    }
+
+    /// Ohne geladenen Katalog ist der Key-Weg nicht benutzbar (Ablehnung statt
+    /// Raten); ein fremder Key sowieso.
+    #[test]
+    fn localized_notice_needs_catalog_and_known_key() {
+        let catalog = catalog_with_placeholders();
+        let (stats, frame) = run(json!({"key": "quest.plain"}), None);
+        assert_eq!(stats.rejected, 1, "Resolver inaktiv -> Ablehnung");
+        assert_eq!(stats.notices, 0);
+        assert!(frame.is_none());
+        for key in ["quest.fremd", "de", ""] {
+            let (stats, frame) = run(json!({"key": key}), Some(&catalog));
+            assert_eq!(stats.rejected, 1, "unbekannter/leerer Key: {key}");
+            assert!(frame.is_none());
+        }
+    }
+
+    /// Args müssen genau die Platzhalter des Mastertextes abdecken; Werte mit
+    /// Steuerzeichen, Klammern oder Überlänge lehnen ab (kein halb aufgelöster
+    /// Text beim Spieler, keine Frame-Injection).
+    #[test]
+    fn localized_notice_args_must_match_master_placeholders() {
+        let catalog = catalog_with_placeholders();
+        for bad in [
+            json!({"key": "quest.accepted"}),
+            json!({"key": "quest.accepted", "args": {}}),
+            json!({"key": "quest.accepted", "args": {"name": "x", "extra": "y"}}),
+            json!({"key": "quest.accepted", "args": {"name": "a\nb"}}),
+            json!({"key": "quest.accepted", "args": {"name": "{name}"}}),
+            json!({"key": "quest.accepted", "args": {"name": "x".repeat(65)}}),
+            json!({"key": "quest.accepted", "args": "Wölfe"}),
+            json!({"key": "quest.accepted", "args": {"name": ["a"]}}),
+            json!({"key": "quest.plain", "args": {"name": "x"}}),
+        ] {
+            let (stats, frame) = run(bad.clone(), Some(&catalog));
+            assert_eq!(stats.rejected, 1, "Formverstoß erwartet: {bad}");
+            assert!(frame.is_none(), "verwerflicher Key darf keinen Frame haben");
+        }
+    }
+
+    /// Die beiden Formen schließen sich aus: `text` und `key` zusammen, oder
+    /// keine von beiden, ist ein Formverstoß. Ein Spielerkennung im Payload
+    /// ebenfalls (der Empfänger kommt nur aus dem Event-Kontext).
+    #[test]
+    fn notice_forms_are_exclusive() {
+        let catalog = catalog_with_placeholders();
+        for bad in [
+            json!({"text": "hallo", "key": "quest.plain"}),
+            json!({}),
+            json!({"pid": "9", "key": "quest.plain"}),
+            json!({"text": "hallo", "pid": "9"}),
+            json!("text statt objekt"),
+        ] {
+            let (stats, frame) = run(bad.clone(), Some(&catalog));
+            assert_eq!(stats.rejected, 1, "erwartet abgelehnt: {bad}");
+            assert!(frame.is_none());
+        }
+    }
+
+    /// Offline-Spieler: verworfen mit Zähler, auch beim Key-Zweig (kein
+    /// Nachtrag, keine Queue).
+    #[test]
+    fn localized_notice_to_offline_player_is_dropped() {
+        let catalog = catalog_with_placeholders();
+        let mut world = World::new();
+        let counters = ScriptCounters::default();
+        let stats = execute_delivered_with(
+            &mut world,
+            &[request_with(
+                json!({"key": "quest.plain"}),
+                Some("unbekannter-spieler"),
+            )],
+            1,
+            &counters,
+            Some(&catalog),
+        );
+        assert_eq!(stats.offline, 1);
+        assert_eq!(stats.notices, 0);
+        assert_eq!(counters.notices_offline.load(Ordering::Relaxed), 1);
+    }
+
+    /// Der echte Repo-Master funktioniert mit dem echten Bestand (kein
+    /// Musterkatalog-Beweis): ein vorhandener Key mit Platzhalter geht, ein
+    /// erfundener nicht.
+    #[test]
+    fn localized_notice_works_with_repository_master() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../i18n");
+        let catalog = crate::i18n::Catalog::load(&root).expect("Repo-Master lädt");
+        let (stats, frame) = run(
+            json!({"key": "raid_started", "args": {"name": "Frostzahn"}}),
+            Some(&catalog),
+        );
+        assert_eq!(stats.notices, 1);
+        assert_eq!(
+            frame.expect("Frame gesendet")["data"]["args"]["name"].as_str(),
+            Some("Frostzahn")
+        );
+        let (stats, _) = run(json!({"key": "raid_started"}), Some(&catalog));
+        assert_eq!(stats.rejected, 1, "fehlendes {{name}} lehnt ab");
+    }
+
+    /// Mustermaster für die Key-Prüfungen (Platzhalter, reiner Text, Zahl-Args).
+    fn catalog_with_placeholders() -> crate::i18n::Catalog {
+        catalog_from(
+            r#"{"quest.accepted":"Quest {name} accepted","quest.plain":"Plain line","quest.reward":"{exp} EXP, {idia} Idia"}"#,
+        )
     }
 }
