@@ -39,11 +39,11 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   Kultur-Sets Elfen (Baumhäuser + prozedurale Seilbrücken) und Nomaden (Zelte);
   Testkarten-Atlanten und -Vorschauen.
 - **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
-  Inventar/EQ2-Anordnung, Händler, Quest-Panel, Post, Karte, Tod).
+  Inventar/EQ2-Anordnung, Händler, Spielerhandel-Panel (Eintrag 34), Quest-Panel, Post, Karte, Tod).
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
   Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
 
-Suite-Maßstab: Realm offline **1181/1181** grün (Stand Eintrag 32).
+Suite-Maßstab: Realm offline **1196/1196** grün (Stand Eintrag 33).
 
 ## 2. Was fehlt (Lückenkarte aus den Dokus)
 
@@ -56,7 +56,7 @@ Suite-Maßstab: Realm offline **1181/1181** grün (Stand Eintrag 32).
 | L5 | ~~Kampflücken~~ — **umgesetzt** (Eintrag 32, 16.12.): Regeln in `Kampfsystem.md` §23, Datenbasis Migration 036 (`skill_defense_*`, `set_key`, `item_sets`/`item_set_bonuses`, `damage_element` — **alle unbesaitet**, Werte pflegt der Content-Betrieb). Dritte, multiplikative Element-Schicht (Cap 60 %), Ausrüstungs-SkillDefense speist die §7-Formel, kumulative Set-Stufen, Cleanse/Dispel als neue Effektarten; Claim war bereits vollständig implementiert (§23.5 hält nur den Bestand fest) | `Ausruestungsfuehrung.md` §9.4/§9.5, `Kampfsystem.md` §23 | ✓ |
 | L6 | ~~Quest-Kette ganz zumachen~~ — **umgesetzt** (Eintrag 33, 16.12.): Regeln in `Quest-System.md` §27.29. COLLECT/DELIVER als Lebendprüfung gegen den Inventarzustand, TALK-Credit binär an allen validierten Dialogpfaden, Itembelohnungen `rewards.items` im Loader und im Durable-Abschlussauftrag (Deliver-Entnahme, `handed_in`-Abtreten, Kapazitätsgate) — **ohne Migration, ohne Seeds** (Belohnungen sind Content). 18e dynamische/Gruppen-/Gildenquests bleibt bewusst Nur-Konzept (kein Code, keine Regel erfunden) | `Projekt-Status.md` 18 | ✓ |
 | L7 | Mail-System: Integration teilweise verifiziert, Freigabe ausstehend | `Projekt-Status.md` 18g | S–M |
-| L8 | Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad | `Projekt-Status.md` 15d/15e | M |
+| L8 | ~~Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad~~ — **umgesetzt** (Eintrag 34, 16.12.): Die Serverseite war mit 15e bereits vollständig eingebaut und geprüft (Commit über `persist::commit_validated_trade`, Inventar-Folgestand an beide Parteien, 18 Modul- + 4 Dispatch-Tests) — die Lücke lag im aktuellen Testscene: neues Panel `testclient/tc_trade.gd` + Verdrahtung in `tc_main.gd` (Kontextmenü „Handel", C2S 21/Absichten, S2C 22/Events, `pending` ≠ Erfolg, Inventar über bestehenden S2C-23-Push) + `selected_for_trade()` in `tc_inventory.gd` + i18n `tc_tr_*`. Kein Server-Code, keine Protokolländerung, keine Migration; Headless 33/33. Live-Zweiverbindungsabnahme bleibt L14 | `Projekt-Status.md` 15d/15e | ✓ |
 | L9 | Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript | `Lua-Scripting-System.md` | L |
 | L10 | Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte | `Projekt-Status.md` 11 | M |
 | L11 | Weltinhalte: Türme/Zinnen/Torhaus, Biome-Sections + prozedurale Kartengeneratoren (Flüsse, Seen, Küsten), Höhlen, Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 E–G | M je Schritt |
@@ -91,7 +91,9 @@ in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
 **Phase 2 — Inhalte zuschnüren (Server).** Bestehende Systeme fertig machen statt
 neue anfangen: L6 Quest-Kette (**✓ umgesetzt 16.12.**, Eintrag 33 — Doku zuerst
 in `Quest-System.md` §27.29, dann Code; Item-/Belohnungswerte bleiben
-Content-Betrieb), L7 Mail-Freigabe, L8 Handels-Vollzug, dann L9 Lua
+Content-Betrieb), L7 Mail-Freigabe, L8 Handels-Vollzug (**✓ umgesetzt 16.12.**,
+Eintrag 34 — Serverseite war fertig; End-to-End-Pfad im Teststand geschlossen,
+Regeln in `Handelssystem.md` §16), dann L9 Lua
 (erste echte Content-Skripte ersetzen Seed-Tabellen) und L10 i18n.
 
 **Phase 3 — Welt bauen (Tilefabrik → Server).** L11 Türme/Tore und Biome-Sections +
