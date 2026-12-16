@@ -63,7 +63,7 @@ Suite-Maßstab: Realm offline **1210/1210** grün (Stand Eintrag 36).
 | L11 | Weltinhalte: Türme/Zinnen/Torhaus, Biome-Sections + prozedurale Kartengeneratoren (Flüsse, Seen, Küsten), Höhlen, Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 E–G | M je Schritt |
 | L12 | Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol — Bindeglied zwischen Tilefabrik und echtem Client | `Tilefabrik.md` §7 H, `Architektur.md` | M |
 | L13 | Echter Client: Testclient-Ersatz mit Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md` | L |
-| L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a | `Projekt-Status.md` | S |
+| L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a — **Sammelliste steht: `Abnahmen_und_Sichtests.md`** (alle offenen Sichtests, Vorbereitung, Erwartung; Vorbedingungen dort Abschnitt 3) | `Projekt-Status.md`, `Abnahmen_und_Sichtests.md` | S |
 | L15 | Voice, Telemetrie-Implementierung, Wetter V1.1-Offene-Punkte | `Projekt-Status.md` 7, `Telemetrie_und_Analyse.md`, `ANDORA-WEATHER_V1.md` | später |
 
 Offene Entscheidungen (keine Arbeit, nur Antwort nötig): `Assetplanung_Testszene.md` §5

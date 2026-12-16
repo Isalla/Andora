@@ -32,6 +32,7 @@ Die Go- und Rust-Toolchains liegen zentral unter `.share/toolchain/` (Ordner `go
 | 3. KI-Grundregel | [ai_system.md](./ai_system.md) | Zentrale KI-Architektur: Server ist Autorität, AI-/Narrative-Context, spezialisierte KI-Systeme, Budget, Fallbacks |
 | 4. Roadmap | [Roadmap.md](./Roadmap.md) | Verbindliche Arbeitsreihenfolge: Was fehlt laut Dokus, in welcher Reihenfolge wir es abarbeiten (Phase 1 Charakter/Kampf, Phase 2 Inhalte, Phase 3 Welt, Phase 4 Client) |
 | 5. Implementierungsstand | [Projekt-Status.md](./Projekt-Status.md) | Sehr kurze Übersicht, welche größeren Funktionen/Systeme bereits umgesetzt sind und welche noch fehlen; technische Details in den Detaildokumenten; Pflicht-Aktualisierung durch die Coding-KI bei jeder Implementierungsänderung |
+| 6. Abnahme | [Abnahmen_und_Sichtests.md](./Abnahmen_und_Sichtests.md) | Sammelliste aller offenen Sichtests und Live-Abnahmen (Test-Pi, Testclient, Zwei-Verbindungs-und Nach-Neustart-Wege): Vorbereitung, konkrete Prüfschritte je Bereich, offene Vorbedingungen/Entscheidungen, Nacharbeit an den Dokus |
 
 ## Kategorien
 
