@@ -340,7 +340,8 @@ mod tests {
     /// `characters.handled_load` (033, `Ausruestungsfuehrung.md` §10), der
     /// Klassentrainer-Rolle (034, `Klassensystem.md`) und der
     /// Charaktererstellung Stufe 2 (035,
-    /// `Charaktererstellung_und_Charakterdarstellung.md`).
+    /// `Charaktererstellung_und_Charakterdarstellung.md`) und die
+    /// Kampf-Lücken-Spalten und -Set-Tabellen (036, `Kampfsystem.md` §23).
     /// Nur Dateiebene — es wird keine Migration ausgeführt und keine
     /// Datenbank berührt.
     #[test]
@@ -350,11 +351,11 @@ mod tests {
         let nums: Vec<u32> = files.iter().map(|f| f.num).collect();
         assert_eq!(
             nums,
-            (1..=35).collect::<Vec<_>>(),
-            "Migrationen 001–035 lückenlos"
+            (1..=36).collect::<Vec<_>>(),
+            "Migrationen 001–036 lückenlos"
         );
         let last = files.last().expect("mindestens eine Migration");
-        assert_eq!((last.num, last.tag.as_str()), (35, "char_creation_stage2"));
-        assert_eq!(last.file, "035_char_creation_stage2.sql");
+        assert_eq!((last.num, last.tag.as_str()), (36, "combat_gaps"));
+        assert_eq!(last.file, "036_combat_gaps.sql");
     }
 }

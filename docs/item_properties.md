@@ -46,7 +46,19 @@ Progressionsgrenzen sind Content-/Progressionsfragen (siehe `Tier-Progression.md
 
 ### Rüstung
 - **defense**: Durch die Ausrüstung bereitgestellter Rüstungswert; der gesamte relevante Rüstungswert wird in eine prozentuale physische Schadensreduktion umgerechnet (siehe Kampfsystem.md Abschnitt 7). Die genaue Umrechnungsformel und die klassenspezifische maximale Reduktion sind Werte der Spielbalance.
-- **resistance**: Widerstand gegen bestimmte Schadensarten
+- **resistance**: Widerstand gegen bestimmte Schadensarten. Die Werte sind seit
+  16.12.2026 verbraucht: magischer Direktschaden mit Element-Tag reduziert sich
+  um den effektiven Widerstand gegen diesen Schlüssel (Kampfsystem.md §23.1);
+  Schlüssel sind frei, der Abgleich normalisiert Kleinschreibung.
+- **skill_defense**: Fertigkeitewerte für die defensive Reduktionsschicht
+  (Kampfsystem.md §7 und §23.2). Gespeichert als Spalten
+  `skill_defense_shield` und `skill_defense_magic` der `item_definitions`
+  (Ganzzahlen ≥ 0; negative Werte verwirft die Validierung). Wirkt für
+  jeden ausrüstbaren Gegenstand mit Werten; Instanz-Modifikatoren
+  existieren dafür nicht.
+- **set_key**: Zugehörigkeit zu einem Item-Set (Kampfsystem.md §23.3;
+  `set` ist reserviertes Wort). Freier Bezeichner; die Bonus-Stufen
+  liegen in `item_sets` / `item_set_bonuses` (unbesaitet, Content-Betrieb).
 - **movement_speed**: Einfluss auf die Bewegungsgeschwindigkeit des Spielers
 - **weight_reduction**: Verringert die gesamte Gewichtsbelastung durch Gegenstände
 
@@ -165,6 +177,9 @@ Das Item-System trennt **statische Definitionen** (Basiswerte, Content) von **in
 - **`item_instances`**: Individuelle Objekte (item_uuid, item_id → Definition, count, durability_current/max, binding, creator_id)
 - **Modifier-Satelliten**: `item_instance_modifiers` (damage/armor/weight/quality_modifier), `item_instance_attribute_modifiers`, `item_instance_resistance_modifiers`
 - **Definition-Satelliten**: `item_definition_classes` (erlaubte Klassen), `item_definition_attributes` (Attributboni), `item_definition_resistances` (Resistenzboni)
+- **Sets** (seit 16.12.2026, Migration 036, unbesaitet): `item_sets` (set_key,
+  name) und `item_set_bonuses` (set_key, pieces_required, bonus JSON) —
+  Regeln in Kampfsystem.md §23.3; die Zuordnung am Item ist die Spalte `set_key`
 
 `equip_subtype` und `handling` (siehe „Ausrüstungs-Achsen") sind als Achsen
 beschlossen, aber **noch keine Spalten** dieser Tabelle.

@@ -43,7 +43,7 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
   Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
 
-Suite-Maßstab: Realm offline **1160/1160** grün (Stand Eintrag 31).
+Suite-Maßstab: Realm offline **1181/1181** grün (Stand Eintrag 32).
 
 ## 2. Was fehlt (Lückenkarte aus den Dokus)
 
@@ -53,7 +53,7 @@ Suite-Maßstab: Realm offline **1160/1160** grün (Stand Eintrag 31).
 | L2 | ~~A1 geführte Last~~ — **umgesetzt** (Eintrag 29, 15.12.): Wechselabsicht C2S 24 + S2C 28, 2-s-Wechselzeit (flüchtig), Einstiegssperre, Wirksamkeitsfilter in `combat/equip.rs` (Invariante §3 gilt jetzt), Referenz in `characters.handled_load` (Migration 033, Spool-Pfad); Umsetzung in `Ausruestungsfuehrung.md` §10 | `Ausruestungsfuehrung.md` §2/§5/§10 | ✓ |
 | L3 | ~~Klassenwechsel per Trainer~~ — **Trainerpfad umgesetzt** (Eintrag 30, 15.12.): Rolle `npc_class_trainers` (Migration 034) + NPC_TALK-Aktionen `class_offers`/`class_choose` (Regeln unverändert in `try_class_choice`, Persistenz über Spool; `Klassensystem.md` „Umsetzung Klassentrainer“). **Offen** bleiben Fraktions-/Zonensystem (Hook `faction_transition`) und Unterklassen | `Projekt-Status.md` 5, `Klassensystem.md` | ✓ (Trainer) |
 | L4 | ~~Charaktererstellung Stufe 2~~ — **umgesetzt** (Eintrag 31, 16.12.): Nachname `account_surnames` (Migration 035, einmalig, Endpunkt `POST /account/surname`) + Appearance (sechs Spalten, optionales Anlage-Objekt, SPAWN additiv) + Start-Kit-Mechanik `character_start_kits` (**ohne Seed** — Content offen, Festlegung (j)) | `Projekt-Status.md` 22 | ✓ |
-| L5 | Kampflücken: SkillDefense/Set-Boni ohne spezifiziertes Item-Feld; `resistances` ohne Verbraucher (keine Elementschadensarten); Cleanse/Dispell/Claim offen | `Ausruestungsfuehrung.md` §9.4, `Kampfsystem.md` (V3-Ausnahmen) | M–L |
+| L5 | ~~Kampflücken~~ — **umgesetzt** (Eintrag 32, 16.12.): Regeln in `Kampfsystem.md` §23, Datenbasis Migration 036 (`skill_defense_*`, `set_key`, `item_sets`/`item_set_bonuses`, `damage_element` — **alle unbesaitet**, Werte pflegt der Content-Betrieb). Dritte, multiplikative Element-Schicht (Cap 60 %), Ausrüstungs-SkillDefense speist die §7-Formel, kumulative Set-Stufen, Cleanse/Dispel als neue Effektarten; Claim war bereits vollständig implementiert (§23.5 hält nur den Bestand fest) | `Ausruestungsfuehrung.md` §9.4/§9.5, `Kampfsystem.md` §23 | ✓ |
 | L6 | Quest-Kette ganz zumachen: 18b Persistenzfreigabe, 18e dynamische/Gruppen-/Gildenquests (nur Konzept) | `Projekt-Status.md` 18 | M |
 | L7 | Mail-System: Integration teilweise verifiziert, Freigabe ausstehend | `Projekt-Status.md` 18g | S–M |
 | L8 | Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad | `Projekt-Status.md` 15d/15e | M |
@@ -82,8 +82,11 @@ in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
    Fraktions-/Zonensystem bleibt eigener Punkt (Hook steht).
 4. **L4 Charaktererstellung Stufe 2** — ✓ umgesetzt 16.12. (Eintrag 31); setzt L1
    voraus (Werte beim Anlegen). Kit-Content bleibt eigener Schritt (Festlegung (j)).
-5. L5 Kampf-Lücken — zuerst Doku (Elementschaden + Widerstände, SkillDefense-
-   Itemfeld, Set-Boni), dann Code.
+5. **L5 Kampf-Lücken** — ✓ umgesetzt 16.12. (Eintrag 32); Doku zuerst
+   (`Kampfsystem.md` §23), dann Code. Element-/Set-/SkillDefense-Werte und die
+   Cleanse-/Dispel-Fähigkeiten selbst bleiben Content-Betrieb (Tabellen
+   bewusst unbesaitet); die Kampfskill-Progression (§4, Fertigkeitpunkte durch
+   Steigern) bleibt eigener Punkt — seit L5 liefert die Ausrüstung die Werte.
 
 **Phase 2 — Inhalte zuschnüren (Server).** Bestehende Systeme fertig machen statt
 neue anfangen: L6 Quest-Kette, L7 Mail-Freigabe, L8 Handels-Vollzug, dann L9 Lua

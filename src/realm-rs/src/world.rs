@@ -330,6 +330,13 @@ pub struct World {
     /// (`health.rs::create_character_for`); ohne Zeilen verhält sich die
     /// Anlage exakt wie vor L4 — docs Abschnitt „Umsetzung … (L4)".
     pub start_kits: StartKits,
+    /// Set-Boni der Item-Sets (Content-Schicht, Migration 036): normalisierter
+    /// `set_key` → Stufen (Stückzahl aufsteigend), beim Start geladen
+    /// (`db::load_item_set_bonuses` via `equip::SetBonuses::from_rows`,
+    /// fail-closed gegenvalidiert), danach unverändert. Konsument ist die
+    /// Ausrüstungs-Pipeline (`combat/equip.rs`); ohne Zeilen verhält sich
+    /// sie exakt wie vor L5 — docs/Kampfsystem.md §23.3.
+    pub set_bonuses: crate::combat::equip::SetBonuses,
     /// Spielerhandel-Dialoge (docs/Handelssystem.md §15): charaktergebundene
     /// Runtime-Dialoge (Dialog-ID → Dialog), höchstens einer je Charakter
     /// (Charakter → Dialog-ID, Einladung zählt mit). Keine Persistenz
@@ -409,6 +416,7 @@ impl World {
             race_start_attributes: Vec::new(),
             trainer_spawns: std::collections::HashSet::new(),
             start_kits: HashMap::new(),
+            set_bonuses: crate::combat::equip::SetBonuses::default(),
             player_trade_dialogs: HashMap::new(),
             player_trade_by_char: HashMap::new(),
             player_trade_next_id: 1,

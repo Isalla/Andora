@@ -146,6 +146,12 @@ Der Cooldown einer Fähigkeit und die Effektdauer eines Buffs/Debuffs sind **str
 
 Beim Tod werden **alle** aktiven Buffs und Debuffs entfernt.
 
+> **Stand 16.12.2026 (L5):** Die Entfernen-Wirkungen sind festgelegt und
+> umgesetzt als `effect_kind` **`cleanse`** (entfernt negative Effekte vom
+> Ziel) und **`dispel`** (entfernt positive Effekte vom Ziel); Anzahl über
+> `effect_value`, ältester Effekt zuerst. Regelstelle:
+> `Kampfsystem.md` §23.4.
+
 ---
 
 ## 7. DoT/HoT und Waffen-Effekte

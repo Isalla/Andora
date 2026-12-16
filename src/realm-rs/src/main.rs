@@ -405,6 +405,22 @@ async fn async_main() -> Result<(), String> {
         w.start_kits = start_kits;
     }
 
+    // Set-Boni (Migration 036, docs/Kampfsystem.md §23.3): Content-Schicht
+    // je RealmDB, unbesaitet — ohne Zeilen verhält sich die Ausrüstungs-
+    // Pipeline exakt wie vor L5. Ungültige Stufen scheiden fail-closed mit
+    // Warnung aus (SetBonuses::from_rows); ein Ladefehler bremst den Start
+    // (kein halber Realm). Nach dem Start unverändert.
+    let set_rows = db::load_item_set_bonuses(&pool).await?;
+    let (set_bonuses, set_warnings) = crate::combat::equip::SetBonuses::from_rows(set_rows);
+    for warning in set_warnings {
+        log::warn!("{warning}");
+    }
+    log::info!("{} Set-Bonus-Stufen geladen", set_bonuses.stage_count());
+    {
+        let mut w = tick_shared.lock().await;
+        w.set_bonuses = set_bonuses;
+    }
+
     // Briefkasten-Positionen (Migration 028, M2 Mailbox Position Delivery):
     // reine Positionsangaben je RealmDB, nach dem Start unveränderlich
     // (analog Händlerkatalog). Kein Tick-Eingriff, keine Welt-Entität. Ein

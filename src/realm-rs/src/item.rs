@@ -288,6 +288,18 @@ pub struct ItemDefinition {
     /// Slot" — entschieden wird über category + equip_subtype nach §7.1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handling: Option<String>,
+    // --- Kampfwerte (additiv, Migration 036; Kampfsystem.md §23.2/§23.3) ---
+    /// Schild-Fertigkeitswert für die §7-Reduktionsschicht
+    /// (Kampfsystem.md §23.2). 0 = liefert nichts (Default, Bestandsschutz).
+    #[serde(default)]
+    pub skill_defense_shield: i16,
+    /// Wert für magische Fertigkeiten wie oben (magische Schicht).
+    #[serde(default)]
+    pub skill_defense_magic: i16,
+    /// Set-Zuordnung (Kampfsystem.md §23.3; `set` ist reserviertes Wort).
+    /// Der Loader normalisiert auf Kleinschreibung; `None` = kein Set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_key: Option<String>,
 }
 
 impl Default for ItemDefinition {
@@ -322,6 +334,9 @@ impl ItemDefinition {
             mana_amount: None,
             equip_subtype: None,
             handling: None,
+            skill_defense_shield: 0,
+            skill_defense_magic: 0,
+            set_key: None,
         }
     }
 
@@ -412,6 +427,20 @@ impl ItemDefinition {
         }
         if self.heal_amount.is_some() && self.mana_amount.is_some() {
             errors.push("heal_amount und mana_amount nicht gleichzeitig".to_string());
+        }
+        // Kampfwerte (Migration 036, Kampfsystem.md §23.2/§23.3): negative
+        // Fertigkeitewerte sind Definitionsfehler; die Set-Zuordnung gehört
+        // nur auf ausrüstbare Kategorien (ungezählte Nicht-Ausrüstung wäre
+        // ein toter Datenpfad) und trägt einen gültigen Bezeichner.
+        if self.skill_defense_shield < 0 || self.skill_defense_magic < 0 {
+            errors.push("skill_defense negativ".to_string());
+        }
+        if let Some(key) = &self.set_key {
+            if !self.category.is_equippable() {
+                errors.push("set_key nur für ausrüstbare Kategorie".to_string());
+            } else if !is_valid_resistance(key) {
+                errors.push("set_key ungültig".to_string());
+            }
         }
         // Ausrüstungs-Achsen (additive Spalten, Migration 029): geprüft wird
         // NUR für die ausrüstbaren Kategorien Weapon/Armor/Accessory. Beide
@@ -549,7 +578,7 @@ fn equip_handlings_for(category: ItemCategory, subtype: &str) -> &'static [&'sta
     }
 }
 
-fn is_valid_attribute(key: &str) -> bool {
+pub(crate) fn is_valid_attribute(key: &str) -> bool {
     ATTRIBUTES.contains(&key.trim().to_lowercase().as_str()) || {
         let lower = key.trim().to_lowercase();
         matches!(
@@ -560,7 +589,7 @@ fn is_valid_attribute(key: &str) -> bool {
     }
 }
 
-fn is_valid_resistance(key: &str) -> bool {
+pub(crate) fn is_valid_resistance(key: &str) -> bool {
     !key.trim().is_empty()
         && key
             .trim()
@@ -1286,5 +1315,48 @@ mod tests {
         let json = serde_json::to_string(&plain).expect("serialisierbar");
         assert!(!json.contains("equip_subtype"));
         assert!(!json.contains("\"handling\""));
+    }
+
+    #[test]
+    fn kampfwerte_skill_defense_und_set_key_validierung() {
+        // §23.2/§23.3: negative Fertigkeitewerte und set_key auf nicht
+        // ausrüstbaren Kategorien sind Definitionsfehler; gültige Werte
+        // (auch 0/None = „liefert nichts") passieren.
+        let mut def = ItemDefinition::new("panzer", "Panzer", ItemCategory::Armor);
+        def.equip_subtype = Some("chest".into());
+        def.handling = Some("none".into());
+        assert!(def.validate().is_ok(), "Defaults 0/None sind zulässig");
+        def.skill_defense_shield = 3;
+        def.skill_defense_magic = 2;
+        def.set_key = Some("wolf".into());
+        assert!(def.validate().is_ok());
+        let mut negativ = def.clone();
+        negativ.skill_defense_shield = -1;
+        assert!(negativ.validate().is_err(), "negative Werte fail-closed");
+        let mut ungueltiger_schluessel = def.clone();
+        ungueltiger_schluessel.set_key = Some("wolf bruder".into());
+        assert!(
+            ungueltiger_schluessel.validate().is_err(),
+            "Schlüssel wie resistance"
+        );
+        let mut rohstoff = ItemDefinition::new("fell", "Fell", ItemCategory::RawMaterial);
+        rohstoff.set_key = Some("wolf".into());
+        assert!(rohstoff.validate().is_err(), "set_key nur für ausrüstbar");
+    }
+
+    #[test]
+    fn altbestand_json_ohne_kampfwerte_bleibt_lesbar_und_standardmaessig() {
+        // Migration 036 additiv: JSON ohne die neuen Felder liest mit
+        // Default 0/None (Bestandsschutz analog heal_amount).
+        let raw = r#"{"item_id":"schwert","name":"Schwert","description":null,
+            "category":"Weapon","rarity":"Common","item_level":1,"base_quality":100.0,
+            "max_stack":1,"weight":1.5,"weapon_type":"sword","base_damage":10.0,
+            "duration_ms":1500,"range":null,"armor_value":null,"min_level":null,
+            "allowed_classes":[],"binding_rule":"Tradeable","attribute_bonuses":{},
+            "resistances":{},"equip_subtype":"sword","handling":"one_handed"}"#;
+        let def: ItemDefinition = serde_json::from_str(raw).expect("alter Bestand lesbar");
+        assert_eq!(def.skill_defense_shield, 0);
+        assert_eq!(def.skill_defense_magic, 0);
+        assert_eq!(def.set_key, None);
     }
 }

@@ -1208,6 +1208,7 @@ pub async fn handle_attack(
                 let astats = crate::combat::equip::EquipCombatStats::from_player(
                     me,
                     &world.item_definitions,
+                    &world.set_bonuses,
                 );
                 (
                     astats.weapon_range.unwrap_or(cfg.weapon_range),

@@ -1666,7 +1666,8 @@ pub async fn load_ability_definitions(pool: &Pool<MySql>) -> Result<Vec<AbilityD
     let rows = sqlx::query(
         "SELECT id, name, exec_type, semantic_category, mana_cost, cooldown_ms, \
                cooldown_persistent, cast_time_ms, `range`, aoe_type, aoe_radius, \
-               host_effect, effect_kind, effect_value, duration_ms, tick_ms, effect_group \
+               host_effect, effect_kind, effect_value, duration_ms, tick_ms, effect_group, \
+               damage_element \
          FROM ability_definitions",
     )
     .fetch_all(pool)
@@ -1692,8 +1693,28 @@ pub async fn load_ability_definitions(pool: &Pool<MySql>) -> Result<Vec<AbilityD
             duration_ms: r.get("duration_ms"),
             tick_ms: r.get("tick_ms"),
             effect_group: r.get("effect_group"),
+            damage_element: r.get("damage_element"),
         })
         .collect())
+}
+
+/// Lädt die Set-Bonus-Stufen (Kampfsystem.md §23.3, `item_set_bonuses`,
+/// Migration 036). Rohdaten ohne Auswertung — geprüft und registriert wird
+/// fail-closed in `combat::equip::SetBonuses::from_rows` (eine Stufe, ein
+/// Warnhinweis). Der Kopf `item_sets` wird nicht geladen: die Namen sind
+/// Client-Anzeige, die FK-Beziehung garantiert im DB-System die Konsistenz.
+pub async fn load_item_set_bonuses(
+    pool: &Pool<MySql>,
+) -> Result<Vec<(String, i16, String)>, String> {
+    let rows: Vec<(String, i16, String)> = sqlx::query_as(
+        "SELECT set_key, pieces_required, bonus FROM item_set_bonuses \
+         ORDER BY set_key, pieces_required, id",
+    )
+    .persistent(false)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| format!("Set-Boni laden: {e}"))?;
+    Ok(rows)
 }
 
 /// Gelernte Fähigkeiten eines Charakters (character_abilities, Migration 010).
@@ -1827,6 +1848,10 @@ struct ItemDefinitionRow {
     binding_rule: String,
     equip_subtype: Option<String>,
     handling: Option<String>,
+    // Kampfwerte (Migration 036; Kampfsystem.md §23.2/§23.3).
+    skill_defense_shield: i16,
+    skill_defense_magic: i16,
+    set_key: Option<String>,
 }
 
 impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for ItemDefinitionRow {
@@ -1851,6 +1876,9 @@ impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for ItemDefinitionRow {
             binding_rule: row.try_get("binding_rule")?,
             equip_subtype: row.try_get("equip_subtype")?,
             handling: row.try_get("handling")?,
+            skill_defense_shield: row.try_get("skill_defense_shield")?,
+            skill_defense_magic: row.try_get("skill_defense_magic")?,
+            set_key: row.try_get("set_key")?,
         })
     }
 }
@@ -1862,7 +1890,8 @@ impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for ItemDefinitionRow {
 /// zweite Abfrage je Zeile.
 const ITEM_DEFINITIONS_SQL: &str = "SELECT id, name, description, category, rarity, \
      item_level, base_quality, max_stack, weight, base_damage, duration_ms, `range`, \
-     weapon_type, armor_value, min_level, binding_rule, equip_subtype, handling \
+     weapon_type, armor_value, min_level, binding_rule, equip_subtype, handling, \
+     skill_defense_shield, skill_defense_magic, set_key \
      FROM item_definitions";
 
 /// Lädt alle statischen Item-Definitionen inkl. Klassen/Attributen/
@@ -1899,6 +1928,9 @@ pub async fn load_item_definitions(
             binding_rule,
             equip_subtype,
             handling,
+            skill_defense_shield,
+            skill_defense_magic,
+            set_key,
         } = row;
         let category = match ItemCategory::from_db(&category) {
             Some(c) => c,
@@ -1975,6 +2007,12 @@ pub async fn load_item_definitions(
         // überspringen (Verhalten wie bisher).
         let (equip_subtype, handling) = equip_axes_from_db(equip_subtype, handling);
 
+        // Set-Zuordnung normalisieren (Kampfsystem.md §23.3): trim +
+        // Kleinschreibung, Leerwerte werden zu `None` (kein Set).
+        let set_key = set_key
+            .map(|k| k.trim().to_ascii_lowercase())
+            .filter(|k| !k.is_empty());
+
         let def = ItemDefinition {
             item_id: id,
             name,
@@ -1999,6 +2037,9 @@ pub async fn load_item_definitions(
             mana_amount,
             equip_subtype,
             handling,
+            skill_defense_shield,
+            skill_defense_magic,
+            set_key,
         };
         if def.validate().is_err() {
             // Der Validierungsfehler wird NICHT ausgegeben: `ItemError`
@@ -4339,7 +4380,7 @@ mod db_error_log_tests {
 
     #[test]
     fn item_definition_select_und_from_row_mapping_sind_deckungsgleich() {
-        // Der Haupt-SELECT (18 Spalten) und ItemDefinitionRow::from_row müssen
+        // Der Haupt-SELECT (21 Spalten) und ItemDefinitionRow::from_row müssen
         // dieselben Spaltennamen führen: sonst scheitert der Decode eines
         // Achsenwerts erst zur Laufzeit. Reine Quelltextprüfung — keine DB.
         let sql = ITEM_DEFINITIONS_SQL
@@ -4355,8 +4396,15 @@ mod db_error_log_tests {
             .split(',')
             .map(|c| c.trim().trim_matches('`').to_string())
             .collect();
-        assert_eq!(cols.len(), 18, "18 Spalten inkl. beider Achsen");
-        for expected in ["equip_subtype", "handling", "weapon_type"] {
+        assert_eq!(cols.len(), 21, "21 Spalten inkl. Achsen und Kampfwerte");
+        for expected in [
+            "equip_subtype",
+            "handling",
+            "weapon_type",
+            "skill_defense_shield",
+            "skill_defense_magic",
+            "set_key",
+        ] {
             assert!(cols.iter().any(|c| c == expected), "{expected} im SELECT");
         }
         let source = include_str!("db.rs");

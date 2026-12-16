@@ -130,12 +130,11 @@ pub enum DamageType {
 
 /// Fertigkeitpunkte für die defensive Reduktion (Kampfsystem.md §4: Schilde
 /// bzw. magische Fertigkeiten). Injizierbarer Input: die Kampfskill-Progression
-/// (§4) ist noch nicht implementiert und die Ausrüstungsführung
-/// (`Ausruestungsfuehrung.md`, Projekt-Status Eintrag 20) ist beschlossen, aber
-/// nicht umgesetzt — die `skills`-Tabelle trägt derzeit nur den Waffenskill.
-/// Solange der Server diese Werte nicht autoritativ kennt, übergeben die
-/// Aufrufer 0 (bewusst kein erfundener Datenpfad); die Formel selbst ist
-/// serverseitig und vollständig getestet.
+/// (§4) ist noch nicht implementiert; seit L5 führt die Ausrüstung diese
+/// Werte autoritativ (`item_definitions.skill_defense_*`, `Kampfsystem.md`
+/// §23.2, geliefert über `equip::EquipCombatStats::skill_defense`). Die
+/// Formel bleibt rein und vollständig getestet; ohne ausrüstende Werte
+/// liefern die Aufrufer 0 (Bestandsverhalten).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SkillDefense {
     pub shield_points: u32,
@@ -180,6 +179,26 @@ pub fn attribute_skill_reduction(
 /// berechneten Schaden an: Rundung, nie unter 0.
 pub fn apply_reduction(dmg: i32, reduction: f64) -> i32 {
     (dmg as f64 * (1.0 - reduction)).round().max(0.0) as i32
+}
+
+/// Dritte, multiplikative Reduktionsschicht (docs/Kampfsystem.md §23.1):
+/// Ausrüstungs-Widerstand gegen den Element-Schlüssel eines magischen
+/// Direktschadens. `resistances` trägt normalisierte Schlüssel
+/// (`equip::EquipCombatStats`), `element` ist der normalisierte Tag der
+/// Fähigkeitsdefinition (`` = kein Elementschaden → Reduktion 0). Der
+/// Prozentwert der Summe wird am Unterhalb-Boden 0 (negative Widerstände
+/// erhöhen den Schaden nicht) und am Cap `ELEMENTAL_RED_CAP_PERCENT`
+/// begrenzt — eigenes Cap, unabhängig von Klassen- und §7-Caps.
+pub fn elemental_reduction(
+    resistances: &std::collections::BTreeMap<String, f64>,
+    element: &str,
+) -> f64 {
+    if element.is_empty() {
+        return 0.0;
+    }
+    let sum = resistances.get(element).copied().unwrap_or(0.0);
+    let cap = crate::attributes::ELEMENTAL_RED_CAP_PERCENT / 100.0;
+    (sum / 100.0).clamp(0.0, cap)
 }
 
 /// Physische Trefferauflösung (docs/Kampfsystem.md §5): reine Funktion mit
@@ -341,7 +360,8 @@ pub fn combat_tick(
         // die geführte Waffe führt Schaden/Intervall/Reichweite, ohne Waffe
         // bleibt der CombatCfg-Fallback (unbewaffnet). Kraft/Glück wirken aus
         // den effektiven Attributen (Basis + Ausrüstungsboni).
-        let astats = equip::EquipCombatStats::from_player(a, &world.item_definitions);
+        let astats =
+            equip::EquipCombatStats::from_player(a, &world.item_definitions, &world.set_bonuses);
         let duration_ms = astats.weapon_duration_ms.unwrap_or(cfg.weapon_duration_ms);
         let range = astats.weapon_range.unwrap_or(cfg.weapon_range);
         let weapon_damage = astats.weapon_damage.unwrap_or(cfg.weapon_damage);
@@ -363,7 +383,11 @@ pub fn combat_tick(
             }
             // Verteidigerwerte aus effektiver Ausrüstung: combat_armor +
             // getragene Rüstungswerte, Ausdauer inkl. Boni.
-            let dstats = equip::EquipCombatStats::from_player(t, &world.item_definitions);
+            let dstats = equip::EquipCombatStats::from_player(
+                t,
+                &world.item_definitions,
+                &world.set_bonuses,
+            );
             let cap = class_cap(cfg, &t.char_class);
             let effective_armor =
                 crate::attributes::effective_armor(dstats.armor, dstats.attrs.endurance);
@@ -379,11 +403,11 @@ pub fn combat_tick(
             );
             // A2: Reduktionsschicht Attribute/Fertigkeiten (physisch) nach der
             // Rüstungsreduktion; die Attributanteile nutzen die effektiven
-            // Werte, die Skillwerte speist der Server, sobald die
-            // Kampfskill-Progression (§4) sie führt (kein erfundener Pfad).
+            // Werte, die Fertigkeitanteile liefert seit L5 die Ausrüstung
+            // (Kampfsystem.md §23.2, Kampfskill-Progression §4 folgt).
             let defense = attribute_skill_reduction(
                 &dstats.attrs,
-                SkillDefense::default(),
+                dstats.skill_defense,
                 DamageType::Physical,
             );
             let dmg = apply_reduction(dmg, defense);
@@ -1112,6 +1136,36 @@ mod tests {
             attribute_skill_reduction(&a, SkillDefense::default(), DamageType::Physical),
             0.0
         ));
+    }
+
+    // ── L5: Element-Schicht (Kampfsystem.md §23.1) ─────────────────────────
+
+    #[test]
+    fn elemental_reduction_ohne_tag_und_ohne_treffer_wirkt_nicht() {
+        let mut r = std::collections::BTreeMap::new();
+        r.insert("fire".to_string(), 50.0);
+        assert!(approx(elemental_reduction(&r, ""), 0.0));
+        assert!(
+            approx(elemental_reduction(&r, "frost"), 0.0),
+            "anderes Element greift nicht"
+        );
+    }
+
+    #[test]
+    fn elemental_reduction_cap_und_unterhalb_boden() {
+        let mut r = std::collections::BTreeMap::new();
+        r.insert("fire".to_string(), 50.0);
+        r.insert("doom".to_string(), 90.0);
+        r.insert("hex".to_string(), -25.0);
+        assert!(approx(elemental_reduction(&r, "fire"), 0.5));
+        assert!(
+            approx(elemental_reduction(&r, "doom"), 0.6),
+            "Cap 60 % (§23.1 Punkt 5), unabhängig von §7-Caps"
+        );
+        assert!(
+            approx(elemental_reduction(&r, "hex"), 0.0),
+            "negative Widerstände erhöhen den Schaden nicht"
+        );
     }
 
     #[test]

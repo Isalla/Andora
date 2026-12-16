@@ -103,6 +103,10 @@ pub const SHIELD_RED_PERMILLE_PER_POINT: f64 = 5.0;
 pub const MAGIC_SKILL_RED_PERMILLE_PER_POINT: f64 = 1.25;
 pub const DEFENSE_RED_CAP_PHYSICAL_PERCENT: f64 = 50.0;
 pub const DEFENSE_RED_CAP_MAGIC_PERCENT: f64 = 15.0;
+/// Elementarschicht (Kampfsystem.md §23.1): eigenes Cap der dritten,
+/// multiplikativen Reduktionsschicht aus Ausrüstungs-Widerständen.
+/// Vorläufiger Balancingwert, anpassbar wie die übrigen §7-Werte.
+pub const ELEMENTAL_RED_CAP_PERCENT: f64 = 60.0;
 
 // === Abgeleitete Werte (f64, keine unnötige Rundung) ===
 

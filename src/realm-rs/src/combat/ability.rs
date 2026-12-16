@@ -44,6 +44,9 @@ pub struct AbilityDef {
     pub duration_ms: u64,
     pub tick_ms: u64,
     pub effect_group: Option<String>,
+    /// Element-Tag des magischen Direktschadens (Kampfsystem.md §23.1):
+    /// normalisierter (kleingeschriebener) Schlüssel, `''` = ohne Tag.
+    pub damage_element: String,
 }
 
 /// Aktiver Cast-Zustand eines Spielers.
@@ -114,6 +117,8 @@ pub struct AbilityDefRow {
     pub duration_ms: i32,
     pub tick_ms: i32,
     pub effect_group: Option<String>,
+    /// Element-Tag (Migration 036, Spalte `damage_element`); '' = ohne Tag.
+    pub damage_element: String,
 }
 
 /// Baut eine AbilityDef aus einem DB-Row.
@@ -136,6 +141,23 @@ pub fn build_ability_def(row: &AbilityDefRow) -> AbilityDef {
         duration_ms: row.duration_ms.max(0) as u64,
         tick_ms: row.tick_ms.max(0) as u64,
         effect_group: row.effect_group.clone(),
+        // §23.1: Tag normalisieren (trim, Kleinschreibung). Ein ungültiger
+        // Schlüssel scheidet fail-closed zum Leeren aus — die Fähigkeit
+        // wirkt dann wie ungetaggt, gelesene Widerstände bleiben unberührt.
+        damage_element: {
+            let key = row.damage_element.trim().to_ascii_lowercase();
+            if key.is_empty() {
+                String::new()
+            } else if crate::item::is_valid_resistance(&key) {
+                key
+            } else {
+                log::warn!(
+                    "Ability {}: ungültiger damage_element — ohne Tag übernommen",
+                    row.id
+                );
+                String::new()
+            }
+        },
     }
 }
 
@@ -408,6 +430,30 @@ fn apply_ability_effect(
 ) {
     let kind = effects::parse_effect_kind(&def.effect_kind);
 
+    // L5 (Kampfsystem.md §23.4): Cleanse/Dispel — einmalige Entfernung von
+    // Effekten am Ziel, kein abgelegter Effekt (Direktwirkung wie damage/
+    // heal). Unterscheidung über die Effektart, nicht über die Relation;
+    // Anzahl = effect_value (gerundet, unter 1 zählt als 1), ältester zuerst.
+    if def.effect_kind == "cleanse" || def.effect_kind == "dispel" {
+        let beneficial_only = def.effect_kind == "dispel";
+        let count = def.effect_value.round().max(1.0) as usize;
+        let removed = if let Some(p) = world.players.get_mut(target_id) {
+            effects::purge(&mut p.effects, beneficial_only, count)
+        } else if let Some(n) = world.npcs.get_mut(target_id) {
+            effects::purge(&mut n.effects, beneficial_only, count)
+        } else {
+            Vec::new()
+        };
+        for r in removed {
+            events.push(CombatEvent::EffectRemoved {
+                entity_id: target_id.into(),
+                effect_id: r.id,
+                group: r.group,
+            });
+        }
+        return;
+    }
+
     // Direktschaden (ohne Effekt-Tick) — skaliert mit Intelligenz (§11),
     // inklusive Ausrüstungsboni (Ausruestungsfuehrung.md §9.3).
     if def.effect_kind == "damage" && def.duration_ms == 0 {
@@ -415,8 +461,11 @@ fn apply_ability_effect(
             .players
             .get(caster_id)
             .map(|p| {
-                let cstats =
-                    crate::combat::equip::EquipCombatStats::from_player(p, &world.item_definitions);
+                let cstats = crate::combat::equip::EquipCombatStats::from_player(
+                    p,
+                    &world.item_definitions,
+                    &world.set_bonuses,
+                );
                 crate::attributes::magic_damage_multiplier(cstats.attrs.intelligence)
             })
             .unwrap_or(1.0);
@@ -427,14 +476,24 @@ fn apply_ability_effect(
         // NICHT reduziert (Blutungsmechanik ausdrücklich außer Scope).
         let amount = match world.players.get(target_id) {
             Some(t) => {
-                let dstats =
-                    crate::combat::equip::EquipCombatStats::from_player(t, &world.item_definitions);
+                let dstats = crate::combat::equip::EquipCombatStats::from_player(
+                    t,
+                    &world.item_definitions,
+                    &world.set_bonuses,
+                );
                 let defense = crate::combat::attribute_skill_reduction(
                     &dstats.attrs,
-                    crate::combat::SkillDefense::default(),
+                    dstats.skill_defense,
                     crate::combat::DamageType::Magical,
                 );
-                crate::combat::apply_reduction(amount, defense)
+                let amount = crate::combat::apply_reduction(amount, defense);
+                // §23.1: dritte Schicht — Elementschaden wird zusätzlich von
+                // den Ausrüstungs-Widerständen des Ziels gemindert (nur bei
+                // gesetztem Tag; eigene Cap, eigene Rundung).
+                crate::combat::apply_reduction(
+                    amount,
+                    crate::combat::elemental_reduction(&dstats.resistances, &def.damage_element),
+                )
             }
             None => amount,
         };
@@ -457,8 +516,11 @@ fn apply_ability_effect(
             .players
             .get(caster_id)
             .map(|p| {
-                let cstats =
-                    crate::combat::equip::EquipCombatStats::from_player(p, &world.item_definitions);
+                let cstats = crate::combat::equip::EquipCombatStats::from_player(
+                    p,
+                    &world.item_definitions,
+                    &world.set_bonuses,
+                );
                 crate::attributes::magic_damage_multiplier(cstats.attrs.intelligence)
             })
             .unwrap_or(1.0)
@@ -1200,6 +1262,7 @@ mod tests {
             duration_ms: 0,
             tick_ms: 0,
             effect_group: None,
+            damage_element: String::new(),
         }
     }
 
@@ -1222,6 +1285,7 @@ mod tests {
             duration_ms: 9000,
             tick_ms: 3000,
             effect_group: Some("doom".into()),
+            damage_element: String::new(),
         }
     }
 
@@ -1244,6 +1308,7 @@ mod tests {
             duration_ms: 0,
             tick_ms: 0,
             effect_group: None,
+            damage_element: String::new(),
         }
     }
 
@@ -1266,6 +1331,7 @@ mod tests {
             duration_ms: 0,
             tick_ms: 0,
             effect_group: None,
+            damage_element: String::new(),
         }
     }
 
@@ -1333,6 +1399,7 @@ mod tests {
             duration_ms: 4000,
             tick_ms: 1000,
             effect_group: None,
+            damage_element: String::new(),
         }
     }
 
@@ -2070,5 +2137,310 @@ mod tests {
                 false
             }
         }));
+    }
+
+    // ── L5: Elemente, SkillDefense, Cleanse/Dispel (Kampfsystem.md §23) ────
+
+    use crate::inventory::EquipSlot;
+    use crate::item::{ItemCategory, ItemDefinition, ItemInstance};
+
+    /// Variante einer Probe-Fähigkeit (andere ID/Wirkung, Basiswerte gleich).
+    fn ability_variant(
+        base: &AbilityDef,
+        id: &str,
+        kind: &str,
+        hostile: bool,
+        value: f64,
+    ) -> AbilityDef {
+        let mut def = base.clone();
+        def.id = id.into();
+        def.effect_kind = kind.into();
+        def.host_effect = hostile;
+        def.effect_value = value;
+        def.mana_cost = 0;
+        def.cooldown_ms = 0;
+        def.duration_ms = 0;
+        def
+    }
+
+    /// Fertiger Effekt zum Unterschieben (Reihenfolge via started_at).
+    fn eff(id: &str, kind: EffectKind) -> Effect {
+        Effect {
+            id: id.into(),
+            effect_id: id.into(),
+            group: format!("g_{id}"),
+            source_entity: "src".into(),
+            source_kind: SourceKind::Ability,
+            target_entity: "t".into(),
+            kind,
+            started_at: Instant::now(),
+            duration_ms: 10000,
+            tick_ms: 0,
+            next_tick_at: None,
+            value: 3.0,
+            interrupts_on_damage: false,
+        }
+    }
+
+    /// Rüstungs-Definition mit Widerstandswert, vom Ziel getragen.
+    fn wear_resistance(w: &mut World, target: &str, id: &str, element: &str, percent: f64) {
+        let mut def = ItemDefinition::new(id, id, ItemCategory::Armor);
+        def.resistances.insert(element.into(), percent);
+        w.item_definitions.insert(id.into(), def);
+        if let Some(p) = w.players.get_mut(target) {
+            p.inventory.equipped.insert(
+                EquipSlot::Chest,
+                ItemInstance::new("u_wear", id, Default::default()),
+            );
+        }
+    }
+
+    /// §23.1: Der Element-Tag macht die Ausrüstungs-Widerstände wirksam —
+    /// dritte Schicht nach §7 (35 × 0,91 = 32; × 0,50 = 16).
+    #[test]
+    fn element_schaden_wird_durch_ausruestungswiderstand_reduziert() {
+        let mut def = fire_bolt_def();
+        def.damage_element = "fire".into();
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut b = magic_target("b");
+        b.effects.clear();
+        w.players.insert("b".into(), b);
+        wear_resistance(&mut w, "b", "panzer", "fire", 50.0);
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { amount: 16, .. })));
+    }
+
+    /// §23.1 Punkt 5: eigenes Cap 60 % (35 × 0,91 = 32; × 0,40 = 12,8 → 13).
+    #[test]
+    fn element_widerstand_ueber_dem_cap_wirkt_nur_bis_60_prozent() {
+        let mut def = fire_bolt_def();
+        def.damage_element = "fire".into();
+        let (mut w, reg) = make_world_with_ability(def);
+        w.players.insert("b".into(), magic_target("b"));
+        wear_resistance(&mut w, "b", "panzer", "fire", 90.0);
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { amount: 13, .. })));
+    }
+
+    /// Bestand: ohne Tag bleiben Widerstände ungelesen (Verhalten wie vor L5).
+    #[test]
+    fn ungetaggter_magischer_schaden_ignoriert_widerstaende() {
+        let def = fire_bolt_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        w.players.insert("b".into(), magic_target("b"));
+        wear_resistance(&mut w, "b", "panzer", "fire", 90.0);
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { amount: 32, .. })));
+    }
+
+    /// §23.2: Ausrüstungs-SkillDefense wirkt in der magischen §7-Schicht —
+    /// 20 Punkte × 1,25 ‰ = +2,5 % (35 × (1 − 0,09 − 0,025) = 30,975 → 31).
+    #[test]
+    fn skill_defense_aus_ruestung_verstaerkt_magische_reduktion() {
+        let def = fire_bolt_def();
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut def_item = ItemDefinition::new("robe", "Robe", ItemCategory::Armor);
+        def_item.skill_defense_magic = 20;
+        w.item_definitions.insert("robe".into(), def_item);
+        let mut b = magic_target("b");
+        b.inventory.equipped.insert(
+            EquipSlot::Chest,
+            ItemInstance::new("u1", "robe", Default::default()),
+        );
+        w.players.insert("b".into(), b);
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "fire_bolt",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { amount: 31, .. })));
+    }
+
+    /// §23.4: Cleanse entfernt den negativen Effekt des Ziels (nur diesen)
+    /// und meldet jeden entfernten Effekt als EffectRemoved.
+    #[test]
+    fn cleanse_entfernt_negativen_effekt_am_ziel() {
+        let def = ability_variant(&fire_bolt_def(), "reinheit", "cleanse", false, 1.0);
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut b = magic_target("b");
+        b.effects.push(eff("fluch", EffectKind::Debuff));
+        b.effects.push(eff("schutz", EffectKind::Buff));
+        w.players.insert("b".into(), b);
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "reinheit",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            CombatEvent::EffectRemoved { entity_id, effect_id, .. }
+                if entity_id == "b" && effect_id == "fluch"
+        )));
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { .. })));
+        let rest: Vec<EffectKind> = w.players["b"].effects.iter().map(|e| e.kind).collect();
+        assert_eq!(rest, vec![EffectKind::Buff]);
+    }
+
+    /// §23.4: Dispel entfernt positive Effekte des Gegners — Count begrenzt,
+    /// ältester zuerst; Negative bleiben.
+    #[test]
+    fn dispel_entfernt_buffs_des_gegners_bis_zum_count() {
+        let def = ability_variant(&fire_bolt_def(), "bannbruch", "dispel", true, 1.0);
+        let (mut w, reg) = make_world_with_ability(def);
+        let mut b = magic_target("b");
+        b.effects.push(eff("serrat_alt", EffectKind::Buff));
+        b.effects.push(eff("fluch", EffectKind::Debuff));
+        b.effects.push(eff("serrat_neu", EffectKind::Hot));
+        w.players.insert("b".into(), b);
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "bannbruch",
+            Some("b"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    CombatEvent::EffectRemoved { effect_id, .. } => Some(effect_id.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            vec!["serrat_alt".to_string()]
+        );
+        assert_eq!(w.players["b"].effects.len(), 2);
+    }
+
+    /// §23.4 Punkt 17/18: Mechanik ist entitätsuniform (NPC-Ziel) und ein
+    /// leerer Vorgang sendet nichts — Cooldown-Ausführung bleibt unberührt.
+    #[test]
+    fn dispel_wirkt_auf_npc_und_leerer_vorgang_sendet_kein_event() {
+        let def = ability_variant(&fire_bolt_def(), "bannbruch", "dispel", true, 2.0);
+        let (mut w, reg) = make_world_with_ability(def);
+        // npc_1 ohne Effekte: nichts zu entfernen.
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "bannbruch",
+            Some("npc_1"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::EffectRemoved { .. })));
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, CombatEvent::DamageApplied { .. })));
+        // Mit Buff: Removal-Frame am NPC.
+        if let Some(n) = w.npcs.get_mut("npc_1") {
+            n.effects.push(eff("bruell", EffectKind::Buff));
+        }
+        let events = start_ability(
+            &mut w,
+            &reg,
+            "a",
+            "bannbruch",
+            Some("npc_1"),
+            None,
+            None,
+            Instant::now(),
+            SystemTime::now(),
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            CombatEvent::EffectRemoved { entity_id, effect_id, .. }
+                if entity_id == "npc_1" && effect_id == "bruell"
+        )));
+    }
+
+    /// §23.1 Punkt 2: build_ability_def normalisiert das Tag; ein ungültiger
+    /// Schlüssel scheidet fail-closed zum Leeren aus.
+    #[test]
+    fn build_ability_def_normalisiert_und_verwirft_ungueltige_elementtags() {
+        let base = AbilityDefRow {
+            id: "test".into(),
+            name: "t".into(),
+            exec_type: "instant".into(),
+            semantic_category: "single_target_damage".into(),
+            mana_cost: 0,
+            cooldown_ms: 0,
+            cooldown_persistent: 0,
+            cast_time_ms: 0,
+            range: 10.0,
+            aoe_type: "single".into(),
+            aoe_radius: 0.0,
+            host_effect: 1,
+            effect_kind: "damage".into(),
+            effect_value: 10.0,
+            duration_ms: 0,
+            tick_ms: 0,
+            effect_group: None,
+            damage_element: "  Feuer ".into(),
+        };
+        assert_eq!(build_ability_def(&base).damage_element, "feuer");
+        let mut defekt = base.clone();
+        defekt.damage_element = "element 1".into();
+        assert_eq!(build_ability_def(&defekt).damage_element, "");
     }
 }

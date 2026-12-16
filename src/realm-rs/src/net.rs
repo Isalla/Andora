@@ -4474,6 +4474,7 @@ mod tests {
             duration_ms: 0,
             tick_ms: 0,
             effect_group: None,
+            damage_element: String::new(),
         }
     }
 

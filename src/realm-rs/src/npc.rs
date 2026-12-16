@@ -906,6 +906,7 @@ pub fn npc_tick(
                         let dstats = crate::combat::equip::EquipCombatStats::from_player(
                             t,
                             &world.item_definitions,
+                            &world.set_bonuses,
                         );
                         let cap = class_cap(cfg, &t.char_class);
                         let effective_armor = crate::attributes::effective_armor(
@@ -915,10 +916,11 @@ pub fn npc_tick(
                         let (res, raw) =
                             resolve_attack(cfg, rng, dmg_weapon, skill, effective_armor, cap, 0, 0);
                         // A2: Attribut-/Skill-Reduktion (physisch) des Spielers nach
-                        // der Rüstungsreduktion — PvE-Pfad (docs/Kampfsystem.md §7).
+                        // der Rüstungsreduktion — PvE-Pfad (docs/Kampfsystem.md §7);
+                        // Fertigkeitanteile aus der Ausrüstung (§23.2).
                         let defense = crate::combat::attribute_skill_reduction(
                             &dstats.attrs,
-                            crate::combat::SkillDefense::default(),
+                            dstats.skill_defense,
                             crate::combat::DamageType::Physical,
                         );
                         (res, crate::combat::apply_reduction(raw, defense))

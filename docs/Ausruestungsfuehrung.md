@@ -203,14 +203,22 @@ unverändert** (`npcs.armor`, keine Attributs-/Skill-Schicht — wie bisher).
 
 ### 9.4 ausdrücklich nicht umgesetzt
 
-- **SkillDefense bleibt 0.** Die Fertigkeitenspalten (Schild-/magische
+- ~~**SkillDefense bleibt 0.** Die Fertigkeitenspalten (Schild-/magische
   Skills) liefert die Kampfskill-Progression (§4, `Kampfsystem.md`); für
   Ausrüstung existiert **kein spezifiziertes Feld** — weder
   `weapon_skill_defense` noch Set-Boni sind in `item_properties.md` oder
   `inventory_system.md` definiert. Nach dem Grundsatz „kein erfundener
-  Datenpfad" (Eintrag 23) wird nichts ergänzt, was keine Regel hat.
-- **`resistances` ohne Verbraucher.** Es gibt keine Elementschadensarten;
-  die Widerstands-Boni bleiben bis dahin ungelesen (Stand wie zuvor).
+  Datenpfad" (Eintrag 23) wird nichts ergänzt, was keine Regel hat.~~
+  **Feld und Lieferpfad sind seit 16.12.2026 festgelegt**
+  (`Kampfsystem.md` §23.2/§23.3, `item_properties.md`): Item-Feld
+  `skill_defense` und Set-Boni über `item_sets`/`item_set_bonuses`
+  (unbesaitet); Umsetzung in §9.5.
+- ~~**`resistances` ohne Verbraucher.** Es gibt keine Elementschadensarten;
+  die Widerstands-Boni bleiben bis dahin ungelesen (Stand wie zuvor).~~
+  **Verbraucher festgelegt 16.12.2026** (`Kampfsystem.md` §23.1):
+  Elementschaden ist magischer Direktschaden mit Element-Tag
+  (`ability_definitions.damage_element`); Widerstände aus der Ausrüstung
+  wirken als dritte Reduktionsschicht. Umsetzung in §9.5.
 - **Regeneration und andere Attributspfade außerhalb des Kampfes** bleiben
   unberücksichtigt: nur die Kampfpfade lesen die effektiven Werte.
 - ~~**Führung (A1):** Zustand, 2-Sekunden-Cooldown, Wechselblock,
@@ -219,6 +227,35 @@ unverändert** (`npcs.armor`, keine Attributs-/Skill-Schicht — wie bisher).
 - **Content-Seed der Achsen** für Dev-Items (`tc_schwert` …): liegt in der
   Entwicklungs-DB, wird als separater Schritt nachgezogen (§7.1-Pflicht
   nach Eintrag 21: ohne Achsen überspringt der Loader diese Definitionen).
+
+### 9.5 Umsetzung L5: Werte-Zulauf für Elemente, SkillDefense und Sets (16.12.2026)
+
+Regelstellen sind `Kampfsystem.md` §23.1–§23.3 und
+`item_properties.md`. Die Ausrüstungsseite liefert — unverändert rein
+abgeleitet, nichts persistiert, nichts gesendet:
+
+- **`EquipCombatStats` wächst um drei Felder** (Ort bleibt `combat/equip.rs`):
+  `resistances` (normalisierte Schlüssel → Summe der effektiven Werte aus
+  Definition + Instanz-Modifier, Punktnummer 3/4 in §23.1),
+  `skill_defense` (Summen `shield`/`magic` über alle wirkenden Gegenstände
+  mit Feld, §23.2) und die Set-Auswertung als Teil derselben Schleife.
+- **Set-Zählung und -Aktivierung** nutzen genau die Gegenstände, die im
+  selben Resolutionsschritt Werte liefern (inklusive A1-Lastfilter): „was
+  Werte liefert, zählt als Set-Teil" (§23.3 Punkt 13). Kumulative Stufen,
+  gültige Payload-Familien sind `armor`, `attributes`, `resistances`,
+  `skill_defense` — unbekannte Schlüssel verwerfen die Stufe nicht das Set.
+- **Rundung** bleibt, wie sie ist: Attributsummen runden am Ende
+  (Bestandsregel), Widerstands- und SkillDefense-Summen werden
+  ungerundet durchgereicht und erst in den Formeln verrechnet.
+- **Verbraucher:** `combat/mod.rs` (physischer Pfad: `shield`-Anteil statt
+  Default) und `combat/ability.rs` (magischer Direktschaden: `magic`-Anteil
+  plus neue Element-Schicht nach der §7-Reduktion). NPC-Ziele bleiben von
+  beiden Schichten ausgenommen (Bestandsausnahme).
+- **Loader:** `item_definitions` erhält die Spalten `skill_defense_shield`,
+  `skill_defense_magic` und `set_key`, `ability_definitions` die Spalte
+  `damage_element` (Migration `036_combat_gaps.sql`). Die
+  Set-Definitionen (`item_sets`, `item_set_bonuses`) lädt der Start wie die
+  übrigen Content-Tabellen; ungültige Stufen scheiden mit Warnung aus.
 
 ---
 

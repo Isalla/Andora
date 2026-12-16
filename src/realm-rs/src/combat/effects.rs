@@ -201,6 +201,40 @@ pub fn process_tick(effect: &mut Effect, now: Instant) -> Option<TickResult> {
 }
 
 /// Prüft, ob eine Entität betäubt ist (kein Handeln möglich).
+/// Beneficial = positiv wirkender Effekt (Buff/HoT); alles andere ist
+/// schädlich (Debuff/DoT/Stun/Silence/Root/Slow) — Kampfsystem.md §23.4.
+fn is_beneficial(kind: EffectKind) -> bool {
+    matches!(kind, EffectKind::Buff | EffectKind::Hot)
+}
+
+/// L5 (Kampfsystem.md §23.4): einmalige Entfernung für Cleanse/Dispel.
+/// `beneficial` = true entfernt nur positive Effekte (Dispel), false nur
+/// negative (Cleanse). Höchstens `count` Effekte, ältester zuerst (Startzeit;
+/// bei Gleichstand Einfügezeitpunkt, `sort_by_key` ist stabil). Liefert die
+/// entfernten Effekte in Entfernungsreihenfolge für die S2C-Frames.
+pub fn purge(effects: &mut Vec<Effect>, beneficial: bool, count: usize) -> Vec<Effect> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut candidates: Vec<(usize, Instant)> = effects
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| is_beneficial(e.kind) == beneficial)
+        .map(|(i, e)| (i, e.started_at))
+        .collect();
+    // Stabil: bei identischer Startzeit bleibt die Einfügereihenfolge stehen.
+    candidates.sort_by_key(|(_, at)| *at);
+    let mut remove: Vec<usize> = candidates.into_iter().take(count).map(|(i, _)| i).collect();
+    // Höchster Index zuerst entfernen, damit die übrigen Indices gültig bleiben.
+    remove.sort_unstable();
+    let mut removed = Vec::with_capacity(remove.len());
+    for i in remove.into_iter().rev() {
+        removed.push(effects.remove(i));
+    }
+    removed.reverse(); // Entfernungsreihenfolge: ältester zuerst
+    removed
+}
+
 pub fn is_stunned(effects: &[Effect]) -> bool {
     effects.iter().any(|e| e.kind == EffectKind::Stun)
 }
@@ -354,5 +388,71 @@ mod tests {
         assert_eq!(removed.len(), 1);
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].group, "shout");
+    }
+
+    // ── L5: Purge für Cleanse/Dispel (Kampfsystem.md §23.4) ────────────────
+
+    fn eff(id: &str, kind: EffectKind) -> Effect {
+        let mut e = test_effect(&format!("g_{id}"), "caster", SourceKind::Ability);
+        e.id = id.into();
+        e.kind = kind;
+        e
+    }
+
+    #[test]
+    fn purge_entfernt_aeltesten_negativen_zuerst() {
+        // Cleanse-Richtung (beneficial=false): Debuff/DoT sind Kandidaten,
+        // Buff/HoT bleiben; Reihenfolge nach Startzeit, Anzahl = count.
+        let mut effects = vec![
+            eff("deb_alt", EffectKind::Debuff),
+            eff("buff1", EffectKind::Buff),
+            eff("dot1", EffectKind::Dot),
+            eff("hot1", EffectKind::Hot),
+            eff("deb_neu", EffectKind::Stun),
+        ];
+        let removed = purge(&mut effects, false, 2);
+        assert_eq!(
+            removed.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            vec!["deb_alt", "dot1"],
+            "ältester zuerst, nur negative Arten"
+        );
+        assert_eq!(effects.len(), 3);
+        assert_eq!(
+            effects.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            vec!["buff1", "hot1", "deb_neu"],
+            "Positive bleiben; der jüngste Negative überlebt den count"
+        );
+    }
+
+    #[test]
+    fn purge_richtung_beneficial_trifft_nur_buff_und_hot() {
+        // Dispel-Richtung (beneficial=true): nur positive Arten; ein count
+        // über der Zahl der Kandidaten entfernt alle, negative bleiben.
+        let mut effects = vec![
+            eff("buff1", EffectKind::Buff),
+            eff("deb1", EffectKind::Debuff),
+            eff("hot1", EffectKind::Hot),
+        ];
+        let removed = purge(&mut effects, true, 5);
+        assert_eq!(
+            removed.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            vec!["buff1", "hot1"]
+        );
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].kind, EffectKind::Debuff);
+    }
+
+    #[test]
+    fn purge_ohne_kandidaten_oder_mit_count_null_bewegt_nichts() {
+        let mut effects = vec![eff("deb1", EffectKind::Debuff)];
+        assert!(
+            purge(&mut effects, true, 3).is_empty(),
+            "nichts Positives am Ziel"
+        );
+        assert!(
+            purge(&mut effects, false, 0).is_empty(),
+            "count 0 ist eine Nullwirkung"
+        );
+        assert_eq!(effects.len(), 1);
     }
 }

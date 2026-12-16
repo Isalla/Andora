@@ -226,6 +226,9 @@ Größen wirken.
   Waffenskill. Die Formel nimmt diese Punkte als serverseitigen Input an und ist
   vollständig getestet; gespeist werden sie, sobald der Realm diese Werte
   autoritativ führt.
+  **Aktualisiert (16.12.2026, §23.2):** Ausrüstung darf Werte für dieses Feld
+  liefern (`skill_defense`); dieser Ausrüstungspfad ist der Lieferpfad, bis §4
+  umgesetzt ist.
 * Berechnet wird ausschließlich **serverseitig**. Der Client darf Werte anzeigen,
   ändert aber nichts am Schadenswert: maßgeblich ist der im Realm gesetzte
   Zustand (Angriff, Reduktion, HP), nicht eine vom Client gemeldete Zahl.
@@ -522,9 +525,158 @@ Umsetzungsstand in Kürze:
 * **Events:** Realm-autoritative S2C-Frames für Cast- und Effektzustände (ABLITY/EFFECT), Instants senden ihre Wirkung sofort.
 * **Programmstruktur:** modulares Kampf-Modul unter `src/realm-rs/src/combat/` (`ability.rs`, `effects.rs`, `cooldowns.rs`, `aoe.rs`, `events.rs`, `targeting.rs`), wiederverwendbar für Spieler, NPCs, Named und Bosse (Details: `Kampfsystem_V3_Wiederverwendung.md`).
 
-**Nicht Bestandteil von Combat V3** (bleiben offen): Claim/Ownership-Ability-Logik, Gruppensystem (V1-Design siehe `Gruppensystem.md`, Code-Implementierung im Realm-Server steht aus), Cleanse/Dispel, vollständige Channel-Regeln, Passive Fähigkeiten, Meisterschaft, Klassenfähigkeiten, endgültiges Balancing.
+**Nicht Bestandteil von Combat V3** (bleiben offen): ~~Claim/Ownership-Ability-Logik~~ (**umgesetzt** — siehe §23.5), Gruppensystem (V1-Design siehe `Gruppensystem.md`, Code-Implementierung im Realm-Server steht aus), ~~Cleanse/Dispel~~ (Regel seit 16.12.2026 in §23.4, Umsetzung siehe §23), vollständige Channel-Regeln, Passive Fähigkeiten, Meisterschaft, Klassenfähigkeiten, endgültiges Balancing.
 
 > **Stand:** Combat V3 **umgesetzt** (Realm-Binär, 82 Unit-Tests grün); Probe-Fähigkeiten als Seed in Migration 010 (`fire_bolt`, `healing_light`, `soul_rend`, `frost_nova`, `choke`, `battle_shout`). NPC-Ausführung ihrer Lernfähigkeiten ist noch nicht verdrahtet und folgt mit den Boss-Fähigkeiten. Auslöser ist die Einbindung von Monstern als Spielwelt-Content (Katalog, Ausführungslogik, Fähigkeit-AI, Boss-Phasen-Varianten); bis dahin ist dieser Teil bewusst offen, nicht fehlend.
+
+---
+
+## 23. Kampflücken: Elemente, SkillDefense aus Ausrüstung, Set-Boni, Cleanse/Dispel (Festlegung 16.12.2026)
+
+> **Stand:** Auftrag **L5** der `Roadmap.md` (§9.4-Aufzählung der
+> `Ausruestungsfuehrung.md` und die V3-Ausnahmenliste oben). Diese Festlegung
+> schließt die vier offenen Regel- und Datenpfad-Lücken des Kampfkerns. Am
+> Grundsatz „kein erfundener Datenpfad" ändert sich nichts: erfunden werden
+> keine Content-*Werte* — alle neuen Content-Tabellen und Felder bleiben
+> unbesaitet, der Content-Betrieb pflegt sie. Festgelegt werden hier die
+> Regeln und Datenpfade, die der Auftrag verlangt.
+
+### 23.1 Elementschaden und Widerstände (Verbraucher für `resistances`)
+
+Grundlage: `item_properties.md` definiert die Eigenschaft **resistance**
+(„Widerstand gegen bestimmte Schadensarten"); Item-Definitionen und
+Instanzen tragen Widerstands-Boni als Map freier Schlüssel (Validierung wie
+in `src/item.rs`). Diese Werte hatten keinen Verbraucher, weil es keine
+Elementschadensarten gab (§9.4). Festgelegt:
+
+1. **Elementschaden ist magischer Schaden mit Element-Schlüssel.** Der
+   Schlüssel ist ein freier Bezeichner (Validierung wie die Widerstands-
+   Schlüssel: Buchstaben, `_`, `-`). Der Server legt **kein** Element-
+   Vokabular fest — welche Elemente existieren, entscheidet der Content.
+   Der Abgleich normalisiert beide Seiten (trim, Kleinschreibung); „Fire"
+   und „fire" sind derselbe Schlüssel.
+2. **Element-Tag-Ort:** `ability_definitions.damage_element VARCHAR(32)`
+   (Migration `036_combat_gaps.sql`, additiv, `''` = ohne Tag).
+   ability_definitions werden nicht neu besaitet: die Probe-Fähigkeiten
+   (Migration 010) bleiben ungetaggt, das Tagging ist Content-Betrieb.
+   Grundangriffe haben **kein** Element: Waffen führen kein spezifiziertes
+   Element-Feld, und eines wird nicht erfunden.
+3. Der Verbraucher ist eine **dritte, multiplikative Reduktionsschicht**
+   hinter den beiden Schichten des §7. Sie wirkt nur gegen Spieler als
+   Ziel (Bestandsausnahme unverändert: Monster und Bosse führen kein
+   Attributs-/Widerstandsschema) und nur auf **Direktschaden**;
+   DoT-Ticks bleiben unbehandelt (§7-Ausnahme unverändert).
+4. Der Schichtwert ist die Summe der **effektiven Widerstände** gegen den
+   Element-Schlüssel aus der gesamten wirkenden Ausrüstung
+   (Definitions-Werte + Instanz-Modifikatoren, §9.3-Pipeline) in Prozent.
+5. Die Schicht hat ein **eigenes Cap**, unabhängig von Klassen-Cap und
+   §7-Caps. Vorläufiger Balancingwert (anpassbar wie §4/§7): **60 %**.
+   Negative Widerstände (Schwächen) erhöhen den Schaden nicht — wie bei
+   der Attributsreduktion gilt ein Unterhalb-Boden von 0 %.
+
+### 23.2 SkillDefense aus Ausrüstung (Feld an Rüstung & Zubehör)
+
+Grundlage: die §7-Formel nimmt Schild-Fertigkeit und magische
+Fertigkeitenpunkte bereits als Input (`SkillDefense` in
+`src/combat/mod.rs`); die Ausnahmenliste notiert „derzeit 0", weil es
+keinen Lieferpfad gab. Festgelegt:
+
+6. Item-Definitionen dürfen die Werte für die **`skill_defense`** tragen —
+   gespeichert als Spalten `skill_defense_shield` und `skill_defense_magic`
+   der `item_definitions` (Migration `036_combat_gaps.sql`, Ganzzahlen
+   ≥ 0; negative Werte verwirft die Validierung — fail-closed wie alle
+   Item-Felder). Instanz-Modifikatoren für diese Felder gibt es in V1
+   nicht.
+7. **Alle** wirkenden Ausrüstungsgegenstände mit dem Feld liefern Werte
+   (Rüstung, Schild, Zubehör — das Feld entscheidet, keine
+   Slot-Whitelist). Der A1-Lastfilter gilt unverändert: ein Schild-Wert
+   zählt nur bei geführter Hauptwaffenlast.
+8. Die Summen speisen die §7-Formel an ihrer vorgesehenen Position
+   („Fertigkeitenanteile additiv"). Die **Caps bleiben unverändert**
+   (physisch 50 %, magisch 15 %) — es gibt kein neues Cap. Führt später
+   die Kampfskill-Progression (§4) Fertigkeitpunkte am Charakter, werden
+   Ausrüstungs- und Progressionswerte **vor dem Cap addiert**.
+9. Die §7-Ausnahme „Die Fertigkeitenanteile sind derzeit 0" gilt damit als
+   aktualisiert: der Ausrüstungspfad ist der einzige Lieferpfad, bis §4
+   umgesetzt ist.
+
+### 23.3 Set-Boni
+
+Grundlage: keine — die Lücke wird rein mechanisch geschlossen. Sets und
+Bonussätze sind ausschließlich Content; beide neuen Tabellen bleiben
+**unbesaitet**. Festgelegt:
+
+10. **Zuordnung:** Item-Definitionen dürfen die Spalte **`set_key`**
+    tragen (Migration `036_combat_gaps.sql`; `set` ist reserviertes Wort.
+    Bezeichner, Validierung wie Widerstands-Schlüssel, Normalisierung auf
+    Kleinschreibung).
+11. **Content-Tabellen** (Migration `036_combat_gaps.sql`, unbesaitet):
+    * `item_sets` — Kopf: `set_key` (unikant), `name`.
+    * `item_set_bonuses` — Stufen: `set_key` (FK → `item_sets`,
+      `ON DELETE CASCADE`), `pieces_required SMALLINT`, `bonus` JSON;
+      eindeutig je (`set_key`, `pieces_required`).
+12. **Bonus-Payload** ist ein beschränktes Objekt mit den optionalen
+    Schlüsseln `armor` (Ganzzahl), `attributes` (Map je Attribut),
+    `resistances` (Map je Element-Schlüssel) und `skill_defense`
+    (Feld gemäß Punkt 6). Unbekannte Schlüssel werden verworfen; eine
+    Stufe mit ungültigem Payload überspringt der Loader mit Warnung
+    (fail-closed wie der Item-Loader). Ein Set-Bonus ist nie persistiert
+    und nie gesendet — er wirkt, solange die Bedingung erfüllt ist, und
+    wird aus dem Ausrüstungszustand abgeleitet.
+13. **Zählung:** gezählt wird, was im aktuellen Resolutionsschritt Werte
+    liefert (wirkende Ausrüstung inklusive A1-Lastfilter, §10.2) und
+    denselben `set_key` trägt.
+14. **Stufen:** alle Stufen mit `pieces_required` ≤ Stückzahl wirken
+    **kumulativ** (bei Stufen 2/4/6 und 6 getragenen Teilen wirken alle
+    drei). Bereich `pieces_required`: 2..8.
+
+### 23.4 Cleanse und Dispel
+
+Grundlage: das Effektmodell unterscheidet Effektarten — positiv (`buff`,
+`hot`) und negativ (`debuff`, `dot`, `stun`, `silence`, `root`, `slow`);
+Fähigkeiten sind Daten (`effect_kind`, `effect_value`). Festgelegt:
+
+15. Zwei neue `effect_kind`-Werte für Fähigkeiten: **`cleanse`** entfernt
+    **negative** Effekte vom Fähigkeitsziel, **`dispel`** entfernt
+    **positive** Effekte. Die Wirkung erfolgt einmalig bei Ausführung;
+    es wird kein Effekt abgelegt (wie `damage`/`heal` Direktwirkung ohne
+    Effekt-Instanz).
+16. **Anzahl:** `effect_value` bestimmt, wie viele Effekte höchstens
+    entfernt werden (gerundet, unter 1 zählt als 1). Entfernung in der
+    Reihenfolge der Startzeit, ältester zuerst.
+17. Die Unterscheidung läuft über die **Effektart, nicht über die
+    Relation**: `cleanse` auf einem Gegner entfernt dessen negative
+    Effekte. CC-Effekte (`stun`, `silence`, `root`) sind damit über
+    `cleanse` entfernbar.
+18. **Kein Ziel oder nichts entfernbar:** die Fähigkeit führt normal aus
+    (Cooldown startet wie bei jeder ausgeführten Fähigkeit); jeder
+    entfernte Effekt sendet das bestehende Effekt-Entfernungs-Event, ein
+    leerer Vorgang sendet nichts.
+19. Über V1 hinausgehende Regeln (CC-Resistenzen, Gegen-Zauber,
+    Kosten-Differenzierung, Removal-Priorität nach Gruppen) bestehen
+    nicht und werden nicht erfunden.
+
+### 23.5 Claim (Standkorrektur, kein neuer Code)
+
+Die Claim-/Ownership-Logik ist **umgesetzt**, entgegen der älteren
+Ausnahmenliste: erster gültiger Schaden auf ein freies Ziel setzt den
+Claim (Grundangriff und Fähigkeiten), Gruppenmitglieder claimen als
+Einheit, EXP-/Loot-/Quest-Vergabe ist claim-gesteuert, Tod und Boss-Reset
+lösen ihn (Regeln: `Boss-System.md` §2/§3; Tests im Kampfkern). Offen
+bleiben nur die dort selbst als später markierten Punkte (Grau-Darstellung
+ist Client-Thema; Raid-Ausnahme ist als Regel notiert, Raid-Content
+existiert nicht).
+
+### Offen (nach L5)
+
+* Element-Vokabular und das Tagging der Probe-Fähigkeiten: Content-Betrieb.
+* Elementschaden an Waffen (Waffen-Element-Feld): nicht spezifiziert,
+  keine Regel, nichts umgesetzt.
+* Cap 60 % (§23.1) und die §7-Werte sind vorläufige Balancingwerte.
+* Instanz-Modifikatoren für `skill_defense`: bewusst nicht umgesetzt.
+* Anzeige von Widerständen, SkillDefense und Set-Boni im Client: Client-Aufgabe, hier nicht spezialisiert.
+* Sauberkeitshalber: Cleanse/Dispel trifft auch NPC-Effekte (Mechanik ist
+  entitätsuniform); Balancing dazu ist Content-Thema.
 
 ---
 
