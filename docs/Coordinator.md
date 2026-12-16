@@ -600,7 +600,11 @@ Nachzustand, Basis-/Zielrevision und eindeutige Claim-Zuordnung
 Migration 026). Wiederholung mit identischem Inhalt ergibt `AlreadyApplied`,
 abweichender Inhalt `Conflict`. Items und Idia werden vollständig oder gar
 nicht übernommen; bei fehlender Inventarkapazität bleibt die gesamte
-Rückerstattung erhalten.
+Rückerstattung erhalten. Die Claim-Bestellung läuft im Spool als Einzelbestellung
+mit Charakter-Attribution; eine normale Publikation überholt eine offene
+Claim-Bestellung nicht, und gelöste Quarantänefälle heilen beim nächsten Beitritt
+automatisch in die Wiederholbarkeit zurück (verbindlich in
+`docs/Player_Persistenz.md` §43).
 
 Es gibt keine Spieler-Textmail, keinen Spieler-Itemversand, keine Gebühren,
 keine Quota, keine Fristen, kein Löschen und keine Rücksendung an den Absender

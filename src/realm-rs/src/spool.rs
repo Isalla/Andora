@@ -1125,10 +1125,34 @@ impl Spool {
         snapshot: &PersistSnapshot,
     ) -> Result<bool, String> {
         match self.normal_trade_dependency_allows(snapshot) {
-            Ok(true) => self.normal_quest_completion_dependency_allows(snapshot),
-            Ok(false) => Ok(false),
-            Err(e) => Err(e),
+            Ok(true) => match self.normal_quest_completion_dependency_allows(snapshot) {
+                Ok(true) => self.normal_mail_claim_dependency_allows(snapshot),
+                other => other,
+            },
+            other => other,
         }
+    }
+
+    /// A normal publication may not uncontrolled overtake an OPEN mail claim
+    /// order: if a claim for this character targets a revision the snapshot
+    /// would reach or pass, the snapshot must wait (docs/Player_Persistenz.md
+    /// §43, analog trade/quest completion). Unattributed legacy files carry no
+    /// character and never constrain.
+    pub(crate) fn normal_mail_claim_dependency_allows(
+        &self,
+        snapshot: &PersistSnapshot,
+    ) -> Result<bool, String> {
+        for dir in [self.spool_dir(), self.quarantine_open_dir()] {
+            for path in list_json_files(&dir)? {
+                if let Some((_, pid, _, target)) = mail_claim_file_header(&path) {
+                    if target > 0 && pid == snapshot.player_id && snapshot.persist_revision >= target
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// A normal publication may not uncontrolled overtake an OPEN completion:
@@ -1278,7 +1302,7 @@ impl Spool {
         ] {
             for path in list_json_files(&dir)? {
                 if mail_claim_file_header(&path)
-                    .is_some_and(|(id, _)| id == a.commit_id)
+                    .is_some_and(|(id, _, _, _)| id == a.commit_id)
                     && (dir == self.quarantine_open_dir()
                         || path.file_name().unwrap().to_string_lossy() != expected_name)
                 {
@@ -1291,11 +1315,14 @@ impl Spool {
         publish_mail_claim_bytes(&target, &bytes, sync)
     }
 
-    /// Prüft, ob für den Charakter bereits ein offener Mail-Claim existiert.
+    /// Prüft, ob für den Charakter bereits ein offener Mail-Claim existiert
+    /// (Spool oder offene Quarantäne). Nur attribuierte Dateien (§43-Format)
+    /// ordnen einem Charakter zu; unattribuierte Altformat-Dateien sperren
+    /// niemanden.
     pub(crate) fn ensure_mail_claim_save_allowed(&self, id: &str) -> Result<(), String> {
         for dir in [self.spool_dir(), self.quarantine_open_dir()] {
             for path in list_json_files(&dir)? {
-                if let Some((_, pid)) = mail_claim_file_header(&path) {
+                if let Some((_, pid, _, _)) = mail_claim_file_header(&path) {
                     if pid == id {
                         return Err("mail claim pending".into());
                     }
@@ -1327,7 +1354,7 @@ impl Spool {
         id: &str,
     ) -> Result<Option<crate::mail::MailClaimArtifact>, String> {
         for path in list_json_files(&self.dir("mail_claims"))? {
-            let Some((commit_id, _)) = mail_claim_file_header(&path) else {
+            let Some((commit_id, _, _, _)) = mail_claim_file_header(&path) else {
                 return Err("mail claim receipt attribution unavailable".into());
             };
             if commit_id == id {
@@ -1561,7 +1588,7 @@ impl Spool {
         weapon_skill_id: &str,
         path: &Path,
     ) -> Result<Option<DrainReport>, String> {
-        let (id, pid) = mail_claim_file_header(path).ok_or("mail claim attribution conflict")?;
+        let (id, pid, _, _) = mail_claim_file_header(path).ok_or("mail claim attribution conflict")?;
         let _gate = self.player_gate(&pid).await.lock_owned().await;
         if self.held_mail_claim_publications.lock().unwrap().contains(&id) {
             return Ok(None);
@@ -1698,6 +1725,16 @@ impl Spool {
     ) -> CharacterAvailability {
         if let Err(e) = self.ensure_trade_save_allowed(player_id) {
             return if e == "trade commit pending" {
+                CharacterAvailability::SaveRecoveryPending
+            } else {
+                CharacterAvailability::CheckFailed
+            };
+        }
+        // §43: Eine offene, attribuierte Mail-Claim-Bestellung (Spool oder offene
+        // Quarantäne) sperrt genau diesen Charakter, bis der Drain konvergiert
+        // oder ein gelöster Fall beim Beitritt archiviert wurde.
+        if let Err(e) = self.ensure_mail_claim_save_allowed(player_id) {
+            return if e == "mail claim pending" {
                 CharacterAvailability::SaveRecoveryPending
             } else {
                 CharacterAvailability::CheckFailed
@@ -2783,6 +2820,20 @@ fn parse_quarantine_file_name(name: &str) -> Option<QuarantineCase> {
     if !is_quarantine_reason(key) {
         return None;
     }
+    // Mail-Claim-Bestellungen (§43): Attribution und Fallrevision (Zielrevision)
+    // stecken im Dateinamen; das Altformat bleibt unattribuiert (Betreiberfall).
+    if orig.starts_with("m-") {
+        let (_, pid, _, target) = mail_claim_file_header(Path::new(orig))?;
+        if pid.is_empty() || target == 0 {
+            return None;
+        }
+        return Some(QuarantineCase {
+            player_id: pid,
+            revision: target,
+            reason: key.to_string(),
+            file_name: name.to_string(),
+        });
+    }
     let orig = orig.strip_suffix(".json")?;
     let (head, rev) = orig.rsplit_once("-r")?;
     let revision = canonical_revision(rev)?;
@@ -3070,28 +3121,49 @@ where
     }
 }
 
-/// Dateiname für ein Mail-Claim-Artefakt im Spool: `m-{commit_id}.json`.
+/// Dateiname für ein Mail-Claim-Artefakt im Spool:
+/// `m-{commit_id}-{character_id}-r{base}-r{target}.json` (docs/Player_Persistenz.md
+/// §43, analog Quest-Completion). Die Attribution steckt im Namen, damit Sperr-,
+/// Abhängigkeits- und Archivierungslogik auch bei unlesbarem Payload funktionieren.
 fn mail_claim_file_name(a: &crate::mail::MailClaimArtifact) -> String {
-    format!("m-{}.json", a.commit_id)
+    format!(
+        "m-{}-{}-r{}-r{}.json",
+        a.commit_id, a.character_id, a.base_revision, a.target_revision
+    )
 }
 
-/// Parst den Mail-Claim-Dateinamen: `m-{commit_id}.json`.
-/// Gibt `(commit_id, character_id)` zurück. Der `character_id`-Teil ist
-/// optional im Dateinamen nicht enthalten (die Mail-Artifact-Tabelle
-/// speichert ihn separat), daher leeren String als Platzhalter für
-/// zukünftige Erweiterung; aktuell nur `commit_id` relevant.
-fn mail_claim_file_header(path: &Path) -> Option<(String, String)> {
+/// Parst den Mail-Claim-Dateinamen. Neues Format (seit §43):
+/// `m-{commit_id}-{character_id}-r{base}-r{target}.json` mit exakter
+/// `target = base + 1`-Prüfung. Das Altformat (nur `m-{commit_id}.json`, Stand 18g)
+/// parst als **unattribuiert** `(commit_id, "", 0, 0)`: kein Sperr-, kein
+/// Abhängigkeits- und kein Archivierungsgrund; der Drain scheidet es als
+/// Betreiberfall aus (docs/Player_Persistenz.md §43 Regel 2).
+fn mail_claim_file_header(path: &Path) -> Option<(String, String, i64, i64)> {
     let name = path.file_name()?.to_str()?;
     let original = name.split_once("--").map_or(name, |(s, _)| s);
     let stem = original.strip_suffix(".json")?.strip_prefix("m-")?;
     let parts: Vec<_> = stem.split('-').collect();
-    if parts.len() != 1 || parts[0].is_empty() || parts[0].len() > 64 {
+    let commit_ok = !parts.first()?.is_empty()
+        && parts.first()?.len() <= 64
+        && parts.first()?
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !commit_ok {
         return None;
     }
-    if !parts[0].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-        return None;
+    match parts.len() {
+        1 => Some((parts[0].to_string(), String::new(), 0, 0)),
+        4 => {
+            let pid = canonical_player_id(parts[1])?;
+            let base = canonical_revision(parts[2].strip_prefix('r')?)?;
+            let target = canonical_revision(parts[3].strip_prefix('r')?)?;
+            if base == 0 || target != base + 1 {
+                return None;
+            }
+            Some((parts[0].to_string(), pid, base, target))
+        }
+        _ => None,
     }
-    Some((parts[0].to_string(), String::new()))
 }
 
 /// Same publication primitive as quest completion bytes.
@@ -3702,6 +3774,145 @@ mod tests {
         assert_eq!(r.entries_skipped, 1);
         assert_eq!(db.applies.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert!(db.mail_state.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// docs/Player_Persistenz.md §43 Regel 1: Eine normale Publikation darf die
+    /// Zielrevision einer offenen Mail-Claim-Bestellung nicht erreichen oder
+    /// überholen — der Trade-/Quest-Completion-Regel nachempfunden.
+    #[tokio::test]
+    async fn mail_claim_normal_publication_must_not_overtake_open_claim() {
+        let base = temp_dir("mc-overtake");
+        let s = spool(&base);
+        s.ensure_dirs().unwrap();
+        let a = mail_claim_artifact(); // char 7, base 1, target 2
+        s.write_mail_claim(&a).unwrap();
+        // Ein Snapshot, der das Ziel erreicht, muss warten …
+        let snap = snapshot("7", 2, 1.0);
+        assert!(!s.normal_publication_allowed(&snap).unwrap());
+        // … ein älterer und einer eines anderen Charakters nicht.
+        assert!(s.normal_publication_allowed(&snapshot("7", 1, 1.0)).unwrap());
+        assert!(s.normal_publication_allowed(&snapshot("8", 5, 1.0)).unwrap());
+        // Nach dem Drain des Claims ist die Publikation frei.
+        let db = MailDbModel::new(1);
+        let r = s.drain_one_with(&db, "sword").await.unwrap().unwrap();
+        assert_eq!(r.entries_applied, 1);
+        assert!(s.normal_publication_allowed(&snap).unwrap());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// docs/Player_Persistenz.md §43 Regeln 2/3: Ein Conflict-Quarantänefall ist
+    /// attribuiert, sperrt genau seinen Charakter, wird beim Beitritt mit
+    /// `database_revision >= target` archiviert und gibt den deterministischen
+    /// Commit-ID für genau einen konvergierenden Neuversuch frei.
+    #[tokio::test]
+    async fn mail_claim_conflict_quarantine_self_heals_via_login_archive() {
+        let base = temp_dir("mc-selfheal");
+        let s = spool(&base);
+        s.ensure_dirs().unwrap();
+        let a = mail_claim_artifact(); // commit mc_test, char 7, base 1, target 2
+        s.write_mail_claim(&a).unwrap();
+        // Modell-DB bereits auf Zielrevision (der überholende Stand der
+        // Alt-Situation ohne Aufhol-Sperre): Drain muss als Conflict enden.
+        let db = MailDbModel::new(2);
+        let r = s.drain_one_with(&db, "sword").await.unwrap().unwrap();
+        assert_eq!(r.batches_quarantined, 1);
+        let q = list_json_files(&s.quarantine_open_dir()).unwrap();
+        assert_eq!(q.len(), 1);
+        let qname = q[0].file_name().unwrap().to_string_lossy().into_owned();
+        // Attribution im Namen (§43 Regel 2): Charakter und beide Revisionen.
+        assert!(qname.starts_with("m-mc_test-7-r1-r2.json--"), "{qname}");
+        // §33/§43: Der Fall sperrt genau Charakter 7, nicht Charakter 8.
+        assert_eq!(
+            s.evaluate_character_availability("7", 2),
+            CharacterAvailability::SaveRecoveryPending
+        );
+        assert_eq!(
+            s.evaluate_character_availability("8", 0),
+            CharacterAvailability::Available
+        );
+        // Beitritt mit database_revision >= target archiviert den gelösten Fall
+        // (Reihenfolge im Login: Archivierung VOR der Verfügbarkeitsprüfung).
+        assert!(matches!(
+            s.archive_resolved_quarantine_cases_inner("7", 2),
+            ArchiveOutcome::Archived { count: 1 }
+        ));
+        assert_eq!(
+            s.evaluate_character_availability("7", 2),
+            CharacterAvailability::Available
+        );
+        // Deterministischer Commit-ID wieder frei: ein Neuversuch aus dem
+        // aktuellen Basiskonvergiert auf genau eine Anwendung mit Beleg.
+        let snap2 = snapshot("7", 3, 1.0);
+        let a2 = crate::mail::MailClaimArtifact {
+            base_revision: 2,
+            target_revision: 3,
+            snapshot_json: serde_json::to_string(&snap2).unwrap(),
+            ..a
+        };
+        s.write_mail_claim(&a2).unwrap();
+        let db2 = MailDbModel::new(2);
+        let r = s.drain_one_with(&db2, "sword").await.unwrap().unwrap();
+        assert_eq!(r.entries_applied, 1);
+        assert_eq!(db2.applies.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(db2.mail_state.lock().unwrap().is_empty()); // Escrow verbraucht
+        assert!(s.mail_claim_receipt("mc_test").unwrap().is_some());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// docs/Player_Persistenz.md §43 Regel 2: Altformat-Dateien (`m-{commit}.json`,
+    /// Stand 18g) bleiben unattribuiert — sie sperren keinen Charakter und sind
+    /// kein Abhängigkeitsgrund; der Drain scheidet sie als Betreiberfall aus.
+    #[tokio::test]
+    async fn mail_claim_legacy_unattributed_file_never_blocks_chars() {
+        let base = temp_dir("mc-legacy");
+        let s = spool(&base);
+        s.ensure_dirs().unwrap();
+        std::fs::write(
+            s.spool_dir().join("m-mc_old.json"),
+            br#"{"kind":"character_mail_claim"}"#,
+        )
+        .unwrap();
+        assert!(s.ensure_mail_claim_save_allowed("7").is_ok());
+        assert_eq!(
+            s.evaluate_character_availability("7", 0),
+            CharacterAvailability::Available
+        );
+        let snap = snapshot("7", 2, 1.0);
+        assert!(s.normal_publication_allowed(&snap).unwrap());
+        // Drain: Name != kanonisches Neues Format -> geordnete Quarantäne,
+        // dort weiter unattribuiert (nur Betreiberzähler, keine Sperre).
+        let db = MailDbModel::new(1);
+        let r = s.drain_one_with(&db, "sword").await.unwrap().unwrap();
+        assert_eq!(r.batches_quarantined, 1);
+        assert_eq!(s.unattributed_quarantine_count(), Some(1));
+        assert!(s.ensure_mail_claim_save_allowed("7").is_ok());
+        assert_eq!(
+            s.evaluate_character_availability("7", 0),
+            CharacterAvailability::Available
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// §43: Eine offene Bestellung desselben Charakters bleibt bis zum Drain
+    /// abgewiesen (die Attribution im neuen Dateinamen macht die Prüfung
+    /// erstmals scharf — im Altformat war sie dead code).
+    #[tokio::test]
+    async fn mail_claim_open_order_blocks_same_char_until_drained() {
+        let base = temp_dir("mc-second");
+        let s = spool(&base);
+        s.ensure_dirs().unwrap();
+        let a = mail_claim_artifact();
+        s.write_mail_claim(&a).unwrap();
+        assert_eq!(
+            s.ensure_mail_claim_save_allowed("7"),
+            Err("mail claim pending".to_string())
+        );
+        assert!(s.ensure_mail_claim_save_allowed("8").is_ok());
+        let db = MailDbModel::new(1);
+        let r = s.drain_one_with(&db, "sword").await.unwrap().unwrap();
+        assert_eq!(r.entries_applied, 1);
+        assert!(s.ensure_mail_claim_save_allowed("7").is_ok());
         std::fs::remove_dir_all(base).unwrap();
     }
 

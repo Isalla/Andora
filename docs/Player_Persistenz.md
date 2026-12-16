@@ -1561,3 +1561,77 @@ Ohne vorhandene Entscheidung werden NICHT festgelegt:
 **GESCHLOSSEN — Fehlersemantik des `logout_at`-Schreibens:** Die grundsätzliche Fehlersemantik des direkten Logout-Writes ist entschieden und in Abschnitt 11 verbindlich festgelegt (begrenzter Retry; danach `Degraded`, strukturiertes Logging ohne Session-ID/Tokens/Roh-IP, kontrolliert weiterlaufender Cleanup; Shutdown-Regel in Abschnitt 30). Bewusst **nicht** festgelegt und Aufgabe des Coding-Plans sind nur noch die technischen Parameter des begrenzten Retries (Versuchsanzahl, Abstände, Zeitbudget) anhand der vorhandenen DB-Timeouts. Der Snapshot- oder Spool-Bau repariert `logout_at` nicht; dauerhafte Retry-/Recovery-Lösungen sind ausdrücklich nicht Teil dieses Punktes und werden allenfalls in einem späteren Release-Audit neu bewertet.
 
 Enthält bestehende Dokumentation zu einem dieser Punkte bereits eine verbindliche Regel, wird sie nicht stillschweigend geändert; ein solcher Konflikt wird gemeldet.
+
+---
+
+## 43. Stufe B – Mail-Claim: Aufhol-Sperre, Attribution und Selbstheilung
+
+Eine Mail-Claim-Bestellung (`docs/Coordinator.md` §23, `docs/Projekt-Status.md` 18g)
+ist – wie ein Trade-Commit und eine Quest-Completion – eine Einzelbestellung, die die
+Charakter-Revision fortschreibt (`base + 1`). Bis zu dieser Regelung galt: Der Dateiname
+der Bestellung war `m-{commit_id}.json` – ohne Charakter-Kennung und ohne Revision.
+Normale Batch-Dateien (`{TS}-…`, Abschnitt 35) sortieren im Drain lexikografisch vor
+`m-`-Dateien. Da der normale Snapshot nach dem RAM-Handoff des Claims eine Revision
+trägt, die das Ziel des Claims erreicht oder überholt (Abschnitt 29: jede Publikation
+erhöht), konnte der Claim-Drain nur noch `Conflict` sehen und wurde in die Quarantäne
+gelegt. Ein dort liegendes `m-`-Datei ist nach Abschnitt 33 weder sperr- noch
+freigebbar (keine Attribution), die Archivierung greift nie, und der deterministische
+Commit-ID kollidiert bei jedem erneuten Abholversuch dauerhaft mit der Quarantänedatei.
+Ergebnis: fail-closed (Escrow erhalten, keine Verdopplung), aber **keine Konvergenz** –
+der in 18g offene Punkt „Recovery-/Retry-Konvergenz nicht nachgewiesen" war real.
+
+**Verbindliche Regeln:**
+
+1. **Aufhol-Sperre (Abhängigkeitschutz).** Eine normale Publikation darf die
+   Zielrevision einer **offenen** Mail-Claim-Bestellung desselben Charakters (Spool
+   oder `quarantine/open/`) mit ihrem Snapshot **nicht erreichen oder überholen**.
+   Der Snapshot wartet hinter der Bestellung. Dieselbe Regel gilt bereits für Trades
+   (Abschnitte 35/36) und Quest-Completions (`docs/Quest-Turn-In-Persistenz.md`);
+   Prüfpunkt ist dieselbe Funktion (`normal_publication_allowed`).
+2. **Attribution im Dateinamen.** Der Dateiname der Claim-Bestellung trägt die
+   Commit-ID, die numerische Charakter-Kennung und beide Revisionen:
+   `m-{commit_id}-{character_id}-r{base}-r{target}.json` mit `target = base + 1`
+   (analog Quest-Completion). Die Attribution ist auch bei unlesbarem Payload
+   aus dem Namen parsebar (Abschnitt 31). Altformat-Dateien (nur
+   `m-{commit_id}.json`, Stand 18g) bleiben **unattribuiert** lesbar: sie sind
+   weder Sperr- noch Abhängigkeitsgrund und kein Archivierungsfall; beim Drain
+   scheiden sie wegen Namensabweichung geordnet in die Quarantäne aus und sind
+   Betreiberfälle nach Abschnitt 31 (Entwicklungsstand: es besteht keine
+   Pflicht zur Übernahme produktiver Spool-Bestände).
+3. **Beitrittssperre und Freigabe (Ergänzung der Zielregel aus Abschnitt 33 um
+   Mail-Claims).** Eine offene, attribuierte Mail-Claim-Bestellung (Spool oder
+   `quarantine/open/`) sperrt den Beitritt **genau dieses Charakters** mit
+   `SaveRecoveryPending` – andere Charaktere, Kontoanmeldung und Charakterauswahl
+   bleiben unberührt (Abschnitt 33). Ein attribuiertem Quarantänefall wird bei
+   `database_revision >= target` freigegeben: **vor** der Verfügbarkeitsprüfung
+   archiviert der Beitritt gelöste Fälle best-effort (vorhandener Analysearchiv-Kern,
+   Kennzeichnung `--resolved-by-r{revision}` im Archivnamen). Danach ist der
+   deterministische Commit-ID wieder frei für genau **einen** Neuversuch aus dem
+   aktuellen Zustand – über den regulären Recovery-/Retry-Pfad (Login-Abholung,
+   periodischer Retry, Claim-Endpunkt). Escrow-Verbrauch und Receipt schreiben
+   unverändert ausschließlich der Drain; Wiederholung belegt der Receipt als
+   `AlreadyApplied`.
+4. **Escrow nie verloren, nie verdoppelt.** Regel 1 schließt den strukturellen Pfad,
+   über den ein persistierter normaler Snapshot den Claim-Inhalt ohne Receipt
+   überholen konnte. Alle verbleibenden `Conflict`-Fälle (abwichender Inhalt gegen
+   einen Receipt, fehlende Mail-Zeile, fremde Attribution) bleiben Fail-closed in der
+   Quarantäne: Escrow-Zeilen erhalten, kein Receipt, keine Auslieferung.
+
+**Nachweis:** Headless-Tests in `src/realm-rs/src/spool.rs` (Modell-DB wie bei
+Trade/Quest-Completion, ohne Live-Datenbank): Aufhol-Sperre blockiert die normale
+Publikation, bis der Claim gedraint ist; Conflict-Quarantäne ist attribuiert, sperrt
+den Beitritt genau dieses Charakters, heilt beim Beitritt mit
+`database_revision >= target` automatisch in das Archiv, und der erneute Claim
+konvergiert auf genau eine Anwendung mit Receipt und verbrauchtem Escrow;
+Altformat-Dateien bleiben unattribuiert und sperren keinen Charakter; eine zweite
+offene Bestellung desselben Charakters bleibt bis zum Drain abgewiesen
+(`mail claim pending`). **4 neue Tests; Suite 1200/1200** (Baseline 1196, 0 entfernt),
+Clippy ohne neue Warnung, `cargo test -j1` offline (Toolchain 1.98.1). Status:
+`docs/Projekt-Status.md` Nr. 35.
+
+**Grenzen:** Die produktive Anbindung der Refund-Quelle (`insert_refund_mail`) ist
+**kein** Bestandteil dieses Punktes: ein serverseitiges Crafting-Job-System
+existiert nicht (keine Tabelle, keine Protokollnachricht, kein Rufer), jede
+Verdrahtung wäre ein erfundener Datenpfad. Die Hooks (`refund_key`,
+`source_job_id`) bleiben unangetastet; die Anbindung gehört zur Crafting-Umsetzung.
+Der visuelle Godot-Test auf dem Raspberry Pi bleibt Nutzerabnahme.

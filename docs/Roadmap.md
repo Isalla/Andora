@@ -43,7 +43,7 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
   Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
 
-Suite-Maßstab: Realm offline **1196/1196** grün (Stand Eintrag 33).
+Suite-Maßstab: Realm offline **1200/1200** grün (Stand Eintrag 35).
 
 ## 2. Was fehlt (Lückenkarte aus den Dokus)
 
@@ -55,7 +55,7 @@ Suite-Maßstab: Realm offline **1196/1196** grün (Stand Eintrag 33).
 | L4 | ~~Charaktererstellung Stufe 2~~ — **umgesetzt** (Eintrag 31, 16.12.): Nachname `account_surnames` (Migration 035, einmalig, Endpunkt `POST /account/surname`) + Appearance (sechs Spalten, optionales Anlage-Objekt, SPAWN additiv) + Start-Kit-Mechanik `character_start_kits` (**ohne Seed** — Content offen, Festlegung (j)) | `Projekt-Status.md` 22 | ✓ |
 | L5 | ~~Kampflücken~~ — **umgesetzt** (Eintrag 32, 16.12.): Regeln in `Kampfsystem.md` §23, Datenbasis Migration 036 (`skill_defense_*`, `set_key`, `item_sets`/`item_set_bonuses`, `damage_element` — **alle unbesaitet**, Werte pflegt der Content-Betrieb). Dritte, multiplikative Element-Schicht (Cap 60 %), Ausrüstungs-SkillDefense speist die §7-Formel, kumulative Set-Stufen, Cleanse/Dispel als neue Effektarten; Claim war bereits vollständig implementiert (§23.5 hält nur den Bestand fest) | `Ausruestungsfuehrung.md` §9.4/§9.5, `Kampfsystem.md` §23 | ✓ |
 | L6 | ~~Quest-Kette ganz zumachen~~ — **umgesetzt** (Eintrag 33, 16.12.): Regeln in `Quest-System.md` §27.29. COLLECT/DELIVER als Lebendprüfung gegen den Inventarzustand, TALK-Credit binär an allen validierten Dialogpfaden, Itembelohnungen `rewards.items` im Loader und im Durable-Abschlussauftrag (Deliver-Entnahme, `handed_in`-Abtreten, Kapazitätsgate) — **ohne Migration, ohne Seeds** (Belohnungen sind Content). 18e dynamische/Gruppen-/Gildenquests bleibt bewusst Nur-Konzept (kein Code, keine Regel erfunden) | `Projekt-Status.md` 18 | ✓ |
-| L7 | Mail-System: Integration teilweise verifiziert, Freigabe ausstehend | `Projekt-Status.md` 18g | S–M |
+| L7 | ~~Mail-System: Integration teilweise verifiziert, Freigabe ausstehend~~ — **umgesetzt** (Eintrag 35, 16.12.): Die 18g-Konvergenzlücke ist real und geschlossen: Mail-Claim-Bestellungen dürfen von normaler Persistenz nicht mehr überholt werden (dritter Abhängigkeitsschutz analog Trade/Quest), tragen Charakter + beide Revisionen im Dateinamen, und ein gelöster Quarantänefall wird beim Beitritt bei `database_revision >= target` archiviert — der deterministische Commit-ID wird damit für genau einen konvergierenden Neuversuch frei (Regeln: `Player_Persistenz.md` §43; `Coordinator.md` §23-Pointer). Suite **1200/1200** (4 neue Drain-Tests). Offen bleiben bewusst: `insert_refund_mail`-Verdrahtung gehört zur Crafting-Umsetzung (serverseitiges Crafting-System existiert nicht — kein erfundener Datenpfad) und der Pi-Sehtest als Nutzerabnahme | `Projekt-Status.md` 18g/35 | ✓ |
 | L8 | ~~Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad~~ — **umgesetzt** (Eintrag 34, 16.12.): Die Serverseite war mit 15e bereits vollständig eingebaut und geprüft (Commit über `persist::commit_validated_trade`, Inventar-Folgestand an beide Parteien, 18 Modul- + 4 Dispatch-Tests) — die Lücke lag im aktuellen Testscene: neues Panel `testclient/tc_trade.gd` + Verdrahtung in `tc_main.gd` (Kontextmenü „Handel", C2S 21/Absichten, S2C 22/Events, `pending` ≠ Erfolg, Inventar über bestehenden S2C-23-Push) + `selected_for_trade()` in `tc_inventory.gd` + i18n `tc_tr_*`. Kein Server-Code, keine Protokolländerung, keine Migration; Headless 33/33. Live-Zweiverbindungsabnahme bleibt L14 | `Projekt-Status.md` 15d/15e | ✓ |
 | L9 | Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript | `Lua-Scripting-System.md` | L |
 | L10 | Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte | `Projekt-Status.md` 11 | M |
@@ -91,7 +91,9 @@ in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
 **Phase 2 — Inhalte zuschnüren (Server).** Bestehende Systeme fertig machen statt
 neue anfangen: L6 Quest-Kette (**✓ umgesetzt 16.12.**, Eintrag 33 — Doku zuerst
 in `Quest-System.md` §27.29, dann Code; Item-/Belohnungswerte bleiben
-Content-Betrieb), L7 Mail-Freigabe, L8 Handels-Vollzug (**✓ umgesetzt 16.12.**,
+Content-Betrieb), L7 Mail-Freigabe (**✓ umgesetzt 16.12.**, Eintrag 35 —
+Claim-Drain-Konvergenz geschlossen: Aufhol-Sperre, Attribution, Selbstheilung;
+Regeln in `Player_Persistenz.md` §43), L8 Handels-Vollzug (**✓ umgesetzt 16.12.**,
 Eintrag 34 — Serverseite war fertig; End-to-End-Pfad im Teststand geschlossen,
 Regeln in `Handelssystem.md` §16), dann L9 Lua
 (erste echte Content-Skripte ersetzen Seed-Tabellen) und L10 i18n.

@@ -410,6 +410,19 @@ pub async fn handle_hello(
     // preisgegeben wird. Es wird kein Charakter angelegt.
     let c = resolve_character_lookup(db::load_character(&ctx.db, account_id, char_id_db).await)?;
 
+    // P-30/§43: Bereits DB-bestätigt abgelöste Fälle best-effort archivieren —
+    // **vor** der Verfügbarkeitsprüfung, damit ein selbstheilender Fall den
+    // Beitritt nicht sperren kann, obwohl er nach §33/§43 längst freigegeben
+    // ist (notwendig u. a. für attribuierte Mail-Claim-Fälle: Freigabe bei
+    // `database_revision >= target`, docs/Player_Persistenz.md §43). Ebenso für
+    // Altbestände und Fälle, deren erfolgreicher Drain vor Einführung der
+    // Archivlogik lag. Gate-frei, weil `player_gate` bereits gehalten wird.
+    // Ein Archivierungsfehler ist **nur** eine Betreiberwarnung; die
+    // Sperrentscheidung unten prüft unverändert fail-closed.
+    let _ = ctx
+        .persist
+        .archive_resolved_quarantine_cases_inner(&c.id, c.persist_revision);
+
     // P-30 (docs/Player_Persistenz.md §33): Quarantäne-Sperre ist
     // **charakterbezogen**. Sie läuft unter dem bereits gehaltenen
     // `player_gate` (siehe oben), nach erfolgreichem Ownership-Load und vor
@@ -446,15 +459,6 @@ pub async fn handle_hello(
         }
         return Err("character state still in spool — retry later".into());
     }
-
-    // P-30: Bereits DB-bestätigt abgelöste Fälle best-effort archivieren.
-    // Notwendig für Altbestände und für Fälle, deren erfolgreicher Drain vor
-    // Einführung der Archivlogik lag. Gate-frei, weil `player_gate` bereits
-    // gehalten wird. Ein Archivierungsfehler ist **nur** eine Betreiberwarnung
-    // und lässt den Charakter spielbar; die Sperrentscheidung oben steht bereits.
-    let _ = ctx
-        .persist
-        .archive_resolved_quarantine_cases_inner(&c.id, c.persist_revision);
 
     let weapon_skill = db::load_weapon_skill(&ctx.db, &c.id, &ctx.cfg.combat.weapon_skill_id).await;
     let learned_abilities: std::collections::HashSet<String> =
