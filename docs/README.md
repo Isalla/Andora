@@ -115,7 +115,7 @@ Die Go- und Rust-Toolchains liegen zentral unter `.share/toolchain/` (Ordner `go
 - **[Auktionshaus und Marktplatz](./Auktionshaus%20und%20Marktplatz)** (Achtung: keine `.md`-Endung) – Design des Auktionshauses/Marktplatzes: Kaufgesuche, (Teil-)Erfüllung, AH-Guthaben, asynchroner/Offline-Handel.
 
 ### 7. Quests & Story
-- **Quest-System.md** – Quest-Architektur: Lua-/Realm-Server-(Rust)-/MariaDB-Aufteilung, Questzustände, eventbasierter Fortschritt, dynamische Verfügbarkeit, Klassen-/Gruppenquests.
+- **Quest-System.md** – Quest-Architektur: Lua-/Realm-Server-(Rust)-/MariaDB-Aufteilung, Questzustände, eventbasierter Fortschritt, dynamische Verfügbarkeit, Klassen-/Gruppenquests. Die Kette Annahme → Fortschritt → Abgabe → Belohnung ist für alle vier V1-Zieltypen (kill/talk/collect/deliver) inklusive Itembelohnungen geschlossen (§27.29).
 - **quests_stories.md** – Quest-/Story-Inhalt: Hauptgeschichte, Questdefinitionen, strukturierte Ziele (Kill/Collect/Talk/…), Fortschritt, Belohnungen, KI-/Scene-Integration.
 - **Storytelling_und_Weltgeheimnisse.md** – Verbindliche Storytelling-/Weltgeheimnis-Grundprinzipien: vier Ebenen (Hauptstory, Nebenmissionen, Rätsel/Weltgeheimnisse, spielerausgelöste Realm-Ereignisse), Bücher als Gameplay, verborgene Questketten, variable persönliche Rätsel, Realm-Chroniken (Classic ausgenommen).
 - **Erfolge_und_Titel.md** – Verbindliche Erfolgs-/Titel-Grundprinzipien: gestaffelte Erfolge, Titel als kosmetisches Prestige, versteckte Titel, Seltenheits-Anzeige, historische Realm-Titel, Abgrenzung zum Königsamt.

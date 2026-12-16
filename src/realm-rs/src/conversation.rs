@@ -377,21 +377,24 @@ pub async fn handle(
     let raw_text = data.get("text").and_then(|v| v.as_str()).unwrap_or_default().to_string();
 
     let (pid, lang, npc_name, npc_kind, npc_alive, in_range, too_long, empty, weather_ctx, weather_key, season_key) = {
-        let world = ctx.shared.lock().await;
+        let mut world = ctx.shared.lock().await;
         let Some(pid) = world.by_conn
             .get(&conn_id)
             .filter(|p| is_owner(&world, conn_id, p))
         else {
             return;
         };
-        let Some(pl) = world.players.get(pid) else {
+        // §27.29 Punkt 2: eigener Besitz des Credits wegen — die Referente
+        // auf `by_conn` darf die spätere mutable Anleihe nicht blockieren.
+        let pid = pid.clone();
+        let Some(pl) = world.players.get(&pid) else {
             return;
         };
         let lang = pl.lang.clone();
         let Some(n) = world.npcs.get(&npc_id) else {
             send_reject(tx, seq, &npc_id, REJECT_UNKNOWN_NPC);
             log_reject(
-                world.players.get(pid),
+                world.players.get(&pid),
                 conn_id,
                 &RejectInfo {
                     reason: REJECT_UNKNOWN_NPC.into(),
@@ -404,6 +407,7 @@ pub async fn handle(
         };
         let npc_name = n.name.clone();
         let npc_kind = n.kind.clone();
+        let npc_content_id = n.content_id.clone();
         let npc_alive = n.status == NpcStatus::Alive;
         let range = ctx.cfg.loot.pickup_radius;
         let in_range = (pl.x - n.x).hypot(pl.y - n.y) <= range;
@@ -416,6 +420,15 @@ pub async fn handle(
         let weather_ctx = world.weather.coordinator_context();
         let weather_key = world.weather.current.key().to_string();
         let season_key = world.weather.season.key().to_string();
+        // §27.29 Punkt 2: TALK-Credit bei validierter Dialog-Interaktion
+        // (NPC lebt, Spieler in Reichweite, eigener Session-Besitz):
+        // passende `talk`-Ziele werden binär erfüllt. Reine RAM-Änderung,
+        // Persistenz an Quest-Prüfpunkten — identisch zum Kill-Credit.
+        if npc_alive && in_range {
+            if let Some(pl) = world.players.get_mut(&pid) {
+                ctx.quest.credit_talk(&mut pl.quests, &npc_content_id);
+            }
+        }
         (pid.clone(), lang, npc_name, npc_kind, npc_alive, in_range, too_long, empty, weather_ctx, weather_key, season_key)
     };
 

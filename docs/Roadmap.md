@@ -54,7 +54,7 @@ Suite-Maßstab: Realm offline **1181/1181** grün (Stand Eintrag 32).
 | L3 | ~~Klassenwechsel per Trainer~~ — **Trainerpfad umgesetzt** (Eintrag 30, 15.12.): Rolle `npc_class_trainers` (Migration 034) + NPC_TALK-Aktionen `class_offers`/`class_choose` (Regeln unverändert in `try_class_choice`, Persistenz über Spool; `Klassensystem.md` „Umsetzung Klassentrainer“). **Offen** bleiben Fraktions-/Zonensystem (Hook `faction_transition`) und Unterklassen | `Projekt-Status.md` 5, `Klassensystem.md` | ✓ (Trainer) |
 | L4 | ~~Charaktererstellung Stufe 2~~ — **umgesetzt** (Eintrag 31, 16.12.): Nachname `account_surnames` (Migration 035, einmalig, Endpunkt `POST /account/surname`) + Appearance (sechs Spalten, optionales Anlage-Objekt, SPAWN additiv) + Start-Kit-Mechanik `character_start_kits` (**ohne Seed** — Content offen, Festlegung (j)) | `Projekt-Status.md` 22 | ✓ |
 | L5 | ~~Kampflücken~~ — **umgesetzt** (Eintrag 32, 16.12.): Regeln in `Kampfsystem.md` §23, Datenbasis Migration 036 (`skill_defense_*`, `set_key`, `item_sets`/`item_set_bonuses`, `damage_element` — **alle unbesaitet**, Werte pflegt der Content-Betrieb). Dritte, multiplikative Element-Schicht (Cap 60 %), Ausrüstungs-SkillDefense speist die §7-Formel, kumulative Set-Stufen, Cleanse/Dispel als neue Effektarten; Claim war bereits vollständig implementiert (§23.5 hält nur den Bestand fest) | `Ausruestungsfuehrung.md` §9.4/§9.5, `Kampfsystem.md` §23 | ✓ |
-| L6 | Quest-Kette ganz zumachen: 18b Persistenzfreigabe, 18e dynamische/Gruppen-/Gildenquests (nur Konzept) | `Projekt-Status.md` 18 | M |
+| L6 | ~~Quest-Kette ganz zumachen~~ — **umgesetzt** (Eintrag 33, 16.12.): Regeln in `Quest-System.md` §27.29. COLLECT/DELIVER als Lebendprüfung gegen den Inventarzustand, TALK-Credit binär an allen validierten Dialogpfaden, Itembelohnungen `rewards.items` im Loader und im Durable-Abschlussauftrag (Deliver-Entnahme, `handed_in`-Abtreten, Kapazitätsgate) — **ohne Migration, ohne Seeds** (Belohnungen sind Content). 18e dynamische/Gruppen-/Gildenquests bleibt bewusst Nur-Konzept (kein Code, keine Regel erfunden) | `Projekt-Status.md` 18 | ✓ |
 | L7 | Mail-System: Integration teilweise verifiziert, Freigabe ausstehend | `Projekt-Status.md` 18g | S–M |
 | L8 | Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad | `Projekt-Status.md` 15d/15e | M |
 | L9 | Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript | `Lua-Scripting-System.md` | L |
@@ -89,7 +89,9 @@ in den Dokus spezifiziert; es fehlt nur die Umsetzung im Realm.
    Steigern) bleibt eigener Punkt — seit L5 liefert die Ausrüstung die Werte.
 
 **Phase 2 — Inhalte zuschnüren (Server).** Bestehende Systeme fertig machen statt
-neue anfangen: L6 Quest-Kette, L7 Mail-Freigabe, L8 Handels-Vollzug, dann L9 Lua
+neue anfangen: L6 Quest-Kette (**✓ umgesetzt 16.12.**, Eintrag 33 — Doku zuerst
+in `Quest-System.md` §27.29, dann Code; Item-/Belohnungswerte bleiben
+Content-Betrieb), L7 Mail-Freigabe, L8 Handels-Vollzug, dann L9 Lua
 (erste echte Content-Skripte ersetzen Seed-Tabellen) und L10 i18n.
 
 **Phase 3 — Welt bauen (Tilefabrik → Server).** L11 Türme/Tore und Biome-Sections +

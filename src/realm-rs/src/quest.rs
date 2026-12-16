@@ -152,13 +152,23 @@ pub struct QuestObjective {
     pub required: u32,
 }
 
-/// Deklarierte Belohnung für die Vorschau: EXP und Idia gemäß §27.26.
-/// Keine Vergabe vor Freigabe des gemeinsamen Persistenzvertrags.
-/// Weitere Belohnungsfelder werden beim Laden ausdrücklich abgewiesen.
+/// Deklarierte Itembelohnung (§27.29 Punkt 3): Item-ID + Menge >= 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RewardItem {
+    pub item_id: String,
+    pub quantity: i64,
+}
+
+/// Deklarierte Belohnung für die Vorschau: EXP und Idia gemäß §27.26,
+/// Itembelohnungen gemäß §27.29 (Punkt 3). Auswahl-, Ruf-, Titel-, Skill-
+/// und Achievement-Belohnungen werden beim Laden ausdrücklich abgewiesen.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RewardBundle {
     pub exp: u64,
     pub idia: u64,
+    /// Itembelohnungen (§27.29): je `item_id` höchstens ein Eintrag
+    /// (Validierung bei `validate`/Loader); leere Liste = keine Itembelohnung.
+    pub items: Vec<RewardItem>,
 }
 
 impl RewardBundle {
@@ -216,8 +226,9 @@ pub struct QuestDefinition {
     /// erneute Annahme nach COMPLETED (sofern eine Definition dies
     /// ausdrücklich vorsieht, §17-Testliste).
     pub repeatable: bool,
-    /// Dokumentierte Belohnungen (§23/§27.26): nur exp+idia (V1). Item-
-    /// belohnungen remain open and are rejected at load.
+    /// Dokumentierte Belohnungen (§23/§27.26, §27.29 Punkt 3): exp, idia
+    /// und items ([{item_id, quantity}]). Auswahl-, Ruf-, Titel-, Skill-
+    /// und Achievement-Belohnungen werden beim Laden abgewiesen.
     pub rewards: RewardBundle,
 }
 
@@ -231,6 +242,32 @@ impl QuestDefinition {
         }
         if self.rewards.exp > i64::MAX as u64 || self.rewards.idia > i64::MAX as u64 {
             return Err(QuestError::InvalidDefinition("Belohnung überschreitet i64".into()));
+        }
+        // Itembelohnungen (§27.29 Punkt 3): leere IDs, Mengen < 1 und
+        // doppelte item_ids sind Definitionsfehler (fail-closed, kein
+        // stillschweigendes Verdoppeln).
+        {
+            let mut seen_reward = HashSet::new();
+            for r in &self.rewards.items {
+                if r.item_id.trim().is_empty() {
+                    return Err(QuestError::InvalidDefinition(format!(
+                        "Quest {}: Itembelohnung mit leerer item_id",
+                        self.id
+                    )));
+                }
+                if r.quantity < 1 {
+                    return Err(QuestError::InvalidDefinition(format!(
+                        "Quest {}: Itembelohnung {} mit Menge {} (>= 1 nötig)",
+                        self.id, r.item_id, r.quantity
+                    )));
+                }
+                if !seen_reward.insert(r.item_id.as_str()) {
+                    return Err(QuestError::InvalidDefinition(format!(
+                        "Quest {}: Itembelohnung {} doppelt (je ID höchstens ein Eintrag)",
+                        self.id, r.item_id
+                    )));
+                }
+            }
         }
         if self.id.is_empty() {
             return Err(QuestError::InvalidDefinition("leere Quest-ID".into()));
@@ -792,19 +829,89 @@ impl QuestService {
         })
     }
 
-    /// Stellt fest, ob alle notwendigen Ziele der Quest erfüllt sind.
-    pub fn objectives_complete(&self, quest_id: &str, state: &CharacterQuestState) -> bool {
-        let Some(def) = self.find_definition(quest_id) else {
-            return false;
-        };
-        def.objectives.iter().all(|o| {
-            state
+    /// TALK-Credit (§27.29 Punkt 2): die erste validierte Dialog-Interaktion
+    /// mit `npc_content_id` erfüllt passende `talk`-Ziele vollständig
+    /// (Fortschritt := `required`, binär — kein Erfarmen durch
+    /// Dialog-Wiederholung). Reine RAM-Änderung; Persistenz an
+    /// Quest-Prüfpunkten wie beim Kill-Credit. Liefert die betroffenen
+    /// Quest-IDs (für Logs/Tests).
+    pub fn credit_talk(
+        &self,
+        quests: &mut std::collections::BTreeMap<String, CharacterQuestState>,
+        npc_content_id: &str,
+    ) -> Vec<String> {
+        let mut credited = Vec::new();
+        for (quest_id, state) in quests.iter_mut() {
+            if state.state != QuestState::Active {
+                continue;
+            }
+            let Some(def) = self.find_definition(quest_id) else {
+                continue;
+            };
+            let mut changed = false;
+            for o in &def.objectives {
+                if o.kind != ObjectiveType::Talk || o.target != npc_content_id {
+                    continue;
+                }
+                if let Some(p) = state.progress.iter_mut().find(|p| p.objective_id == o.id) {
+                    if p.current < o.required {
+                        p.current = o.required;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                credited.push(quest_id.clone());
+            }
+        }
+        credited
+    }
+
+    /// Erfüllungsstand EINES Ziels (§27.29 Punkt 1): `kill`/`talk` aus dem
+    /// gespeicherten Fortschritt; `collect`/`deliver` als Lebendprüfung gegen
+    /// den autoritativen Inventarzustand (`count`), geklemmt auf
+    /// [0, required]. Rein — keine Mutation.
+    pub fn objective_current(
+        o: &QuestObjective,
+        state: &CharacterQuestState,
+        count: &dyn Fn(&str) -> i64,
+    ) -> u32 {
+        match o.kind {
+            ObjectiveType::Kill | ObjectiveType::Talk => state
                 .progress
                 .iter()
                 .find(|p| p.objective_id == o.id)
-                .map(|p| p.current >= o.required)
-                .unwrap_or(false)
-        })
+                .map(|p| p.current)
+                .unwrap_or(0),
+            ObjectiveType::Collect | ObjectiveType::Deliver => {
+                count(&o.target).clamp(0, i64::from(o.required)) as u32
+            }
+        }
+    }
+
+    /// Stellt fest, ob alle notwendigen Ziele erfüllt sind — inventarsichtig:
+    /// `collect`/`deliver` werden gegen `count` (autoriale Inventarmenge je
+    /// Item-ID) geprüft, `kill`/`talk` gegen den gespeicherten Fortschritt
+    /// (§27.29 Punkt 1). Produktion Aufrufer verwenden diese Variante.
+    pub fn objectives_complete_with(
+        &self,
+        quest_id: &str,
+        state: &CharacterQuestState,
+        count: &dyn Fn(&str) -> i64,
+    ) -> bool {
+        let Some(def) = self.find_definition(quest_id) else {
+            return false;
+        };
+        def.objectives
+            .iter()
+            .all(|o| Self::objective_current(o, state, count) >= o.required)
+    }
+
+    /// Fortschritts-only-Sicht ohne Inventarzugang (§27.29 Punkt 1):
+    /// `collect`/`deliver` gelten hier niemals als erfüllt (fail-closed).
+    /// Produktionspfade mit Inventar laufen über `objectives_complete_with`.
+    pub fn objectives_complete(&self, quest_id: &str, state: &CharacterQuestState) -> bool {
+        self.objectives_complete_with(quest_id, state, &|_| 0)
     }
 
     /// Serverseitige Abschluss-Grundlogik (§9, §27.4). Vor COMPLETED wird
@@ -824,6 +931,18 @@ impl QuestService {
         quest_id: &str,
         state: &CharacterQuestState,
     ) -> Result<CharacterQuestState, QuestError> {
+        self.complete_checked(quest_id, state, &|_| 0)
+    }
+
+    /// `complete` mit Erzeugnis-Sicht (§27.29 Punkt 1): `collect`/`deliver`
+    /// werden gegen `count` geprüft; Aufrufer mit Inventarzugang verwenden
+    /// diese Variante (sonst gelten Inventarziele fail-closed als unerfüllt).
+    pub fn complete_checked(
+        &self,
+        quest_id: &str,
+        state: &CharacterQuestState,
+        count: &dyn Fn(&str) -> i64,
+    ) -> Result<CharacterQuestState, QuestError> {
         self.find_definition(quest_id)
             .ok_or(QuestError::UnknownQuest)?;
         match state.state {
@@ -831,7 +950,7 @@ impl QuestService {
             QuestState::Completed => return Err(QuestError::AlreadyCompleted),
             _ => return Err(QuestError::NotActive),
         }
-        if !self.objectives_complete(quest_id, state) {
+        if !self.objectives_complete_with(quest_id, state, count) {
             return Err(QuestError::ObjectivesNotMet);
         }
         let now = now_ms();
@@ -857,9 +976,10 @@ impl QuestService {
     ///
     /// Belohnungs-Prüfungen (Vergabefähigkeit, freie Inventarkapazität für
     /// die vollständige Itembelohnung, EXP/Geld) greifen an derselben
-    /// Stelle; die minimale interne V1.1-Definition trägt aktuell keine
-    /// Belohnungen, daher sind diese Punkte leer erfüllt (es wird keine
-    /// Content-/Reward-Entscheidung erfunden, §27.26 „Reward-Arten").
+    /// Stelle — dort, wo der Durable-Auftrag sie unter Charakter-Lock
+    /// ausführt (`prepare_quest_completion`, §27.29 Punkt 4). Dieser Plan
+    /// selbst leitet nur die Entfernungen ab und erfindet keine
+    /// Content-/Reward-Entscheidung (§27.26 „Reward-Arten").
     ///
     /// `collect`-Ziele sind Besitznachweise (Items bleiben beim Spieler);
     /// `kill`/`talk` haben keine Item-Komponente. Fehlt eine Deliver-Menge,
@@ -878,7 +998,7 @@ impl QuestService {
             QuestState::Completed => return Err(QuestError::AlreadyCompleted),
             _ => return Err(QuestError::NotActive),
         }
-        if !self.objectives_complete(quest_id, state) {
+        if !self.objectives_complete_with(quest_id, state, &|id| inventory.count_of(id)) {
             return Err(QuestError::ObjectivesNotMet);
         }
         let mut removals = Vec::new();
@@ -926,7 +1046,8 @@ impl QuestService {
         if state.state != QuestState::Active {
             return Err(QuestError::NotActive.into());
         }
-        if !self.objectives_complete(&plan.quest_id, state) {
+        if !self.objectives_complete_with(plan.quest_id.as_str(), state, &|id| inventory.count_of(id))
+        {
             return Err(QuestError::ObjectivesNotMet.into());
         }
         for r in &plan.removals {
@@ -943,7 +1064,17 @@ impl QuestService {
         // (complete_for_character, atomare Abschluss-Transaktion);
         // Schritt 6/7 bleiben Aufgaben des Aufrufers (Locks freigeben,
         // Client bestätigen).
-        Ok(self.complete(&plan.quest_id, state)?)
+        // Die Zielerfüllung wurde oben gegen den Zustand VOR der Entfernung
+        // validiert (§27.26 Schritt 1); nach der Deliver-Entfernung würde ein
+        // erneutes Erzeugnis-Prädikat zwangsläufig fehlschlagen — daher hier
+        // der reine Konstruktor (ACTIVE-Zustand ist oben geprüft).
+        Ok(CharacterQuestState {
+            quest_id: state.quest_id.clone(),
+            state: QuestState::Completed,
+            progress: state.progress.clone(),
+            started_at_ms: state.started_at_ms,
+            completed_at_ms: Some(now_ms()),
+        })
     }
 
     /// V1.2a.2 atomare Abschlussgrenze: plant, führt auf einem KLON aus und
@@ -1152,16 +1283,18 @@ impl std::fmt::Display for QuestLoadError {
 ///   * `requirements.requires = { "quest_id", .. }` carries the documented
 ///     „vorherige Quest" (§14) onto the internal `requires`,
 ///   * `repeatable` (bool, default false) maps the §17-Testliste flag,
-///   * `rewards` must be missing or an empty Table; a NON-EMPTY rewards
-///     Table is rejected (Rewards stay open, §27.15/§27.26).
+///   * `rewards` supports `exp`/`idia` (non-negative integers, §27.26) and
+///     `items = [ { item_id, quantity } ]` (§27.29 Punkt 3); every other
+///     reward kind (also `xp`, `gold`, selection rewards) is rejected.
 ///
 /// Rejections (with reason): missing/empty fields, UNKNOWN fields at any
 /// level (Quest-Lua-Format V1 whitelist — a Typfehler never silently
 /// changes Content), unsupported Objective-types (only V1 `kill`/`talk`/
-/// `collect`/`deliver`), non-integer or < 1 quantities, non-empty `rewards`,
-/// and Content-References that do not resolve against the actually loaded
-/// registries. The existing `QuestDefinition.validate` is reused for
-/// ID-/quantity-invariants.
+/// `collect`/`deliver`), non-integer or < 1 quantities, unsupported reward
+/// kinds, invalid item rewards (empty/unknown `item_id`, `quantity` < 1,
+/// duplicate IDs, §27.29), and Content-References that do not resolve
+/// against the actually loaded registries. The existing
+/// `QuestDefinition.validate` is reused for ID-/quantity-invariants.
 fn build_quest_definition(
     json: &serde_json::Value,
     content: &ContentIndex,
@@ -1193,24 +1326,23 @@ fn build_quest_definition(
             ));
         }
     }
-    // `rewards` (§23/§27.26): V1 supports ONLY the two documented, inventory-
-    // independent kinds `exp` (Quest-EXP §§8–9) and `idia` (Geld). Missing or
-    // EMPTY is allowed (no reward). Unknown/unsupported keys (e.g. item-,
+    // `rewards` (§23/§27.26, §27.29 Punkt 3): V1 supports the documented kinds
+    // `exp` (Quest-EXP §§8–9), `idia` (Geld) and `items`
+    // ([{item_id, quantity}] — item rewards). Missing or EMPTY is allowed
+    // (no reward). Unknown/unsupported keys (e.g. xp-, gold-, selection-,
     // ausrüstung-, Ruf-, Titel-, Skill-, Achievement-rewards) are REJECTED with
     // an understandable Ladefehler (no silent ignore, no invented Reward-Semantik,
-    // no invented Preise/EXP-Mengen). Values must be non-negative integers.
-    let rewards = RewardBundle {
-        exp: 0,
-        idia: 0,
-    };
+    // no invented Preise/EXP-Mengen). exp/idia: non-negative integers; items:
+    // at most one entry per item_id, quantity >= 1, resolvable Item-ID.
+    let empty_rewards = RewardBundle::default();
     let rewards = if let Some(rw) = obj.get("rewards") {
         let Some(rwo) = rw.as_object() else {
             return Err(QuestLoadError::Invalid("'rewards' must be a Table".into()));
         };
         for k in rwo.keys() {
-            if k != "exp" && k != "idia" {
+            if !matches!(k.as_str(), "exp" | "idia" | "items") {
                 return Err(QuestLoadError::Invalid(format!(
-                    "unsupported reward kind '{}' (V1: exp, idia — item/other rewards remain open, §27.26)",
+                    "unsupported reward kind '{}' (V1: exp, idia, items — selection/other rewards remain rejected, §27.26/§27.29)",
                     k
                 )));
             }
@@ -1228,12 +1360,82 @@ fn build_quest_definition(
                 },
             }
         };
+        // Itembelohnungen (§27.29 Punkt 3): Array aus Tabellen mit genau
+        // {item_id, quantity}; unbekannte Unterfelder sind Ladefehler,
+        // unbekannte Item-IDs eine unauflösbare Content-Referenz.
+        let items = match rwo.get("items") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(v) => {
+                let Some(arr) = v.as_array() else {
+                    return Err(QuestLoadError::Invalid(
+                        "'rewards.items' must be an Array of {item_id, quantity}".into(),
+                    ));
+                };
+                let mut items: Vec<RewardItem> = Vec::new();
+                let mut seen_ids: HashSet<String> = HashSet::new();
+                for entry in arr {
+                    let Some(eo) = entry.as_object() else {
+                        return Err(QuestLoadError::Invalid(
+                            "each item reward must be a Table {item_id, quantity}".into(),
+                        ));
+                    };
+                    for k in eo.keys() {
+                        if k != "item_id" && k != "quantity" {
+                            return Err(QuestLoadError::Invalid(format!(
+                                "unknown field 'rewards.items.{k}' (V1: item_id, quantity)"
+                            )));
+                        }
+                    }
+                    let item_id = match eo.get("item_id").and_then(|v| v.as_str()) {
+                        Some(s) if !s.trim().is_empty() => s.to_string(),
+                        _ => {
+                            return Err(QuestLoadError::Invalid(
+                                "item reward requires a non-empty 'item_id' (String)".into(),
+                            ))
+                        }
+                    };
+                    if !content.items.contains(&item_id) {
+                        return Err(QuestLoadError::UnresolvedRef(format!(
+                            "Item reward '{item_id}' verweist auf keine geladene Item-Definition"
+                        )));
+                    }
+                    let quantity = match eo.get("quantity") {
+                        Some(v) => match v.as_i64() {
+                            Some(n) if n >= 1 => n,
+                            Some(n) => {
+                                return Err(QuestLoadError::Invalid(format!(
+                                    "item reward '{item_id}' quantity must be >= 1 (got {n})"
+                                )))
+                            }
+                            None => {
+                                return Err(QuestLoadError::Invalid(format!(
+                                    "item reward '{item_id}' quantity must be an Integer (got {v})"
+                                )))
+                            }
+                        },
+                        None => {
+                            return Err(QuestLoadError::Invalid(format!(
+                                "item reward '{item_id}' is missing 'quantity'"
+                            )))
+                        }
+                    };
+                    if !seen_ids.insert(item_id.clone()) {
+                        return Err(QuestLoadError::Invalid(format!(
+                            "item reward '{item_id}' is duplicated (at most one entry per id, §27.29)"
+                        )));
+                    }
+                    items.push(RewardItem { item_id, quantity });
+                }
+                items
+            }
+        };
         RewardBundle {
             exp: uint_field("exp")?,
             idia: uint_field("idia")?,
+            items,
         }
     } else {
-        rewards
+        empty_rewards
     };
     let str_field = |key: &str| -> Result<String, QuestLoadError> {
         match obj.get(key) {
@@ -1539,7 +1741,7 @@ mod tests {
             id: id.to_string(),
             giver: None,
             turn_in: None,
-            rewards: RewardBundle { exp: 0, idia: 0 },
+            rewards: RewardBundle { exp: 0, idia: 0, items: Vec::new() },
             title_key: format!("quest.{id}.title"),
             description_key: format!("quest.{id}.description"),
             objectives,
@@ -2055,8 +2257,10 @@ mod tests {
         let state = deliver_state(&svc);
         let inventory = fur_inventory(7); // 1 Wolfsfell zu wenig
         assert_eq!(
+            // §27.29 Punkt 1: deliver ist ein Erzeugnis-Ziel — die fehlende
+            // Menge macht das Ziel selbst unerfüllt (kein Plan, kein Plan-Schritt).
             svc.plan_completion(QUEST_DELIVER, &state, &inventory),
-            Err(QuestError::DeliverItemsMissing)
+            Err(QuestError::ObjectivesNotMet)
         );
         // Zustand unverändert: nichts entfernt, Quest bleibt ACTIVE.
         assert_eq!(inventory.count_of("wolf_fur"), 7);
@@ -2110,7 +2314,9 @@ mod tests {
             svc.plan_completion(QUEST_DELIVER, &partial, &inventory),
             Err(QuestError::ObjectivesNotMet)
         );
-        // final validierte Deliver-Mengen fehlen → kein Teilerfolg.
+        // Final validierte Deliver-Menge fehlt → §27.29 Punkt 1 wertet das
+        // Erzeugnis-Prädikat die Inventarzahl direkt: unerfülltes Ziel, kein
+        // Teilerfolg (kein Entfernen, kein Abschluss).
         let state = deliver_state(&svc);
         let full_plan = svc
             .plan_completion(QUEST_DELIVER, &state, &fur_inventory(8))
@@ -2118,11 +2324,13 @@ mod tests {
         let mut inventory = fur_inventory(7);
         assert_eq!(
             svc.execute_completion(&full_plan, &state, &mut inventory),
-            Err(QuestCompletionError::Quest(QuestError::DeliverItemsMissing))
+            Err(QuestCompletionError::Quest(QuestError::ObjectivesNotMet))
         );
         assert_eq!(inventory.count_of("wolf_fur"), 7);
         // COMPLETED-Zustand kann nicht erneut ausgeführt werden (NotActive).
-        let done = svc.complete(QUEST_DELIVER, &state).unwrap();
+        let done = svc
+            .complete_checked(QUEST_DELIVER, &state, &|_| 8)
+            .unwrap();
         assert_eq!(
             svc.execute_completion(&full_plan, &done, &mut inventory),
             Err(QuestCompletionError::Quest(QuestError::NotActive))
@@ -2518,7 +2726,7 @@ return quest
         let def = svc.find_definition("q_test_wolves").unwrap();
         assert_eq!(def.giver.as_deref(), Some("giver"));
         assert_eq!(def.turn_in.as_deref(), Some("recipient"));
-        assert_eq!(def.rewards, RewardBundle { exp: 11, idia: 7 });
+        assert_eq!(def.rewards, RewardBundle { exp: 11, idia: 7, items: Vec::new() });
 
         let root = tmp_root("turn-in-absent");
         write_scripts(&root, &[("absent".into(), WOLF_QUEST_LUA.replace(
@@ -2551,6 +2759,257 @@ return quest
     }
 
     #[test]
+    fn loader_accepts_valid_item_rewards() {
+        let root = tmp_root("items-valid");
+        let script = WOLF_QUEST_LUA.replace(
+            "quest = {",
+            "quest = { rewards = { exp = 11, idia = 7, items = { \
+                 { item_id = 'wolf_fur', quantity = 2 }, \
+                 { item_id = 'iron_shield', quantity = 1 } } },",
+        );
+        let mut content = wolf_content();
+        content.items.insert("wolf_fur".into());
+        content.items.insert("iron_shield".into());
+        write_scripts(&root, &[("items".into(), script)]);
+        let mut svc = QuestService::new();
+        assert_eq!(svc.load_quest_definitions(&root, &content).unwrap(), 1);
+        let def = svc.find_definition("q_test_wolves").unwrap();
+        assert_eq!(def.rewards.exp, 11);
+        assert_eq!(def.rewards.idia, 7);
+        assert_eq!(def.rewards.items.len(), 2);
+        assert_eq!(
+            def.rewards
+                .items
+                .iter()
+                .find(|r| r.item_id == "wolf_fur")
+                .map(|r| r.quantity),
+            Some(2)
+        );
+        assert_eq!(
+            def.rewards
+                .items
+                .iter()
+                .find(|r| r.item_id == "iron_shield")
+                .map(|r| r.quantity),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn loader_rejects_malformed_item_rewards_atomically() {
+        // §27.29 Punkt 3: unbekannte Item-IDs, Doppelungen, Mengen < 1,
+        // fehlende Felder und unbekannte Unterfelder sind Ladefehler — die
+        // ganze Batch bleibt unregisteriert (keine Teilregistrierung).
+        let cases = [
+            "{ item_id = 'ghost', quantity = 1 }",
+            "{ item_id = 'wolf_fur', quantity = 0 }",
+            "{ item_id = 'wolf_fur', quantity = -2 }",
+            "{ item_id = 'wolf_fur', quantity = 1.5 }",
+            "{ item_id = 'wolf_fur' }",
+            "{ item_id = '', quantity = 1 }",
+            "{ item_id = 'wolf_fur', quantity = 1, weight = 3 }",
+            "{ item_id = 'wolf_fur', quantity = 1 }, { item_id = 'wolf_fur', quantity = 2 }",
+        ];
+        for case in cases {
+            let root = tmp_root("items-invalid");
+            let bad = WOLF_QUEST_LUA.replace(
+                "quest = {",
+                &format!("quest = {{ rewards = {{ items = {{ {case} }} }} }},", case = case),
+            );
+            let good = WOLF_QUEST_LUA.replace("q_test_wolves", "q_good");
+            write_scripts(&root, &[("a_good".into(), good), ("z_bad".into(), bad)]);
+            let mut content = wolf_content();
+            content.items.insert("wolf_fur".into());
+            let mut svc = QuestService::new();
+            assert!(
+                svc.load_quest_definitions(&root, &content).is_err(),
+                "muss abgewiesen werden: {case}"
+            );
+            assert_eq!(svc.definitions().count(), 0, "keine Teilregistrierung: {case}");
+        }
+    }
+
+    #[test]
+    fn item_reward_quantities_fit_i64_via_direct_definition_path() {
+        // Mengen bis i64::MAX sind erlaubt (interner Speicherpfad), 0 nicht.
+        let base = serde_json::json!({
+            "id": "q", "title_key": "t", "description_key": "d",
+            "requirements": {}, "objectives": [{"id": "k", "type": "kill", "target": "wolf", "required": 1}],
+            "rewards": {"items": [{"item_id": "wolf_fur", "quantity": 4_000_000_000_i64}]}
+        });
+        let mut content = wolf_content();
+        content.items.insert("wolf_fur".into());
+        let def = build_quest_definition(&base, &content).unwrap();
+        assert_eq!(def.rewards.items[0].quantity, 4_000_000_000);
+        let mut zero = base.clone();
+        zero["rewards"]["items"][0]["quantity"] = serde_json::json!(0);
+        assert!(build_quest_definition(&zero, &content).is_err());
+        let mut neg = base.clone();
+        neg["rewards"]["items"][0]["quantity"] = serde_json::json!(-1);
+        assert!(build_quest_definition(&neg, &content).is_err());
+        let mut unknown = base.clone();
+        unknown["rewards"]["items"][0]["item_id"] = serde_json::json!("ghost");
+        assert_eq!(
+            build_quest_definition(&unknown, &content),
+            Err(QuestLoadError::UnresolvedRef(
+                "Item reward 'ghost' verweist auf keine geladene Item-Definition".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn validate_rejects_malformed_item_rewards_internally() {
+        // Auch ohne Loader (interne Registrierung) gilt §27.29 Punkt 3.
+        let mk = |items: Vec<RewardItem>| {
+            let mut def = quest_def(
+                "q_items",
+                1,
+                &[],
+                vec![QuestObjective {
+                    id: "k".into(),
+                    kind: ObjectiveType::Kill,
+                    target: "wolf".into(),
+                    required: 1,
+                }],
+            );
+            def.rewards.items = items;
+            def
+        };
+        assert!(mk(vec![RewardItem { item_id: "amulet".into(), quantity: 0 }])
+            .validate()
+            .is_err());
+        assert!(mk(vec![RewardItem { item_id: "  ".into(), quantity: 1 }])
+            .validate()
+            .is_err());
+        assert!(mk(vec![
+            RewardItem { item_id: "amulet".into(), quantity: 1 },
+            RewardItem { item_id: "amulet".into(), quantity: 2 },
+        ])
+        .validate()
+        .is_err());
+        mk(vec![
+            RewardItem { item_id: "amulet".into(), quantity: 1 },
+            RewardItem { item_id: "ring".into(), quantity: 2 },
+        ])
+        .validate()
+        .expect("verschiedene IDs, Mengen >= 1: gültig");
+    }
+
+    #[test]
+    fn collect_and_deliver_objectives_count_live_inventory() {
+        // §27.29 Punkt 1: collect/deliver sind Erzeugnis-Ziele — die
+        // Inventarzahl entscheidet, gespeicherter Fortschritt nicht.
+        let svc = test_service();
+        let col = svc
+            .accept(QUEST_COLLECT, None, 1, &completed_set(&[]))
+            .unwrap();
+        let del = svc
+            .accept(QUEST_DELIVER, None, 1, &completed_set(&[]))
+            .unwrap();
+        // Ohne Inventarsicht (fail-closed) genügt selbst voller Vorrat nicht.
+        assert!(!svc.objectives_complete(QUEST_COLLECT, &col));
+        assert!(!svc.objectives_complete_with(QUEST_DELIVER, &del, &|_| 0));
+        let count = |id: &str| if id == "wolf_fur" { 8 } else { 0 };
+        assert!(svc.objectives_complete_with(QUEST_COLLECT, &col, &count));
+        assert!(svc.objectives_complete_with(QUEST_DELIVER, &del, &count));
+        let short = |id: &str| if id == "wolf_fur" { 7 } else { 0 };
+        assert!(!svc.objectives_complete_with(QUEST_COLLECT, &col, &short));
+        assert!(!svc.objectives_complete_with(QUEST_DELIVER, &del, &short));
+        // Gemischtes Ziel (kill + collect): beide Quellen müssen treffen.
+        let mut mixed = QuestService::new();
+        mixed
+            .register(quest_def(
+                "q_mixed",
+                1,
+                &[],
+                vec![
+                    QuestObjective {
+                        id: "k".into(),
+                        kind: ObjectiveType::Kill,
+                        target: "wolf".into(),
+                        required: 2,
+                    },
+                    QuestObjective {
+                        id: "c".into(),
+                        kind: ObjectiveType::Collect,
+                        target: "wolf_fur".into(),
+                        required: 8,
+                    },
+                ],
+            ))
+            .unwrap();
+        let mut st = mixed
+            .accept("q_mixed", None, 1, &completed_set(&[]))
+            .unwrap();
+        assert!(!mixed.objectives_complete_with("q_mixed", &st, &count));
+        mixed.add_progress("q_mixed", &mut st, "k", 2).unwrap();
+        assert!(mixed.objectives_complete_with("q_mixed", &st, &count));
+        let fur_objective = &mixed.find_definition("q_mixed").unwrap().objectives[1];
+        // objective_current: Erzeugnis-Zahlen werden bei required geclamped.
+        assert_eq!(
+            QuestService::objective_current(fur_objective, &st, &|id: &str| if id == "wolf_fur" { 99 } else { 0 }),
+            8
+        );
+        assert_eq!(QuestService::objective_current(fur_objective, &st, &|_| -5), 0);
+        // Fortschritts-Ziele (kill) lesen die gespeicherte Zahl, nicht Inventar.
+        let kill_objective = &mixed.find_definition("q_mixed").unwrap().objectives[0];
+        assert_eq!(QuestService::objective_current(kill_objective, &st, &|_| 999), 2);
+    }
+
+    #[test]
+    fn credit_talk_completes_binary_once_and_ignores_other_state() {
+        // §27.29 Punkt 2: die erste validierte Interaktion setzt auf required
+        // (binär, kein Erfarmen); fremde Ziele, inaktive Quests und eine
+        // Wiederholung ändern nichts.
+        let mut svc = QuestService::new();
+        svc.register(quest_def(
+            "q_talk3",
+            1,
+            &[],
+            vec![QuestObjective {
+                id: "t".into(),
+                kind: ObjectiveType::Talk,
+                target: "npc_borin".into(),
+                required: 3,
+            }],
+        ))
+        .unwrap();
+        svc.register(quest_def(
+            "q_talk_other",
+            1,
+            &[],
+            vec![QuestObjective {
+                id: "t".into(),
+                kind: ObjectiveType::Talk,
+                target: "npc_marla".into(),
+                required: 1,
+            }],
+        ))
+        .unwrap();
+        let mut quests: std::collections::BTreeMap<String, CharacterQuestState> =
+            std::collections::BTreeMap::new();
+        quests.insert(
+            "q_talk3".into(),
+            svc.accept("q_talk3", None, 1, &completed_set(&[])).unwrap(),
+        );
+        quests.insert(
+            "q_talk_other".into(),
+            svc.accept("q_talk_other", None, 1, &completed_set(&[])).unwrap(),
+        );
+        let credited = svc.credit_talk(&mut quests, "npc_borin");
+        assert_eq!(credited, vec!["q_talk3".to_string()]);
+        assert_eq!(quests["q_talk3"].progress[0].current, 3, "binär: direkt required");
+        assert!(svc.objectives_complete("q_talk3", &quests["q_talk3"]));
+        assert_eq!(quests["q_talk_other"].progress[0].current, 0, "fremdes Ziel bleibt");
+        // Wiederholung creditet nichts mehr (keine zweite Zustandsänderung).
+        assert!(svc.credit_talk(&mut quests, "npc_borin").is_empty());
+        // COMPLETED-Zustand wird nicht mehr angefasst.
+        let done = svc.complete("q_talk3", &quests["q_talk3"]).unwrap();
+        quests.insert("q_talk3".into(), done);
+        assert!(svc.credit_talk(&mut quests, "npc_borin").is_empty());
+    }
+
+    #[test]
     fn reward_numbers_must_fit_existing_signed_storage() {
         let valid = serde_json::json!({
             "id": "q", "title_key": "t", "description_key": "d",
@@ -2574,7 +3033,7 @@ return quest
             1, 0, 0, 80, crate::class::ClassStatus::Adventurer, false,
         );
         let amount = crate::progression::exp_needed(&cfg, 1);
-        let rewards = RewardBundle { exp: amount as u64, idia: 7 };
+        let rewards = RewardBundle { exp: amount as u64, idia: 7, items: Vec::new() };
         let (draft, new_idia) = rewards.prepare(&before, 10, &cfg).unwrap();
         assert_eq!(draft.level, 2);
         assert_eq!(draft.exp, 0);
@@ -2590,14 +3049,14 @@ return quest
         let before = crate::progression::Progression::new(
             1, 0, 0, 80, crate::class::ClassStatus::Adventurer, false,
         );
-        let rewards = RewardBundle { exp: 11, idia: 7 };
+        let rewards = RewardBundle { exp: 11, idia: 7, items: Vec::new() };
         assert_eq!(rewards.prepare(&before, i64::MAX, &cfg), Err("quest_reward_overflow"));
         let mut exp_overflow = before.clone();
         exp_overflow.exp = i64::MAX;
         assert_eq!(rewards.prepare(&exp_overflow, 10, &cfg), Err("quest_reward_overflow"));
         let mut points_overflow = before.clone();
         points_overflow.free_attr_points = i32::MAX as u32;
-        let level_up = RewardBundle { exp: crate::progression::exp_needed(&cfg, 1) as u64, idia: 0 };
+        let level_up = RewardBundle { exp: crate::progression::exp_needed(&cfg, 1) as u64, idia: 0, items: Vec::new() };
         assert_eq!(level_up.prepare(&points_overflow, 10, &cfg), Err("quest_reward_overflow"));
         assert_eq!(points_overflow.free_attr_points, i32::MAX as u32);
         assert_eq!(before.exp, 0);
@@ -2880,7 +3339,7 @@ return quest
                 id: "no_objectives".into(),
                 giver: None,
                 turn_in: None,
-                rewards: RewardBundle { exp: 0, idia: 0 },
+                rewards: RewardBundle { exp: 0, idia: 0, items: Vec::new() },
                 title_key: "t".into(),
                 description_key: "d".into(),
                 objectives: Vec::new(),

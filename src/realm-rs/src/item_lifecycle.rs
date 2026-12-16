@@ -149,6 +149,10 @@ pub enum DetachReason {
     /// Regeneration.md §9): die letzte Instanz des Stack is abgekoppelt; the
     /// rest stack (count > 1) keeps its UUID and is NOT detached.
     Consumed,
+    /// Vollständig verbrauchte Deliver-Stack-UUID einer Questabgabe
+    /// (docs/Quest-System.md §27.29 Punkt 5): die Instanz geht beim
+    /// bestätigten Abschluss an den NPC.
+    HandedIn,
 }
 
 impl DetachReason {
@@ -159,6 +163,7 @@ impl DetachReason {
             DetachReason::Merged => "merged",
             DetachReason::Discarded => "discarded",
             DetachReason::Consumed => "consumed",
+            DetachReason::HandedIn => "handed_in",
         }
     }
 
@@ -170,6 +175,7 @@ impl DetachReason {
             "merged" => Some(DetachReason::Merged),
             "discarded" => Some(DetachReason::Discarded),
             "consumed" => Some(DetachReason::Consumed),
+            "handed_in" => Some(DetachReason::HandedIn),
             _ => None,
         }
     }

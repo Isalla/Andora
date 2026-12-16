@@ -4202,7 +4202,7 @@ mod tests {
                 id: "q_wolfcull".into(),
                 giver: None,
                 turn_in: None,
-                rewards: crate::quest::RewardBundle { exp: 0, idia: 0 },
+                rewards: crate::quest::RewardBundle { exp: 0, idia: 0, items: Vec::new() },
                 title_key: "quest.wolfcull.title".into(),
                 description_key: "quest.wolfcull.description".into(),
                 objectives: vec![crate::quest::QuestObjective {

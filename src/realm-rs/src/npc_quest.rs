@@ -172,17 +172,24 @@ pub async fn handle(
     let task = tokio::spawn(async move {
         let _gate = persist.player_gate(&pid).await.lock_owned().await;
         let accepted = {
-            let world = shared.lock().await;
+            let mut world = shared.lock().await;
             if !is_owner(&world, conn, &pid) {
                 return;
             }
-            let npc = match interaction(&world, &pid, &npc_id, radius) {
-                Ok(npc) => npc,
+            let npc_content_id = match interaction(&world, &pid, &npc_id, radius) {
+                Ok(npc) => npc.content_id.clone(),
                 Err(reason) => {
                     reject(&tx, seq, &action, &npc_id, reason);
                     return;
                 }
             };
+            // §27.29 Punkt 2: Der Questdialog am Ziel-NPC ist eine vom Realm
+            // validierte NPC-Interaktion — TALK-Ziele werden binär erfüllt.
+            if action == "quest_offers" {
+                if let Some(pl) = world.players.get_mut(&pid) {
+                    service.credit_talk(&mut pl.quests, &npc_content_id);
+                }
+            }
             let player = &world.players[&pid];
             let done = completed(player);
             // Autoritative current weather (docs/Weltzeit_und_Wettersystem.md
@@ -191,7 +198,7 @@ pub async fn handle(
             let cw = world.weather.current.key();
             if action == "quest_offers" {
                 let offers: Vec<Value> = service.definitions()
-                    .filter(|def| def.giver.as_deref() == Some(npc.content_id.as_str()))
+                    .filter(|def| def.giver.as_deref() == Some(npc_content_id.as_str()))
                     .filter(|def| !pending_has(&world, &pid, &def.id))
                     .filter(|def| service.state_for_at(def, player.quests.get(&def.id), player.level, &done, Some(cw)) == QuestState::Available)
                     .map(|def| json!({"quest_id": def.id, "title_key": def.title_key,
@@ -217,7 +224,7 @@ pub async fn handle(
                 reject(&tx, seq, &action, &npc_id, "unknown_quest");
                 return;
             };
-            if def.giver.as_deref() != Some(npc.content_id.as_str()) {
+            if def.giver.as_deref() != Some(npc_content_id.as_str()) {
                 reject(&tx, seq, &action, &npc_id, "wrong_quest_giver");
                 return;
             }
@@ -475,39 +482,88 @@ pub async fn handle_turn_in(
         }
     };
     let request: QuestCompletionRequest = {
-        let world = ctx.shared.lock().await;
+        let mut world = ctx.shared.lock().await;
         if !is_owner(&world, conn, &pid) {
             return;
         }
-        let npc = match interaction(&world, &pid, &npc_id, ctx.cfg.loot.pickup_radius) {
-            Ok(npc) => npc,
+        let npc_content_id = match interaction(&world, &pid, &npc_id, ctx.cfg.loot.pickup_radius) {
+            Ok(npc) => npc.content_id.clone(),
             Err(reason) => {
                 reject(tx, seq, &action, &npc_id, reason);
                 return;
             }
         };
+        // §27.29 Punkt 2: Auch die Abgabevorschau ist eine validierte
+        // Dialog-Interaktion am NPC (mutierende Abgabe selbst zählt nicht).
+        if action == "quest_turn_ins" {
+            if let Some(pl) = world.players.get_mut(&pid) {
+                ctx.quest.credit_talk(&mut pl.quests, &npc_content_id);
+            }
+        }
         let player = &world.players[&pid];
         if action == "quest_turn_ins" {
+            // §27.29 Punkt 6: keine Zieltyp-Filterung mehr — jede ACTIVE-Quest
+            // mit turn_in-Bindung an diesen NPC wird gezeigt; met/can_turn_in
+            // sind inventarsichtig (collect/deliver live), can_turn_in
+            // verlangt zusätzlich Deliver-Vorhandensein, Kapazität für die
+            // vollständige Itembelohnung (nach Entfernen) und Vergabefähigkeit.
             let quests: Vec<_> = ctx.quest.definitions()
-                .filter(|def| def.turn_in.as_deref() == Some(npc.content_id.as_str()))
-                .filter(|def| def.objectives.iter().all(|o| o.kind == crate::quest::ObjectiveType::Kill))
+                .filter(|def| def.turn_in.as_deref() == Some(npc_content_id.as_str()))
                 .filter_map(|def| {
                     let state = player.quests.get(&def.id)?;
                     (state.state == QuestState::Active).then(|| {
-                        let met = ctx.quest.objectives_complete(&def.id, state);
+                        let count = |id: &str| player.inventory.count_of(id);
+                        let met = ctx.quest.objectives_complete_with(&def.id, state, &count);
+                        let mut can = met;
+                        if can {
+                            // Erzeugnis-Simulation (§27.29 Punkt 4, nur Prüfung).
+                            let mut sim = player.inventory.clone();
+                            for o in &def.objectives {
+                                if o.kind == crate::quest::ObjectiveType::Deliver {
+                                    let qty = i64::from(o.required);
+                                    if sim.try_remove(&o.target, qty).is_err() {
+                                        can = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            for r in &def.rewards.items {
+                                let Some(idef) = world.item_definitions.get(&r.item_id) else {
+                                    can = false;
+                                    break;
+                                };
+                                if !sim.fits(idef, r.quantity) {
+                                    can = false;
+                                    break;
+                                }
+                                let _ = sim.try_add(idef, r.quantity);
+                            }
+                        }
+                        if can {
+                            let progression = crate::progression::Progression::new(
+                                player.level,
+                                player.exp,
+                                player.free_attr_points,
+                                player.rested_pool,
+                                player.class,
+                                player.faction_transition,
+                            );
+                            can = def.rewards.prepare(&progression, player.idia, &ctx.cfg.progression).is_ok();
+                        }
                         json!({
                             "quest_id": def.id, "title_key": def.title_key,
                             "description_key": def.description_key, "state": "ACTIVE",
                             "objectives_met": met,
-                            "rewards": {"exp": def.rewards.exp, "idia": def.rewards.idia},
-                            "can_turn_in": met,
+                            "rewards": {"exp": def.rewards.exp, "idia": def.rewards.idia,
+                                "items": def.rewards.items.iter().map(|r| json!({
+                                    "item_id": r.item_id, "quantity": r.quantity,
+                                })).collect::<Vec<serde_json::Value>>()},
+                            "can_turn_in": can,
                             "turn_in": def.turn_in,
                             "objectives": def.objectives.iter().map(|o| json!({
                                 "id": o.id, "type": o.kind.key(), "target": o.target,
                                 "required": o.required,
-                                "current": state.progress.iter()
-                                    .find(|pp| pp.objective_id == o.id)
-                                    .map(|pp| pp.current).unwrap_or(0u32),
+                                "current": crate::quest::QuestService::objective_current(o, state, &count),
                             })).collect::<Vec<serde_json::Value>>(),
                         })
                     })
@@ -521,7 +577,7 @@ pub async fn handle_turn_in(
             reject(tx, seq, &action, &npc_id, "unknown_quest");
             return;
         };
-        if def.turn_in.as_deref() != Some(npc.content_id.as_str()) {
+        if def.turn_in.as_deref() != Some(npc_content_id.as_str()) {
             reject(tx, seq, &action, &npc_id, "wrong_quest_turn_in");
             return;
         }
@@ -534,11 +590,11 @@ pub async fn handle_turn_in(
                 if cur.state == QuestState::Completed { "quest_already_completed" } else { "quest_not_active" });
             return;
         }
-        if !def.objectives.iter().all(|o| o.kind == crate::quest::ObjectiveType::Kill) {
-            reject(tx, seq, &action, &npc_id, "quest_turn_in_unsupported");
-            return;
-        }
-        if !ctx.quest.objectives_complete(&quest_id, cur) {
+        // §27.29 Punkt 7: `quest_turn_in_unsupported` entfällt — alle vier
+        // V1-Zieltypen sind abgabefähig; Deliver-Entnahme und Itembelohnung
+        // prüft die Auftragsvorbereitung (prepare_quest_completion).
+        let count = |id: &str| player.inventory.count_of(id);
+        if !ctx.quest.objectives_complete_with(&quest_id, cur, &count) {
             reject(tx, seq, &action, &npc_id, "quest_objectives_not_met");
             return;
         }
@@ -580,7 +636,10 @@ pub async fn handle_turn_in(
                 let _ = tx.send(Frame::new(seq, s2c::NPC_TEXT, json!({
                     "ok": true, "action": action, "npc_id": npc_id,
                     "quest_id": request.quest_id, "state": "COMPLETED",
-                    "rewards": {"exp": request.rewards.exp, "idia": request.rewards.idia},
+                    "rewards": {"exp": request.rewards.exp, "idia": request.rewards.idia,
+                        "items": request.rewards.items.iter().map(|r| json!({
+                            "item_id": r.item_id, "quantity": r.quantity,
+                        })).collect::<Vec<serde_json::Value>>()},
                 })).encode());
             }
         }
@@ -758,7 +817,7 @@ pub(crate) mod tests {
         let (mut ctx, store) = fixture(0, false).await;
         let mut def = ctx.quest.find_definition("q").unwrap().clone();
         def.turn_in = Some("borin".into());
-        def.rewards = crate::quest::RewardBundle { exp: 11, idia: 7 };
+        def.rewards = crate::quest::RewardBundle { exp: 11, idia: 7, items: Vec::new() };
         let mut svc = QuestService::new();
         svc.register(def).unwrap();
         Arc::get_mut(&mut ctx).unwrap().quest = Arc::new(svc);
@@ -787,7 +846,7 @@ pub(crate) mod tests {
         let row = &frames[0].data["quests"][0];
         assert_eq!(row["state"], "ACTIVE");
         assert_eq!(row["objectives_met"], true);
-        assert_eq!(row["rewards"], json!({"exp": 11, "idia": 7}));
+        assert_eq!(row["rewards"], json!({"exp": 11, "idia": 7, "items": []}));
         assert_eq!(row["can_turn_in"], true);
         let (idia0, lvl0, pts0, rev0) = {
             let world = ctx.shared.lock().await;
@@ -796,7 +855,7 @@ pub(crate) mod tests {
         };
         let answer = request(&ctx, 7, "quest_turn_in", "npc_5", "q").await;
         assert_eq!(answer[0].data["state"], "COMPLETED");
-        assert_eq!(answer[0].data["rewards"], json!({"exp": 11, "idia": 7}));
+        assert_eq!(answer[0].data["rewards"], json!({"exp": 11, "idia": 7, "items": []}));
         {
             let world = ctx.shared.lock().await;
             let p = &world.players["7"];
@@ -811,6 +870,271 @@ pub(crate) mod tests {
         let again = request(&ctx, 7, "quest_turn_in", "npc_5", "q").await;
         assert_eq!(again[0].data["reason"], "quest_already_completed");
         assert_eq!(ctx.persist.spool().count_batches().unwrap(), 1);
+    }
+
+    /// L6-Fixture (§27.29): Deliver-Quest mit Itembelohnung am Abgabe-NPC.
+    /// `fur_count` = Bestand, `charm_max_stack`/`charm_qty` = Belohnung,
+    /// `junk_slots` = vorbelegte Slots für die Kapazitätsprüfung.
+    async fn deliver_reward_fixture(
+        fur_count: i64,
+        charm_max_stack: i64,
+        charm_qty: i64,
+        junk_slots: usize,
+    ) -> (Arc<Ctx>, Arc<ModelStore>) {
+        let (mut ctx, store) = fixture(0, false).await;
+        let mut svc = QuestService::new();
+        svc.register(crate::quest::QuestDefinition {
+            id: "qd".into(),
+            giver: Some("borin".into()),
+            turn_in: Some("borin".into()),
+            rewards: crate::quest::RewardBundle {
+                exp: 11,
+                idia: 7,
+                items: vec![crate::quest::RewardItem {
+                    item_id: "reward_charm".into(),
+                    quantity: charm_qty,
+                }],
+            },
+            title_key: "qd.title".into(),
+            description_key: "qd.desc".into(),
+            min_level: 1,
+            requires: Vec::new(),
+            weather: Vec::new(),
+            repeatable: false,
+            objectives: vec![crate::quest::QuestObjective {
+                id: "d".into(),
+                kind: crate::quest::ObjectiveType::Deliver,
+                target: "wolf_fur".into(),
+                required: 3,
+            }],
+        })
+        .unwrap();
+        let state = svc.accept("qd", None, 1, &HashSet::new()).unwrap();
+        {
+            let c = Arc::get_mut(&mut ctx).unwrap();
+            c.quest = Arc::new(svc);
+        }
+        let mut w = ctx.shared.lock().await;
+        let mut p = w.players.remove("held").unwrap();
+        p.id = "7".into();
+        let mut fur = crate::item::ItemInstance::new("fur-l6-1", "wolf_fur", Default::default());
+        fur.count = fur_count;
+        p.inventory.base_slots[0] = Some(fur);
+        for slot in 1..=junk_slots {
+            let uuid = format!("junk-{slot}");
+            p.inventory.base_slots[slot] = Some(crate::item::ItemInstance::new(
+                &uuid,
+                "junk",
+                Default::default(),
+            ));
+        }
+        for (id, stack) in [("reward_charm", charm_max_stack), ("junk", 1i64)] {
+            let mut idef =
+                crate::item::ItemDefinition::new(id, id, crate::item::ItemCategory::RawMaterial);
+            idef.max_stack = stack;
+            w.item_definitions.insert(id.into(), idef);
+        }
+        w.players.insert("7".into(), p);
+        w.by_conn.insert(7, "7".into());
+        w.item_lifecycle
+            .insert("7".into(), crate::item_lifecycle::ItemLifecycle::new());
+        w.players
+            .get_mut("7")
+            .unwrap()
+            .quests
+            .insert("qd".into(), state);
+        drop(w);
+        (ctx, store)
+    }
+
+    #[tokio::test]
+    async fn turn_in_completes_deliver_quest_with_item_reward() {
+        let (ctx, store) = deliver_reward_fixture(3, 100, 2, 0).await;
+        // Vorschau (§27.29 Punkt 6): inventarsichtig, current live gezählt.
+        let frames = request(&ctx, 7, "quest_turn_ins", "npc_5", "").await;
+        let row = &frames[0].data["quests"][0];
+        assert_eq!(row["objectives_met"], true);
+        assert_eq!(row["can_turn_in"], true);
+        assert_eq!(row["objectives"][0]["current"], 3);
+        assert_eq!(row["rewards"]["items"][0]["item_id"], "reward_charm");
+        // Abgabe: Deliver entfernt, Itembelohnung eingefügt, UUID handed_in.
+        let answer = request(&ctx, 7, "quest_turn_in", "npc_5", "qd").await;
+        assert_eq!(answer[0].data["state"], "COMPLETED");
+        assert_eq!(answer[0].data["rewards"]["items"][0]["quantity"], 2);
+        {
+            let w = ctx.shared.lock().await;
+            let p = &w.players["7"];
+            assert_eq!(p.quests["qd"].state, QuestState::Completed);
+            assert_eq!(p.inventory.count_of("wolf_fur"), 0);
+            assert_eq!(p.inventory.count_of("reward_charm"), 2);
+            assert!(
+                w.item_lifecycle["7"].contains("fur-l6-1"),
+                "vollständig abgegebener Stack tritt ab (§27.29 Punkt 5)"
+            );
+        }
+        assert_eq!(ctx.persist.spool().count_batches().unwrap(), 1);
+        assert_eq!(store.calls.load(Ordering::SeqCst), 0);
+        let again = request(&ctx, 7, "quest_turn_in", "npc_5", "qd").await;
+        assert_eq!(again[0].data["reason"], "quest_already_completed");
+    }
+
+    #[tokio::test]
+    async fn turn_in_rejects_item_reward_without_capacity() {
+        // Charm max_stack 1 à 3 Stück, 7 Junk-Slots: nach der
+        // Deliver-Entfernung bleibt ein freier Slot — zu wenig.
+        let (ctx, store) = deliver_reward_fixture(3, 1, 3, 7).await;
+        let frames = request(&ctx, 7, "quest_turn_ins", "npc_5", "").await;
+        let row = &frames[0].data["quests"][0];
+        assert_eq!(row["objectives_met"], true);
+        assert_eq!(row["can_turn_in"], false, "Kapazität gehört in die Vorschau");
+        let answer = request(&ctx, 7, "quest_turn_in", "npc_5", "qd").await;
+        assert_eq!(answer[0].data["reason"], "quest_inventory_full");
+        {
+            let w = ctx.shared.lock().await;
+            let p = &w.players["7"];
+            assert_eq!(p.quests["qd"].state, QuestState::Active, "unveröffentlicht");
+            assert_eq!(p.inventory.count_of("wolf_fur"), 3, "kein Teilerfolg");
+            assert_eq!(p.inventory.count_of("reward_charm"), 0);
+            assert!(!w.item_lifecycle["7"].contains("fur-l6-1"));
+        }
+        assert_eq!(ctx.persist.spool().count_batches().unwrap(), 0);
+        assert_eq!(store.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn turn_in_collect_quest_uses_live_inventory_without_removal() {
+        let (mut ctx, store) = fixture(0, false).await;
+        let mut svc = QuestService::new();
+        svc.register(crate::quest::QuestDefinition {
+            id: "qc".into(),
+            giver: Some("borin".into()),
+            turn_in: Some("borin".into()),
+            rewards: crate::quest::RewardBundle::default(),
+            title_key: "qc.title".into(),
+            description_key: "qc.desc".into(),
+            min_level: 1,
+            requires: Vec::new(),
+            weather: Vec::new(),
+            repeatable: false,
+            objectives: vec![crate::quest::QuestObjective {
+                id: "c".into(),
+                kind: crate::quest::ObjectiveType::Collect,
+                target: "wolf_fur".into(),
+                required: 3,
+            }],
+        })
+        .unwrap();
+        let state = svc.accept("qc", None, 1, &HashSet::new()).unwrap();
+        {
+            let c = Arc::get_mut(&mut ctx).unwrap();
+            c.quest = Arc::new(svc);
+        }
+        {
+            let mut w = ctx.shared.lock().await;
+            let mut p = w.players.remove("held").unwrap();
+            p.id = "7".into();
+            w.players.insert("7".into(), p);
+            w.by_conn.insert(7, "7".into());
+            w.item_lifecycle
+                .insert("7".into(), crate::item_lifecycle::ItemLifecycle::new());
+            w.players
+                .get_mut("7")
+                .unwrap()
+                .quests
+                .insert("qc".into(), state);
+        }
+        // Ohne Bestand: collect ist Erzeugnis-Ziel — unerfüllt, keine Abgabe
+        // (und kein `quest_turn_in_unsupported` mehr, §27.29 Punkt 7).
+        let frames = request(&ctx, 7, "quest_turn_ins", "npc_5", "").await;
+        let row = &frames[0].data["quests"][0];
+        assert_eq!(row["objectives_met"], false);
+        assert_eq!(row["can_turn_in"], false);
+        assert_eq!(row["objectives"][0]["current"], 0);
+        let answer = request(&ctx, 7, "quest_turn_in", "npc_5", "qc").await;
+        assert_eq!(answer[0].data["reason"], "quest_objectives_not_met");
+        // Bestand auffüllen → live erfüllt; Abgabe entfernt collect nicht.
+        {
+            let mut w = ctx.shared.lock().await;
+            let p = w.players.get_mut("7").unwrap();
+            let mut fur =
+                crate::item::ItemInstance::new("fur-collect", "wolf_fur", Default::default());
+            fur.count = 3;
+            p.inventory.base_slots[0] = Some(fur);
+        }
+        let frames = request(&ctx, 7, "quest_turn_ins", "npc_5", "").await;
+        let row = &frames[0].data["quests"][0];
+        assert_eq!(row["objectives_met"], true);
+        assert_eq!(row["objectives"][0]["current"], 3);
+        assert_eq!(row["can_turn_in"], true);
+        let answer = request(&ctx, 7, "quest_turn_in", "npc_5", "qc").await;
+        assert_eq!(answer[0].data["state"], "COMPLETED");
+        {
+            let w = ctx.shared.lock().await;
+            assert_eq!(
+                w.players["7"].inventory.count_of("wolf_fur"),
+                3,
+                "collect ist Besitznachweis, keine Abnahme"
+            );
+        }
+        assert_eq!(ctx.persist.spool().count_batches().unwrap(), 1);
+        assert_eq!(store.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn quest_dialog_credits_talk_objective_binary() {
+        // §27.29 Punkt 2: Das Questdialogfenster am NPC ist eine validierte
+        // Interaktion — talk-Ziele werden binär erfüllt, fremde Ziele nicht.
+        let (mut ctx, _store) = fixture(0, false).await;
+        let mut svc = QuestService::new();
+        let talk_def = |id: &str, target: &str| crate::quest::QuestDefinition {
+            id: id.into(),
+            giver: Some("borin".into()),
+            turn_in: Some("borin".into()),
+            rewards: crate::quest::RewardBundle::default(),
+            title_key: format!("{id}.title"),
+            description_key: format!("{id}.desc"),
+            min_level: 1,
+            requires: Vec::new(),
+            weather: Vec::new(),
+            repeatable: false,
+            objectives: vec![crate::quest::QuestObjective {
+                id: "t".into(),
+                kind: crate::quest::ObjectiveType::Talk,
+                target: target.into(),
+                required: 2,
+            }],
+        };
+        svc.register(talk_def("qt", "borin")).unwrap();
+        svc.register(talk_def("qt_far", "elsewhere")).unwrap();
+        let s1 = svc.accept("qt", None, 1, &HashSet::new()).unwrap();
+        let s2 = svc.accept("qt_far", None, 1, &HashSet::new()).unwrap();
+        {
+            let c = Arc::get_mut(&mut ctx).unwrap();
+            c.quest = Arc::new(svc);
+        }
+        {
+            let mut w = ctx.shared.lock().await;
+            let mut p = w.players.remove("held").unwrap();
+            p.id = "7".into();
+            p.quests.insert("qt".into(), s1);
+            p.quests.insert("qt_far".into(), s2);
+            w.players.insert("7".into(), p);
+            w.by_conn.insert(7, "7".into());
+            w.item_lifecycle
+                .insert("7".into(), crate::item_lifecycle::ItemLifecycle::new());
+        }
+        // Abgabevorschau creditet (Dialog am NPC): qt binär erfüllt, qt_far nicht.
+        let frames = request(&ctx, 7, "quest_turn_ins", "npc_5", "").await;
+        let rows = frames[0].data["quests"].as_array().unwrap();
+        assert_eq!(rows[0]["quest_id"], "qt");
+        assert_eq!(rows[0]["objectives"][0]["current"], 2, "erste validierte Interaktion");
+        assert_eq!(rows[0]["objectives_met"], true);
+        assert_eq!(rows[0]["can_turn_in"], true);
+        assert_eq!(rows[1]["quest_id"], "qt_far");
+        assert_eq!(rows[1]["objectives"][0]["current"], 0, "fremdes Ziel bleibt");
+        // Damit ist die reine talk-Quest durchgängig abgabefähig.
+        let answer = request(&ctx, 7, "quest_turn_in", "npc_5", "qt").await;
+        assert_eq!(answer[0].data["state"], "COMPLETED");
     }
 
     #[tokio::test]

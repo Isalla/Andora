@@ -1643,7 +1643,7 @@ mod tests {
             id: "q_kill_test".into(),
             giver: None,
             turn_in: None,
-            rewards: crate::quest::RewardBundle { exp: 0, idia: 0 },
+            rewards: crate::quest::RewardBundle { exp: 0, idia: 0, items: Vec::new() },
             title_key: "quest.test_kill.title".into(),
             description_key: "quest.test_kill.description".into(),
             objectives: vec![QuestObjective {

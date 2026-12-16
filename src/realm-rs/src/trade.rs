@@ -958,7 +958,7 @@ mod tests {
             id: "q_relic".into(),
             giver: None,
             turn_in: None,
-            rewards: crate::quest::RewardBundle { exp: 0, idia: 0 },
+            rewards: crate::quest::RewardBundle { exp: 0, idia: 0, items: Vec::new() },
             title_key: "t".into(),
             description_key: "d".into(),
             objectives: vec![

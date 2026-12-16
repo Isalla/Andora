@@ -3406,6 +3406,7 @@ mod tests {
             base_revision: 1,
             snapshot: snap,
             completed_data: crate::quest::encode_state_for_db(&completed).unwrap(),
+            retired_uuids: Vec::new(),
         };
         a.validate().unwrap();
         a

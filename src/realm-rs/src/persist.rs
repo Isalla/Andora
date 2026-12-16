@@ -413,7 +413,7 @@ pub struct QuestCompletionRequest {
     pub commit_id: String,
     pub character_id: String,
     pub quest_id: String,
-    /// Static, load-validated reward declaration (exp+idia only, V1).
+    /// Static, load-validated reward declaration (exp, idia, items — §27.29).
     pub rewards: RewardBundle,
 }
 
@@ -435,6 +435,13 @@ pub struct QuestCompletionArtifact {
     /// normal snapshot never holds quests). Stored encoded so the durable order is serde-safe
     /// without touching the quest-state types.
     pub completed_data: String,
+    /// Deliver-stack UUIDs that FULLY left the inventory (§27.29 Punkt 5).
+    /// Additive (default empty): the snapshot lifecycle carries the
+    /// detachment obligations; this list lets the RAM handoff record them
+    /// ADDITIVELY into the live registry without clobbering concurrent
+    /// entries (e.g. potion consumptions).
+    #[serde(default)]
+    pub retired_uuids: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -1501,12 +1508,15 @@ pub(crate) fn prepare_quest_completion(
     // Authoritative re-validation under the World lock (race-safe): the
     // client-facing preflight is only a courtesy; the durable order is built
     // solely from a server-confirmed ACTIVE quest with met objectives.
-    if !service.objectives_complete(&request.quest_id, current) {
+    // collect/deliver count against the LIVE inventory (§27.29 Punkt 1).
+    let count = |id: &str| player.inventory.count_of(id);
+    if !service.objectives_complete_with(&request.quest_id, current, &count) {
         return Err("quest objectives not met".into());
     }
-    if service.find_definition(&request.quest_id).is_none() {
-        return Err("unknown quest".into());
-    }
+    let def = service
+        .find_definition(&request.quest_id)
+        .ok_or("unknown quest".to_string())?
+        .clone();
     let progression = crate::progression::Progression::new(
         player.level,
         player.exp,
@@ -1522,8 +1532,61 @@ pub(crate) fn prepare_quest_completion(
     ).map_err(|e| e.to_string())?;
     let lifecycle = world.item_lifecycle
         .get(&request.character_id)
-        .ok_or("quest completion lifecycle unavailable")?;
-    let mut snapshot = build_snapshot(&player, true, lifecycle, &world.runtime_id)
+        .ok_or("quest completion lifecycle unavailable")?
+        .clone();
+
+    // §27.29 Punkt 4 — Erzeugnis-Entwurf (der lebende Spieler wird hier
+    // NICHT angefasst; übernommen wird erst nach durablem Erfolg):
+    // Schritt 2 Deliver-Mengen entfernen, Schritt 3 vollständige
+    // Itembelohnung einfügen (Kapazität nach der Entfernung).
+    let mut inv_draft = player.inventory.clone();
+    let mut retired_uuids: Vec<String> = Vec::new();
+    for o in &def.objectives {
+        if o.kind != crate::quest::ObjectiveType::Deliver {
+            continue;
+        }
+        let qty = i64::from(o.required);
+        // Keine Teilentfernung: fehlt die (geprüfte) Menge, bleibt der
+        // ganze Auftrag unveröffentlicht (§27.26 Fehlerfall).
+        if inv_draft.count_of(&o.target) < qty {
+            return Err("deliver_items_missing".into());
+        }
+        let before = inv_draft.persistent_uuids();
+        inv_draft
+            .try_remove(&o.target, qty)
+            .map_err(|_| "deliver_items_missing".to_string())?;
+        let after = inv_draft.persistent_uuids();
+        retired_uuids.extend(before.difference(&after).cloned());
+    }
+    for r in &request.rewards.items {
+        let idef = world
+            .item_definitions
+            .get(&r.item_id)
+            .ok_or("reward_item_unavailable".to_string())?;
+        if !inv_draft.fits(idef, r.quantity) {
+            return Err("quest_inventory_full".into());
+        }
+        let outcome = inv_draft.try_add(idef, r.quantity);
+        if outcome.remainder != 0 || outcome.accepted != r.quantity {
+            return Err("quest_inventory_full".into());
+        }
+    }
+    retired_uuids.sort();
+    retired_uuids.dedup();
+    // §27.29 Punkt 5: vollständig verbrauchte Deliver-UUIDs als Pending
+    // Detachment (`handed_in`) in die LIFECYCLE-SICHT des Auftrags — der
+    // Drain löscht die Instanzenzeilen in derselben Transaktion wie das
+    // COMPLETED. Die RAM-Registry folgt bei der Übernahme (additiv).
+    let mut lifecycle_draft = lifecycle;
+    for uuid in &retired_uuids {
+        lifecycle_draft.record_detachment(crate::item_lifecycle::PendingDetachment {
+            item_uuid: uuid.clone(),
+            reason: crate::item_lifecycle::DetachReason::HandedIn,
+            runtime_id: world.runtime_id.clone(),
+            recorded_at_ms: crate::persist::now_ms(),
+        });
+    }
+    let mut snapshot = build_snapshot(&player, true, &lifecycle_draft, &world.runtime_id)
         ?
         .ok_or("quest completion snapshot build")?
         .clone();
@@ -1533,6 +1596,8 @@ pub(crate) fn prepare_quest_completion(
     snapshot.exp = draft.exp;
     snapshot.free_attr_points = draft.free_attr_points;
     snapshot.idia = new_idia;
+    // Resultierendes Inventar: Deliver entfernt, Itembelohnung eingefügt.
+    snapshot.inventory = inv_draft;
     let completed = CharacterQuestState {
         quest_id: request.quest_id.clone(),
         state: QuestState::Completed,
@@ -1550,6 +1615,7 @@ pub(crate) fn prepare_quest_completion(
         base_revision: player.persist_revision,
         snapshot: snapshot.clone(),
         completed_data: completed_data.clone(),
+        retired_uuids,
     };
     artifact.validate()?;
     Ok(PreparedQuestCompletion {
@@ -1684,6 +1750,26 @@ where
     p.persist_revision = snap.persist_revision;
     if unchanged {
         p.dirty.clear_components(snap.dirty);
+    }
+    // §27.29 Punkt 5: abgegebenene Deliver-UUIDs ADDITIV in die lebende
+    // Registry aufnehmen (kein Überschreiben — parallel erfasste Einträge
+    // wie Konsumationen bleiben erhalten). Der Snapshot-Drain löscht die
+    // Instanzenzeilen unabhängig davon in derselben Transaktion.
+    if !prepared.artifact.retired_uuids.is_empty() {
+        let rt = world.runtime_id.clone();
+        for uuid in &prepared.artifact.retired_uuids {
+            let detachment = crate::item_lifecycle::PendingDetachment {
+                item_uuid: uuid.clone(),
+                reason: crate::item_lifecycle::DetachReason::HandedIn,
+                runtime_id: rt.clone(),
+                recorded_at_ms: crate::persist::now_ms(),
+            };
+            world
+                .item_lifecycle
+                .entry(snap.player_id.clone())
+                .or_default()
+                .record_detachment(detachment);
+        }
     }
     world.prepared_quest_completions.remove(&request.commit_id);
     world
@@ -2809,7 +2895,7 @@ mod tests {
             requires: Vec::new(),
             weather: Vec::new(),
             repeatable: false,
-            rewards: crate::quest::RewardBundle { exp: 11, idia: 7 },
+            rewards: crate::quest::RewardBundle { exp: 11, idia: 7, items: Vec::new() },
         };
         let mut svc = crate::quest::QuestService::new();
         let rewards = def.rewards.clone();
@@ -2871,6 +2957,226 @@ mod tests {
         assert_eq!(w.players["7"].persist_revision, 1);
         assert!(!w.prepared_quest_completions.contains_key(&req.commit_id));
         assert_eq!(spool.count_batches().unwrap(), 1);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    /// L6-Fixture (§27.29): Deliver-Quest mit Itembelohnung im persistenten
+    /// Pfad. `fur_count` = Bestand des Deliver-Ziels (UUID „fur-l6-1"),
+    /// `charm_max_stack`/`charm_quantity` = Belohnung, `junk_slots` =
+    /// vorbelegte Slots (Kapazitätsprüfung). Der Lifecycle startet mit einer
+    /// bestehenden Konsumation („potion-1"), um additive Behandlung zu prüfen.
+    async fn quest_l6_world(
+        fur_count: i64,
+        charm_max_stack: i64,
+        charm_quantity: i64,
+        junk_slots: usize,
+    ) -> (Shared, QuestCompletionRequest, Arc<crate::quest::QuestService>) {
+        let shared = crate::world::new_shared();
+        let (mut p, _) = test_player("7");
+        p.idia = 40;
+        p.exp = 100;
+        p.level = 1;
+        let mut fur = crate::item::ItemInstance::new(
+            "fur-l6-1",
+            "wolf_fur",
+            Default::default(),
+        );
+        fur.count = fur_count;
+        p.inventory.base_slots[0] = Some(fur);
+        for slot in 1..=junk_slots {
+            let uuid = format!("junk-{slot}");
+            p.inventory.base_slots[slot] = Some(crate::item::ItemInstance::new(
+                &uuid,
+                "junk",
+                Default::default(),
+            ));
+        }
+        let def = crate::quest::QuestDefinition {
+            id: "ql6".into(),
+            giver: Some("borin".into()),
+            turn_in: Some("borin".into()),
+            title_key: "q.title".into(),
+            description_key: "q.desc".into(),
+            objectives: vec![crate::quest::QuestObjective {
+                id: "deliver".into(),
+                kind: crate::quest::ObjectiveType::Deliver,
+                target: "wolf_fur".into(),
+                required: 3,
+            }],
+            min_level: 1,
+            requires: Vec::new(),
+            weather: Vec::new(),
+            repeatable: false,
+            rewards: crate::quest::RewardBundle {
+                exp: 11,
+                idia: 7,
+                items: vec![crate::quest::RewardItem {
+                    item_id: "reward_charm".into(),
+                    quantity: charm_quantity,
+                }],
+            },
+        };
+        let mut svc = crate::quest::QuestService::new();
+        let rewards = def.rewards.clone();
+        svc.register(def).unwrap();
+        let state = svc.accept("ql6", None, 1, &HashSet::new()).unwrap();
+        let mut w = shared.lock().await;
+        for (id, stack) in [("wolf_fur", 100i64), ("reward_charm", charm_max_stack), ("junk", 1)] {
+            let mut idef =
+                crate::item::ItemDefinition::new(id, id, crate::item::ItemCategory::RawMaterial);
+            idef.max_stack = stack;
+            w.item_definitions.insert(id.into(), idef);
+        }
+        let mut lifecycle = crate::item_lifecycle::ItemLifecycle::new();
+        lifecycle.record_detachment(crate::item_lifecycle::PendingDetachment {
+            item_uuid: "potion-1".into(),
+            reason: crate::item_lifecycle::DetachReason::Consumed,
+            runtime_id: w.runtime_id.clone(),
+            recorded_at_ms: 1_700_000_000_000,
+        });
+        w.item_lifecycle.insert("7".into(), lifecycle);
+        w.players.insert("7".into(), p);
+        w.by_conn.insert(7, "7".into());
+        w.players.get_mut("7").unwrap().quests.insert("ql6".into(), state);
+        drop(w);
+        (
+            shared,
+            QuestCompletionRequest {
+                commit_id: quest_commit_id("7", "ql6", 0),
+                character_id: "7".into(),
+                quest_id: "ql6".into(),
+                rewards,
+            },
+            Arc::new(svc),
+        )
+    }
+
+    #[tokio::test]
+    async fn quest_completion_bakes_deliver_removal_item_reward_and_retires_uuids() {
+        let (shared, req, svc) = quest_l6_world(3, 100, 2, 0).await;
+        let cfg = crate::progression::ProgressionCfg::default();
+        let prepared = {
+            let w = shared.lock().await;
+            prepare_quest_completion(&w, &req, &cfg, &svc).unwrap()
+        };
+        let art = &prepared.artifact;
+        // Erzeugnis: Deliver entfernt, Itembelohnung eingefügt, exp/idia gebacken.
+        assert_eq!(art.snapshot.inventory.count_of("wolf_fur"), 0);
+        assert_eq!(art.snapshot.inventory.count_of("reward_charm"), 2);
+        assert_eq!(art.snapshot.idia, 47);
+        assert!(art.snapshot.level >= 1);
+        // Vollständig verbrauchter Deliver-Stack → retired + handed_in im
+        // Snapshot-Lifecycle; bestehende Konsumation bleibt erhalten.
+        assert_eq!(art.retired_uuids, vec!["fur-l6-1".to_string()]);
+        let lc = art
+            .snapshot
+            .item_lifecycle
+            .as_ref()
+            .expect("Abschluss-Snapshot trägt Lifecycle-Sicht");
+        assert_eq!(lc.pending.len(), 2);
+        let fur = lc.pending.iter().find(|d| d.item_uuid == "fur-l6-1").unwrap();
+        assert_eq!(fur.reason, crate::item_lifecycle::DetachReason::HandedIn);
+        assert_eq!(fur.detached_at_revision, art.snapshot.persist_revision);
+        assert_eq!(
+            lc.pending.iter().find(|d| d.item_uuid == "potion-1").unwrap().reason,
+            crate::item_lifecycle::DetachReason::Consumed
+        );
+        // Drahtformat-Kompatibilität: Altformat ohne retired_uuids bleibt lesbar.
+        let json = serde_json::to_string(art).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value.as_object_mut().unwrap().remove("retired_uuids");
+        let back: crate::persist::QuestCompletionArtifact =
+            serde_json::from_value(value).unwrap();
+        assert!(back.retired_uuids.is_empty(), "V1 ohne Feld = default leer");
+        // Der lebende Spieler bleibt bis zum durablem Erfolg unverändert.
+        let w = shared.lock().await;
+        let p = &w.players["7"];
+        assert_eq!(p.inventory.count_of("wolf_fur"), 3);
+        assert_eq!(p.inventory.count_of("reward_charm"), 0);
+        assert_eq!(p.quests["ql6"].state, QuestState::Active);
+        assert_eq!(p.persist_revision, 0);
+        assert_eq!(p.idia, 40);
+        let pending = w.item_lifecycle["7"].pending_uuids();
+        assert!(pending.contains("potion-1"));
+        assert!(!pending.contains("fur-l6-1"), "RAM-Registry folgt erst bei Übernahme");
+    }
+
+    #[tokio::test]
+    async fn quest_completion_partial_deliver_stack_keeps_its_uuid() {
+        // §27.29 Punkt 5: nur VOLLSTÄNDIG verbrauchte Stacks treten ab —
+        // der Reststack (10 − 3 = 7 Felle) behält UUID und Instanz.
+        let (shared, req, svc) = quest_l6_world(10, 100, 2, 0).await;
+        let cfg = crate::progression::ProgressionCfg::default();
+        let prepared = {
+            let w = shared.lock().await;
+            prepare_quest_completion(&w, &req, &cfg, &svc).unwrap()
+        };
+        assert!(prepared.artifact.retired_uuids.is_empty());
+        assert_eq!(prepared.artifact.snapshot.inventory.count_of("wolf_fur"), 7);
+        let lc = prepared.artifact.snapshot.item_lifecycle.as_ref().unwrap();
+        assert_eq!(lc.pending.len(), 1, "nur die bestehende Konsumation");
+    }
+
+    #[tokio::test]
+    async fn quest_completion_rejects_full_inventory_and_unknown_reward_item() {
+        // Kapazität: Belohnung passt NACH der Deliver-Entfernung nicht ins
+        // Erzeugnis-Inventar → Fehler VOR Veröffentlichung, Quest bleibt ACTIVE.
+        let (shared, req, svc) = quest_l6_world(3, 1, 3, 7).await;
+        let cfg = crate::progression::ProgressionCfg::default();
+        let err = {
+            let w = shared.lock().await;
+            match prepare_quest_completion(&w, &req, &cfg, &svc) {
+                Err(e) => e,
+                Ok(_) => panic!("zu knappe Kapazität muss fehlschlagen"),
+            }
+        };
+        assert_eq!(err, "quest_inventory_full");
+        {
+            let w = shared.lock().await;
+            assert_eq!(w.players["7"].inventory.count_of("wolf_fur"), 3);
+            assert_eq!(w.players["7"].quests["ql6"].state, QuestState::Active);
+        }
+        // Belohnungs-Item ohne geladene Definition → kein Auftrag.
+        let (shared, req, svc) = quest_l6_world(3, 100, 2, 0).await;
+        shared.lock().await.item_definitions.remove("reward_charm");
+        let err = {
+            let w = shared.lock().await;
+            match prepare_quest_completion(&w, &req, &cfg, &svc) {
+                Err(e) => e,
+                Ok(_) => panic!("unbekanntes Belohnungs-Item muss fehlschlagen"),
+            }
+        };
+        assert_eq!(err, "reward_item_unavailable");
+        let w = shared.lock().await;
+        assert_eq!(w.players["7"].quests["ql6"].state, QuestState::Active);
+        assert_eq!(w.players["7"].persist_revision, 0);
+    }
+
+    #[tokio::test]
+    async fn quest_completion_handoff_records_handed_in_additively() {
+        let (runtime, path) = trade_runtime("qc-l6");
+        let (shared, req, svc) = quest_l6_world(3, 100, 2, 0).await;
+        let cfg = crate::progression::ProgressionCfg::default();
+        commit_quest_completion(runtime.spool(), &shared, req.clone(), &cfg, &svc)
+            .await
+            .unwrap();
+        let w = shared.lock().await;
+        let p = &w.players["7"];
+        assert_eq!(p.quests["ql6"].state, QuestState::Completed);
+        assert_eq!(p.inventory.count_of("wolf_fur"), 0);
+        assert_eq!(p.inventory.count_of("reward_charm"), 2);
+        assert_eq!(p.idia, 47);
+        let lc = &w.item_lifecycle["7"];
+        assert!(lc.contains("potion-1"), "parallele Konsumation bleibt erhalten");
+        let view = lc.snapshot_view(p.persist_revision, &w.runtime_id);
+        let fur = view
+            .pending
+            .iter()
+            .find(|d| d.item_uuid == "fur-l6-1")
+            .expect("abgegebene Deliver-UUID in der lebenden Registry");
+        assert_eq!(fur.reason, crate::item_lifecycle::DetachReason::HandedIn);
+        assert_eq!(runtime.spool().count_batches().unwrap(), 1);
+        drop(w);
         std::fs::remove_dir_all(path).unwrap();
     }
 

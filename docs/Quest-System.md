@@ -1116,6 +1116,8 @@ darf unmittelbar Questfortschritt erzeugen.
 
 > **Bestandskorrektur (Codeprüfung, Quest V1.2b — Kill-Credit):** Die KILL-Regel ist jetzt im Code **eingebunden und getestet**: `combat_tick` (`src/realm-rs/src/combat/mod.rs`) meldet den **einmaligen Monster-Tod beim Übergang Alive→Dead** (nicht jeden Tick mit hp≤0) an `QuestService.add_progress` für die dokumentierten, anhand von Claim und Position bestimmten Empfänger (Gruppen-Claim `g:<gid>` → aktive Mitglieder im 100-m-Bereich um den Anführer einschließlich gestorbener Mitglieder; nach außerhalb Teleportierte → kein Fortschritt; Spieler-Claim → dieser Spieler; ohne Claim → ersatzweise der tödlich treffende Spieler — identisch zur EXP-Vergabe, §27.16/§27.12, keine neue Zuordnungsregel). Monster werden anhand der **stabilen Content-/Definitionskennung** (`Npc.content_id`, `monster_definitions`) zugeordnet, niemals anhand des zufälligen Spawn-Schlüssels oder des Anzeigenamens. Nur ACTIVE-Quests mit einem passenden `kill`-Ziel erhalten einen Zuwachs von 1 über die bestehende Begrenzungs-/Ziellogik. Reine RAM-Änderung — keine DB-Ein-/Ausgabe unter der World-Sperre (Zwischenfortschritt wird nur an Quest-Prüfpunkten persistiert, `Player_Persistenz.md` §8). Der QuestService wird im Produktionspfad über Arc gemeinsam genutzt (`main.rs` → `net::serve` Ctx + Tick-Schleife). **Weiterhin offen:** die Spielanbindung für TALK/COLLECT/DELIVER, die C2S-Nachrichten für Annahme/Abgabe und die S2C-Anzeige, Belohnungen sowie der Quest-Content-/Definitionsloader (§27.9 — die Laufzeit-Registry bleibt leer, Kill-Credit bleibt ohne passende Definition gesperrt). Dieser Hinweis kennzeichnet eine Bestandsabweichung; er ändert **keine** Regel.
 
+> **Bestandskorrektur (L6, 16.12.2026):** Die Spielanbindung ist geschlossen: TALK-Credit aus validierter Dialog-Interaktion (binär, §27.29 Punkt 2), COLLECT/DELIVER-Erfüllung als Lebendprüfung gegen den autoritativen Inventarzustand (§27.29 Punkt 1) und die Itembelohnung im Abschlussauftrag (§27.29 Punkte 3–5) sind eingebunden; Abgabe und Vorschau filtern nicht mehr nach Zieltyp. Die Laufzeit-Registry wird weiterhin ausschließlich über den Content-Loader gefüllt (kein Seed). Dieser Hinweis kennzeichnet eine Bestandsabweichung; er ändert **keine** Regel.
+
 ---
 
 ## 27.9 Lua in Quest V1
@@ -1221,6 +1223,8 @@ Dabei muss insbesondere verhindert werden:
 
 Die genaue technische Transaktionsgrenze wird beim Coding-Auftrag festgelegt, ohne neue Gameplayregeln zu erfinden.
 
+> **Bestandskorrektur (L6, 16.12.2026):** Die Entnahme ist jetzt an den Durable-Abschlusspfad angebunden: Der Abschlussauftrag entfernt die Deliver-Mengen im Inventar-Entwurf (§27.26 Schritt 2 vor der Belohnung), vollständig verbrauchte Stack-UUIDs treten mit Grund `handed_in` ab (§27.29 Punkt 5), und die Löschung hängt in derselben DB-Transaktion am persistenten COMPLETED. Dieser Hinweis kennzeichnet eine Bestandsabweichung; er ändert **keine** Regel.
+
 ---
 
 ## 27.14 Implementierungsplan V1
@@ -1264,7 +1268,7 @@ Mindestens offen bleiben:
 * FAILED → ACTIVE (Wiederannahme einer fehlgeschlagenen Quest)
 * Abbruch → erneute Annahme einer abgebrochenen Quest
 * Zeitquest-Semantik (Logout, Neustart, Spielzeit, Wiederholbarkeit)
-* konkrete technische Reward-Umsetzung (Rust-API für Inventory Locks, Lock-/Reservierungs-Datenstruktur, MariaDB-Transaktionsimplementierung, RewardService-Struktur); die Ablauf- und Sicherheitsregel des Questabschlusses selbst ist verbindlich in Abschnitt 27.26 geregelt (siehe auch Abschnitt 27.13)
+* konkrete technische Reward-Umsetzung (Rust-API für Inventory Locks, Lock-/Reservierungs-Datenstruktur, MariaDB-Transaktionsimplementierung, RewardService-Struktur) — **durch §27.29 festgelegt und umgesetzt** (Gate als Lock, Erzeugnis-Entwurf im Durable-Auftrag, `handed_in`-Abtreten; kein separater RewardService); die Ablauf- und Sicherheitsregel des Questabschlusses selbst ist verbindlich in Abschnitt 27.26 geregelt (siehe auch Abschnitt 27.13)
 * endgültige Repeatable-Regeln (sofort wiederholbar, täglich, wöchentlich, Cooldown, Fraktionsbedingungen, Verhalten nach FAILED und nach Abbruch, Resetzeitpunkt, Fortschrittsreset)
 * Area-/Discover-Modell
 * spätere Questzieltypen
@@ -1906,3 +1910,152 @@ further objective bindings, Repeatable-extensions, Questlog, new balance. No liv
 DB access, seeds, migration execution, service starts or installation.
 nicht unterstützt; Inventarvoll-/stabile UUID-/Crash-Nachweise für eine echte
 Vergabe werden nicht behauptet. Prüfartefakte: `.tmp/quest-turn-in/`.
+
+---
+
+## 27.29 Kettenchluss (L6): TALK/COLLECT/DELIVER-Erfüllung und Itembelohnungen (verbindlich)
+
+Dieser Abschnitt schließt die Restlücken der Kette Annahme → Fortschritt → Abgabe →
+Belohnung: §27.8 nannte die Spielanbindung für TALK/COLLECT/DELIVER offen, §27.26
+die technische Reward-Umsetzung, §27.28 die Itembelohnungen. Es entstehen **keine
+neuen Zieltypen, keine neuen Belohnungsarten, keine DB-Migration** (Belohnungen
+leben innerhalb des Questdefinitions-Contents) **und keine Content-Seeds** (welche
+Quests Items verlangen oder vergeben, entscheidet der Content-Betrieb).
+
+> **Umsetzung (16.12.2026):** Dieser Abschnitt ist vollständig eingebunden —
+> Prädikat und Vorschau (`quest.rs`/`npc_quest.rs`), TALK-Credit an allen drei
+> validierten Dialogpfaden (`conversation.rs`/`npc_quest.rs`), Itembelohnung und
+> Deliver-Entnahme im Durable-Auftrag samt `handed_in`-Abtreten
+> (`persist.rs`/`item_lifecycle.rs`) und Belohnungs-Parsing im Loader. Nachweis:
+> Realm-Suite 1196/1196 offline (15 neue Tests, Eintrag 33 in
+> `Projekt-Status.md`). Ohne besaiteten Content verhält sich die Pipeline wie
+> vor L6 (kein erfundener Datenpfad).
+
+### 1. Zielerfüllung wird typabhängig geprüft (verbindliches Prädikat)
+
+* `kill` / `talk`: gespeicherter Fortschrittszähler aus serverbestätigtem Credit
+  (§27.8; unverändert).
+* `collect` / `deliver`: **Lebendprüfung gegen den autoritativen Inventarzustand**
+  zum Prüfzeitpunkt (`Anzahl(item_id) ≥ required`). Kein gespeicherter Zähler, kein
+  ereignisgesteuerter Fortschritt: §27.8 „basiert auf dem autoritativen
+  Inventarzustand" wird als Prüfung am jeweiligen Prüf- bzw. Abgabezeitpunkt
+  ausgelegt; vor Annahme vorhandene normale Items zählen mit (§27.17/§27.18).
+* Gemischte Ziele: alle Prädikate müssen gleichzeitig gelten.
+* Die Abschluss-Grundlogik (`objectives_complete`) erhält eine inventarsichtige
+  Variante für alle Produktionsaufrufer (Vorschau, Abgabe, Abschlussvorbereitung);
+  die alte Signatur bleibt für reine Modultests ohne Inventarzugang erhalten.
+  `plan_completion`/`execute_completion` (§27.13/§27.26-Kern) nutzen dasselbe
+  Prädikat.
+
+### 2. TALK-Erfüllung ist binär (verbindlich)
+
+Die **erste** vom Realm validierte Dialog-Interaktion mit dem Ziel-NPC erfüllt das
+Ziel vollständig (Fortschritt := `required`); weitere Interaktionen mit demselben
+Ziel ändern nichts. Das verhindert, dass ein Ziel mit `required > 1` durch
+Dialog-Wiederholung „erfarmt" wird, und entspricht der Formulierung
+„Sprich mit Borin" (§27.1).
+
+* Validiert heißt: NPC existiert, ist am Leben, der Spieler ist in Reichweite und
+  im eigenen Session-Besitz — dieselbe Prüfung, die den Dialog selbst erlaubt.
+* Als Dialog-Interaktion zählen: Freitextgespräch (`talk`, §27.26-Gesprächspfad),
+  Questdialog (`quest_offers`) und Abgabevorschau (`quest_turn_ins`) an diesem NPC.
+  Händler- und Klassentrainer-Dialoge sind Funktions-UIs und zählen **nicht** als
+  Gespräch.
+* Credit ist reine RAM-Änderung und wird an Quest-Prüfpunkten persistiert
+  (identisch zum Kill-Credit, `Player_Persistenz.md` §8).
+
+### 3. Itembelohnungen — Format (verbindlich)
+
+`rewards.items = [ { item_id = "...", quantity = N }, ... ]` (Array; fehlend oder
+leer = keine Itembelohnung).
+
+* Ein Eintrag hat genau die Felder `item_id` (nichtleer, muss sich gegen die
+  geladene Item-Registry auflösen) und `quantity` (Ganzzahl ≥ 1, bis `i64::MAX`;
+  Vergabe mit Überlaufprüfung).
+* Jeder `item_id` kommt pro Belohnung **höchstens einmal** vor; Duplikate sind ein
+  Ladefehler (fail-closed — kein stillschweigendes Verdoppeln, keine erfundene
+  Merge-Semantik).
+* Unbekannte Reward-Schlüssel (auch `items`-Unterfelder) und alle nicht
+  unterstützten Arten (`xp`, `gold`, Auswahl-, Ruf-, Titel-, Skill-,
+  Achievement-Belohnungen) bleiben abgewiesen (§27.26 „Reward-Arten" unverändert).
+* `exp`/`idia` bleiben wie bisher zulässig und mischbar. Es wird keine Balance
+  und kein Beispiel-Content erfunden.
+
+### 4. Abschlussreihenfolge im Durable-Pfad (mappt §27.26 Schritte 1–7)
+
+Der Charakter-Gate (Spool-Pfad, §27.28) **ist** der §27.26-Lock: er gilt nur für
+die kurze Abschlussoperation und niemals für ein geöffnetes Dialogfenster.
+
+```text
+1. finale Validierung unter World-Sperre (ACTIVE, Ziele nach Punkt 1,
+   Empfänger-Bindung, Deliver-Mengen, Vergabefähigkeit, Kapazität)
+2. Deliver-Mengen im Erzeugnis-Entwurf entfernen (exakte Menge je Ziel,
+   keine Teilentfernung — vorhandener Kern try_remove)
+3. vollständige Itembelohnung in denselben Entwurf einfügen (try_add;
+   Kapazitätsprüfung NACH der Entfernung — frei gewordene Slots zählen mit)
+4. EXP/Idia wie umgesetzt (RewardBundle::prepare, einmal berechnet)
+5. persistentes COMPLETED über Spool/Drain + Guard (unverändert, §27.28)
+6. RAM-Übernahme des Entwurfs (Inventar, Progression, Quest, Revision)
+7. Bestätigung an den Client (NPC_TEXT, unverändertes Meldungsformat)
+```
+
+Fehler **vor** der Veröffentlichung (z. B. Inventar voll, Deliver-Menge
+zwischenzeitlich geschwunden): es entsteht kein Auftrag, der Spieler bleibt
+unverändert, die Quest bleibt `ACTIVE`, der Client erhält den Grund
+(`quest_inventory_full`, `deliver_items_missing`). Ein Unsicheres-Ergebnis nach
+Veröffentlichung verhält sich exakt wie bisher (§27.28: identischer Auftrag
+bleibt offen, keine erfundene Rücknahme).
+
+### 5. UUID-Abtreten verbrauchter Deliver-Stacks (technische Festlegung)
+
+* Eine Deliver-**Teil**mengen-Entfernung kürzt einen Stack; die UUID bleibt, die
+  Zeile wird beim Snapshot-Write aktualisiert (bisheriges Verhalten).
+* Eine vollständig verbrauchte Stack-UUID verlässt das Inventar und wird als
+  **Pending Detachment** mit neuem Grund `handed_in`
+  (`DetachReason::HandedIn`) erfasst: (a) in der Lifecycle-Sicht des Artefakt-
+  Snapshots (der Drain löscht die Instanzenzeile damit in derselben
+  Transaktion — vorhandene `apply_item_lifecycle`-Maschinerie), und (b) bei der
+  RAM-Übernahme zusätzlich im lebenden Registry-Eintrag des Spielers über
+  `record_detachment` (**additiv**, kein Überschreiben des Registries — damit
+  gleichzeitige Konsumationen nicht ihre Pflicht verlieren). Die Liste der
+  abgegebenen UUIDs liegt als additives Feld (`#[serde(default)]`,
+  Version 1 bleibt) im Abschluss-Artefakt.
+* `DetachReason::from_db` kennt `handed_in`; unbekannte Gründe werden weiterhin
+  bewusst nicht finalisiert (ältere Builds lassen solche Zeilen unberührt —
+  fail-safe).
+* Reward-Instanzen brauchen keine eigene Registrierung: der Inventar-Vollwrite
+  des Snapshots upsertet neue UUIDs (bestehender `write_inventory`-Pfad).
+* Der Fortschritt eines `collect`-Ziels bleibt nach dem Abschluss erhalten —
+  `collect` entfernt nichts (§27.2); nur `deliver`-Ziele entfernen.
+
+### 6. Vorschau-Vertrag `quest_turn_ins`
+
+* Die Liste filtert nicht mehr nach Zieltyp; gezeigt wird jede ACTIVE-Quest mit
+  `turn_in`-Bindung an diesen NPC (ohne `turn_in` weiterhin keine Vorschau,
+  §27.22).
+* `objectives_met` und `can_turn_in` wenden das Prädikat aus Punkt 1 an
+  (inventarsichtig für `collect`/`deliver`); `can_turn_in` verlangt zusätzlich
+  Kapazität für die vollständige Itembelohnung (nach Deliver-Entfernen) und
+  Vergabefähigkeit von EXP/Idia.
+* `rewards` trägt `exp`, `idia` und `items` (`[{item_id, quantity}]`).
+* Ziel-Objekte zeigen für `collect`/`deliver` den Live-Stand
+  (`current = min(Inventaranzahl, required)`); `kill`/`talk` den gespeicherten
+  Fortschritt.
+* Keine neuen Blocker-Gründe in der Vorschau — Gründe liefert die mutierende
+  Abgabe (Punkt 4/7); Client-Darstellung bleibt eigener Schritt.
+
+### 7. Mutierende Abgabe
+
+* `quest_turn_in_unsupported` entfällt; alle vier V1-Zieltypen sind abgabefähig.
+* Ablehnungen aus der Auftragsvorbereitung erreichen den Client als Grund.
+* Idempotenz, Pending-/Busy-Verhalten und Erfolgsbestätigung sind unverändert
+  (§27.28). Deliver-Items werden ausschließlich über den bestätigten Auftrag
+  entfernt — nie in der Vorschau, nie im RAM vor der Veröffentlichung.
+
+### 8. Offen nach L6 (unveränderte Liste)
+
+Repeatable-Semantik (§27.21), FAILED→ACTIVE und Zeitquests (§27.10),
+Questlog-Oberfläche, Gruppen-/Gildenquests (§14/§23, Konzept), Quest-Lua-API
+(§27.9), Client-Darstellung der Itembelohnungen, sowie sämtlicher Content
+(concrete Quests, Deliver-/Reward-Items, Werte) — Festlegungen des
+Content-Betriebs, hier nicht erfunden.

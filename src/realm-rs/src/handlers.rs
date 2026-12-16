@@ -4666,7 +4666,7 @@ pub(crate) mod tests {
                 id: "q_relic".into(),
                 giver: None,
                 turn_in: None,
-                rewards: crate::quest::RewardBundle { exp: 0, idia: 0 },
+                rewards: crate::quest::RewardBundle { exp: 0, idia: 0, items: Vec::new() },
                 title_key: "t".into(),
                 description_key: "d".into(),
                 objectives: vec![crate::quest::QuestObjective {
@@ -4857,6 +4857,80 @@ pub(crate) mod tests {
         assert_eq!(f[0]["source"].as_str().unwrap(), "ki");
         assert!(f[0]["conversation_id"].as_str().unwrap().starts_with("conv-"));
         assert!(f[0]["text"].as_str().unwrap().contains("Modelled"));
+    }
+
+    #[tokio::test]
+    async fn conv_talk_credits_quest_talk_objective_binary() {
+        // §27.29 Punkt 2: Der freie NPC-Gesprächspfad creditet talk-Ziele
+        // binär (erste validierte Interaktion erfüllt vollständig); ein
+        // abgewiesener Gesprächsversuch (out_of_range) creditet nicht.
+        let mut ctx = test_ctx().await;
+        insert_owned_player(&ctx, 7, "1").await;
+        conv_npc_setup(&ctx).await;
+        let mut svc = crate::quest::QuestService::new();
+        let talk_def = |id: &str, target: &str, required: u32| crate::quest::QuestDefinition {
+            id: id.into(),
+            giver: None,
+            turn_in: None,
+            title_key: format!("{id}.t"),
+            description_key: format!("{id}.d"),
+            objectives: vec![crate::quest::QuestObjective {
+                id: "t".into(),
+                kind: crate::quest::ObjectiveType::Talk,
+                target: target.into(),
+                required,
+            }],
+            min_level: 1,
+            requires: Vec::new(),
+            weather: Vec::new(),
+            repeatable: false,
+            rewards: crate::quest::RewardBundle::default(),
+        };
+        svc.register(talk_def("qtalk", "npc_9", 3)).unwrap();
+        svc.register(talk_def("tfar", "npc_far", 1)).unwrap();
+        let s1 = svc
+            .accept("qtalk", None, 1, &std::collections::HashSet::new())
+            .unwrap();
+        let s2 = svc.accept("tfar", None, 1, &std::collections::HashSet::new()).unwrap();
+        Arc::get_mut(&mut ctx).unwrap().quest = std::sync::Arc::new(svc);
+        {
+            let mut w = ctx.shared.lock().await;
+            let p = w.players.get_mut("1").unwrap();
+            p.quests.insert("qtalk".into(), s1);
+            p.quests.insert("tfar".into(), s2);
+        }
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        handle_npc_talk(
+            &ctx,
+            &tx,
+            7,
+            42,
+            &serde_json::json!({"npc_id": "npc_9", "action": "talk", "text": "hi"}),
+        )
+        .await;
+        let f = npc_text_frames(&mut rx);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0]["ok"], true);
+        assert_eq!(
+            ctx.shared.lock().await.players["1"].quests["qtalk"].progress[0].current,
+            3,
+            "erste validierte Interaktion erfüllt binär (required, nicht +1)"
+        );
+        // Abgelehnte Interaktion (außerhalb der Reichweite) creditet nicht.
+        handle_npc_talk(
+            &ctx,
+            &tx,
+            7,
+            43,
+            &serde_json::json!({"npc_id": "npc_far", "action": "talk", "text": "hi"}),
+        )
+        .await;
+        while rx.try_recv().is_ok() {}
+        assert_eq!(
+            ctx.shared.lock().await.players["1"].quests["tfar"].progress[0].current,
+            0,
+            "out_of_range zählt nicht als Dialog"
+        );
     }
 
     #[tokio::test]
