@@ -372,7 +372,21 @@ Backstein (`wand_backstein`), Lehm/Adobe (`wand_lehm`, Wüste) und Verputz
 (`wand_putz`). Mit Dach- und Bodenvariationen wächst so das Haus- und
 Biome-Toolkit ohne neue Bauteil-Arten.
 
-## 8. Abgrenzung
+## 8. Lieferstand
+
+* **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
+  2026-12-16_terrain/`** (16.12.). Fünf Materialien (Gras, Erde, Wasser, Fels,
+  **Sand** — Sand war vorher nirgends vorhanden), 57 Kacheln: Grundrauten, je
+  Spec-Übergang 4 Kanten + 4 Ecken in beiden Richtungen, dazu
+  `klippe_w|s|e` + `klippe_front`. Provenienz (Server, Seeds, Nahtwerte,
+  Sand-Nachzug) steht in der `README.md` dort. Der Testclient lädt weiterhin
+  das Set vom 12.11.; der Umstieg ist L12.
+* **Offen innerhalb von Block 1:** Wasserfall-Kanten — die Fabrik hat dafür
+  noch keinen Kacheltyp (Geometrie „Felsfront + fallendes Wasser"), das ist
+  ein Code-Schritt und keine Spec-Zeile. Objekt-Sprites in
+  Referenz-Perspektive und Block 2 (Icons 256×256, NPC-Sprites) folgen.
+
+## 9. Abgrenzung
 
 * Kein Parallax, keine Panorama-Ebenen (`Assetplanung_Testszene.md` §1).
 * Envato-Vorschauen bleiben Look-/Geometrie-Referenz, nie Liefermaterial
@@ -381,7 +395,7 @@ Biome-Toolkit ohne neue Bauteil-Arten.
   Assetplanung am 14.12. vermutete, existiert nicht — Befund und Begründung in
   `Assetplanung_Testszene.md` §5 A (16.12.).
 * Der Output ist versionierter Bestand: `testclient/art/` ist seit 16.12. per
-  `.gitignore`-Ausnahme im Repo (§7 Lieferweg, `Assetplanung_Testszene.md` §5 D).
+  `.gitignore`-Ausnahme im Repo (§5 Ausgabe, `Assetplanung_Testszene.md` §5 D).
 * Client-Renderer (Godot-3-Iso-Map) und Editor-Maloberfläche sind eigene
   Themen; hier entsteht nur das **Asset-Material** (Atlas, Raster, Übergänge).
 * Animationen (Wasser 3 Frames, Blätter-Wiegen) folgen als eigener Schritt,
