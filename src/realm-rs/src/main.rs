@@ -320,6 +320,32 @@ async fn async_main() -> Result<(), String> {
         Arc::new(svc)
     };
 
+    // Lua-Content-Kaskade V1 (docs/Lua-Scripting-System.md §24): ein eigener
+    // Service-Thread "andora-lua" mit Worker-Pool (§9) hinter begrenzten
+    // Kanälen. Der Realm übergibt Events nur (try_send) und holt Requests im
+    // Welt-Tick ab — er wartet NIEMALS auf Lua (§8/§24.1) und führt Lua nie
+    // unter dem World-Lock aus. Anders als der Definitionslader ist die
+    // Kaskade ist folgenlos abschaltbar: Ein Startfehler nimmt dem Realm nur die
+    // Content-Ebene (Log), nicht den Spielbetrieb — autoritative Zustände
+    // entstehen ausschließlich im Realm (§6). Leerer `content_root` → kein
+    // Dienst (nichts anzubieten).
+    if cfg.content_root.trim().is_empty() {
+        log::info!("lua-kaskade: content_root leer — Content-Ebene inaktiv");
+    } else {
+        match lua::service::start(lua::service::ServiceOptions::new(
+            std::path::PathBuf::from(cfg.content_root.clone()),
+            cfg.realm_id,
+        )) {
+            Ok(handle) => {
+                lua::service::set_global(handle);
+                log::info!("lua-kaskade: aktiv (realm {})", cfg.realm_id);
+            }
+            Err(e) => log::error!(
+                "lua-kaskade: Start fehlgeschlagen: {e} — Realm läuft ohne Content-Ebene weiter"
+            ),
+        }
+    }
+
     // Rassen-Startwertmatrix (Migration 030, docs/Charaktererstellung_und_
     // Charakterdarstellung.md): lädt VOR dem Zulassen von Spielern (vor
     // `net::serve`, analog den übrigen Content-Registrierungen) und ist
@@ -475,6 +501,12 @@ async fn async_main() -> Result<(), String> {
             let mut world = tick_shared.lock().await;
             world::world_regen_tick(&mut world, tick_ms);
             world::world_tick(&mut world, aofb);
+            // Kaskade: Welt-Tick-Ausführung (docs/Lua-Scripting-System.md §24.4):
+            // die im Service-Thread entstandenen Requests werden hier gegen die
+            // FREIGABELISTE geprüft und autoritativ ausgeführt (Systemzeile an
+            // den Kontextspieler). Bewusst im Welt-Tick, nicht im Service-Thread:
+            // nur der Realm hält die Spielerkanäle. Ohne Kaskade No-Op.
+            lua::service::tick_global(&mut world);
             // Serverautoritatives Wetter-Wechsel (docs §3/§9): advance the
             // realm-wide state; on a genuine change broadcast the confirmed
             // state to all online players (docs §13). No Tick-spam: only on
@@ -789,6 +821,10 @@ async fn async_main() -> Result<(), String> {
     drainer.abort();
     health_task.abort();
     quest_retry.abort();
+    // Lua-Kaskade zuletzt geordnet beenden (docs/Lua-Scripting-System.md §24.1):
+    // Stop-Signal, begrenztes Drain-Budget, Join. Sie hält keinen autoritativen
+    // Zustand — ein nicht beendbarer Thread wird daher nur protokolliert.
+    lua::service::shutdown_global();
     // Shutdown-Flush (docs/Player_Persistenz.md §23/§38): alle noch online
     // Spieler final als vollständige Spool-Batches sichern (force) und den
     // Logout-Zeitpunkt direkt setzen; danach ein letzter Drain.

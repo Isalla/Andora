@@ -2,11 +2,17 @@
 
 ## Status
 
-**Konzept / Architekturspezifikation.**
+**Architekturspezifikation mit teilweisem Umsetzungsstand.**
 
-Dieses Dokument ist die autoritative Spezifikation für die spätere Implementierung der serverseitigen Lua-Content-Scripting-Schicht von Andora.
+Dieses Dokument ist die autoritative Spezifikation der serverseitigen Lua-Content-Scripting-Schicht von Andora.
 
-Es wird **kein Code** beschrieben, der bereits existiert. Es wird **keine technische Festlegung** getroffen, die erst in der Implementierungsphase entschieden werden muss (siehe Abschnitt 22).
+Umsetzungsstand (Details in Abschnitt 24):
+
+* **Eingebaut:** Runtime-Grundlage (Lua 5.5 via mlua, Sandbox, `ScriptManager`, Domänen, Host-API — `Projekt-Status.md` Nr. 16) und die Runtime-/Worker-Architektur der Abschnitte 8 bis 19 als in-process Grundgerüst (Stufen 1–3: Queue-Klassen, Dispatcher, Worker-Pool, Lifecycle, Context-Isolation; Watchdog/Failover = Stufe 4, Telemetrie = Stufe 5, jeweils offen).
+* **Eingebaut (Abschnitt 24):** die **Realm-Anbindung V1** — die Kaskade läuft im produktiven Realm- Prozess, erste Events (`quest_accepted`, `quest_completed`) und die erste autoritative Aktion (`notice`) sind verdrahtet; erste versionierte Content-Verhaltensskripte liegen unter `content/quests/`.
+* **Offen:** alles Weitere (Abschnitt 22; die in Abschnitt 24 für den Anbindungsbereich getroffenen Festlegungen sind dort als geschlossen markiert).
+
+Es wird **keine technische Festlegung** getroffen, die nicht entweder in Abschnitt 22.1, in den Stufen 1–3 oder in Abschnitt 24 entschieden wäre.
 
 Lua ist in Andora die **Content- und Orchestrierungsschicht**. Lua ersetzt **keines** der bestehenden Systeme und wird **nicht** zur Autorität über Spielregeln.
 
@@ -798,16 +804,16 @@ Dieses Dokument unterscheidet ausdrücklich zwischen Architekturziel und später
 
 Folgende Entscheidungen erfolgen in der späteren Implementierungsphase und werden in diesem Dokument bewusst **nicht** getroffen:
 
-* konkrete Lua-Runtime / Library für Rust
-* endgültige API-Funktionsnamen
+* konkrete Lua-Runtime / Library für Rust — **entschieden** (Nr. 16: Lua 5.5 via mlua, Features `lua55`+`vendored`)
+* endgültige API-Funktionsnamen — für den angebundenen V1-Bereich **entschieden** (interner Katalog in Abschnitt 24; eine öffentliche stabile API bleibt offen)
 * Instruction Limits
 * Memory Limits
-* Threading-Modell
+* Threading-Modell — für den angebundenen V1-Bereich **entschieden** (Abschnitt 24: ein Service-Thread mit Worker-Pool; Watchdog-Eskalation bleibt Stufe 4)
 * Hot-Reload-Implementierung
 * genaue Cache-Strategie
-* konkrete Performance-Limits
-* endgültiges Dateiformat für Script-Metadaten
-* konkrete Netzwerkprotokolländerungen
+* konkrete Performance-Limits — Queue-/Inbox-Größen für V1 **entschieden** (Abschnitt 24; Startwerte, nach oben konfigurierbar)
+* endgültiges Dateiformat für Script-Metadaten — **für V1 gegenstandslos** (kein Metadatenformat nötig; Routing nach Abschnitt 24)
+* konkrete Netzwerkprotokolländerungen — **für V1 entschieden: keine** (Abschnitt 24 nutzt ausschließlich bestehende Frames)
 
 > Hinweis: Im Repository liegt unter `deps/lua/` eine referenz-vendordierte Lua-5.5.1-Quelle (unverändert, **nicht** eingebaut; siehe `deps/README.md` und `docs/README.md`). Das ist eine reine Referenzquelle und **keine** Festlegung auf eine konkrete Rust-Anbindungsbibliothek oder Integrationsart. Die endgültige Runtime-Entscheidung bleibt der Implementierungsphase vorbehalten.
 
@@ -825,4 +831,140 @@ Folgende Entscheidungen erfolgen in der späteren Implementierungsphase und werd
 | Inventory / Items | `inventory_system.md`, `item_properties.md` | Lua steuert Item-/Interaction-Content; Item- und Inventory-Zustand bleibt autoritativ in Rust |
 | NPC | `Ki-NPC.md` | NPC-Scripts steuern Content-Verhalten; NPC-Zustand, Wissen, Beziehungen bleiben autoritativ |
 | Architektur | `architecture.md`, `project_overview.md` | Lua als Content-/Scripting-Schicht innerhalb der serverautoritativen Architektur |
-| Status | `Projekt-Status.md` | Lua-Scripting ist Konzept/Architekturziel; es existiert kein implementierter Lua-Content-Layer |
+| Status | `Projekt-Status.md` | Lua-Grundgerüst (Nr. 16), Runtime-/Worker-Architektur Stufen 1–3 und Realm-Anbindung V1 (Abschnitt 24, Nr. 36) sind eingebaut; Rest bleibt Ziel |
+
+---
+
+## 24. Realm-Anbindung V1 (verbindliche Festlegung, eingebaut)
+
+Dieser Abschnitt schließt die für die produktive Anbindung der Kaskade notwendigen
+Punkte aus Abschnitt 22.2 (soweit der Anbindungsbereich sie betrifft) und legt die
+V1-Semantik fest. Umsetzung: `src/realm-rs/src/lua/service.rs` plus Verdrahtung in
+`main.rs` (Start/Tick/Shutdown), `npc_quest.rs` und `persist.rs` (Produzenten);
+Content: `content/quests/` (Definition **und** Verhalten in einer Datei).
+
+Zwei Punkte der Umsetzung sind festgeschrieben:
+
+* **VMs verlassen ihren Thread nicht.** `mlua` wird bewusst ohne das `send`-Feature
+  betrieben (Abschnitt 16, Nr. 16); `Lua`/`LuaWorker` sind daher nicht `Send`. Der
+  Service-Thread baut Pool und Skripte selbst auf (Aufbau-Parameter als reine Daten,
+  Ergebnis über einen Start-Handshake) — es wandert kein VM-Handle über eine
+  Threadgrenze, und es wird kein `send`-Feature nachträglich aktiviert.
+* **Ein Dienst pro Realm-Prozess.** Der `ScriptHandle` liegt prozessweit (eine
+  Kaskade pro Realm, wie in Abschnitt 24.1 beschrieben). Produzenten melden über
+  `notify_quest_event`, der Welt-Tick holt über `tick_global` ab; beide sind ohne
+  gestarteten Dienst No-Ops, sodass Headless-Nachweise und ein Realm ohne
+  Content-Ebene unverändert laufen. Der Handlerpfad ist dadurch nicht an ein
+  zusätzliches Kontextfeld gebunden.
+
+### 24.1 Fluss und Threads
+
+```text
+Realm (Login-Pickup, Retry-Loops, Welt-Tick)
+  -> ScriptHandle::notify            (bounded mpsc, try_send; wartet NIE)
+  -> Service-Thread "andora-lua"     (ein eigener OS-Thread, kein Async-Runtime-Zwang)
+     -> EventQueue                   (bounded, QoS-Klassen nach Abschnitt 12)
+     -> LuaDispatcher                (Abschnitt 9: Default 10/4/15, Inbox 64)
+     -> LuaWorker / ScriptManager    (pro Worker eigene Sandbox-VM)
+  -> Request-Kanal                   (bounded mpsc zurück in den Realm; "Request Queue")
+  -> Realm-Welt-Tick                 (validiert und führt AUTORITATIV aus, Abschnitt 6)
+```
+
+* **Der Realm wartet niemals synchron auf Lua** (Abschnitt 8): `notify` und die
+  Request-Aufnahme sind nicht-blockierend; bei Volllast wird verworfen und gezählt
+  (Abschnitt 24.3).
+* Startwerte (konfigurierbare Arbeitsgrenzen, keine Architekturlimits):
+  Einspeisekanal **4096** Events, EventQueue **4096**, Request-Kanal **4096**,
+  Worker-Pool nach Abschnitt 9 (`PoolConfig::default_config()`, Inbox 64).
+* Lua-Ausführung läuft auf dem Service-Thread, **nie** unter der World-Locks und
+  **nie** in einer Verbindungs-Read-Loop.
+* Herunterfahren: Stop-Signal → der Service-Thread arbeitet den Kanal mit begrenztem
+  Budget ab und beendet sich (entspricht dem Gedanken von `DRAINING`, Abschnitt 11,
+  für den normalen Weltbetrieb; Raid-/Dedicated-Drain-Timeouts bleiben Stufe 4).
+
+### 24.2 V1-Eventkatalog (intern) und Routing
+
+Angebundene Events — nur solche, deren produktive Quelle bereits existiert:
+
+| Event (V1-intern) | Domäne | Kontextfelder | Produzent (authoritative Erfolgsstelle) |
+|---|---|---|---|
+| `quest_accepted` | Quest | `player_id`, `quest_id` | dauerhafte Annahme bestätigt (`npc_quest`) |
+| `quest_completed` | Quest | `player_id`, `quest_id` | `QuestCompletionApply::Applied` im Drain (`persist.rs`) |
+
+* **Kein erfundener Datenpfad:** Events ohne reale Quelle (Abschnitt 4 listet weitere)
+  sind **nicht** angebunden. `npc_killed` folgt, wenn die Todesstelle sauber und ohne
+  World-Lock-Seiteneffekt anzapfbar ist; Regions-/Zonen-Events erst mit dem
+  Zonensystem.
+* **Klassifizierung (Abschnitt 12, Klassenzuordnung durch Rust):** beide V1-Events sind
+  `Droppable`. Begründung: der authoritative Queststatus ist zum Zeitpunkt der Meldung
+  bereits dauerhaft entschieden und gesichert; der Verlust der Content-Nachricht
+  kann daher keinen Spielzustand beschädigen, sondern höchstens eine Deko-Ausgabe
+  entfallen lassen. `Reliable` bleibt künftigen Aktionen mit eigener Dauerwirkung
+  vorbehalten.
+* **Routing V1:** der Service lädt `<content_root>/quests/*.lua` in **jeden**
+  Worker-Pool-Slot und registriert jedes Script für die Quest-Domänen-Events dieses
+  Katalogs. Die Handler-Funktion heißt wie das Event (`function quest_completed(ctx)`)
+  und **filtert selbst nach `ctx`** (z. B. `ctx.quest_id ~= "x"` → Rückkehr).
+  Eine Verfeinerung der Router-Tabelle (Registrierung pro Quest-ID) ist
+  Folgeaufgabe; sie ändert nur Kosten, keine Semantik.
+* **Handler-Auflösung:** die Runtime sucht den Callback zuerst in der vom Script
+  zurückgegebenen Tabelle (das bisherige Modell, Abschnitt 5) und danach im
+  Script-Environment als globale Funktion. Beides ist erlaubt; die Reihenfolge ist
+  fest. Das ist die Voraussetzung dafür, dass eine Quest-Datei ihre Datentabelle
+  zurückgibt (`return quest`) **und** ihre Handler als globale Funktionen trägt.
+  Findet weder Tabelle noch Environment den Namen, bleibt es bei
+  `UnknownCallback` (Abschnitt 7: isoliert, kein Kollaps der übrigen Handler).
+* Ein Script ist **Definition und Verhalten in einer Datei**: der Datenlader
+  (Quest-System §27.9) liest die `quest`-Tabelle, der Service führt das Top-Level aus
+  und ruft die Handler auf. Ein Syntax-/Ladefehler eines Scripts isoliert **nur
+  dieses Script** (Abschnitt 7); der Definitionslader bleibt bei seiner
+  All-or-Nothing-Regel für Quest-Daten.
+
+### 24.3 Überlauf und Zähler
+
+* Voller Einspeisekanal oder volle EventQueue: Event wird **verworfen**, ein
+  Betreiber-Zähler und ein Log-Eintrag (mit Eventname, realm_id aus `REALM_ID`)
+  halten fest, dass Content-Orchestrierung verloren ging. Der Spielbetrieb läuft
+  unverändert.
+* Voller Request-Kanal: die Requests des betroffenen Aufrufs gehen verloren (Zähler +
+  Log). Autoritativer Zustand war und ist davon nie betroffen (Abschnitt 6).
+
+### 24.4 Request-Ausführung: Freigabeliste statt Offener API
+
+Die Requests (`RealmRequest`) laufen über den Request-Kanal zurück in den
+Welt-Tick. Der Realm führt **ausschließlich** freigegebene Aktionen aus; unbekannte
+Aktionen werden abgelehnt und protokolliert (kein Fehlerwurf Richtung Lua nach
+Auslieferung, Abschnitt 7).
+
+* `andora.emit(name, payload)`: V1 **nur** strukturiertes Betreiber-Log (kein
+  erfundener Ausführer). Emit bleibt der Kanal für künftige Orchestrierung.
+* `andora.request("notice", {text=…})`: **einzige ausgeführte V1-Aktion** —
+  der Realm sendet eine Systemzeile an **genau einen** Spieler:
+  * Empfänger ist ausschließlich `ScriptContext.player_id` (Kontext des auslösenden
+    Events). Ein `pid`/`player_id` **aus dem Lua-Payload wird ignoriert**; ist der
+    Kontext ohne Spieler, wird abgelehnt.
+  * `params` muss exakt `{text}` (String) sein; Länge ≤ 512 Bytes, Steuerzeichen
+    entfernt, Kürzung über dieselbe Chat-Truncation wie Spielertext.
+  * Versand als bestehender S2C-`CHAT`-Frame `{from:"system", channel:"system",
+    text}` über den vorhandenen `Player::send`-Kanal an den Online-Spieler; offline
+    → verworfen (Zähler). **Keine Protokolländerung.**
+  * Der Text ist Content des Skripts (wie Willkommenszeilen serverseitiger Inhalt
+    sind); eine Content-Lokalisierung über i18n-Keys ist Folgeaufgabe, sobald ein
+    autoritativer Key-Resolver für Systemzeilen existiert.
+* Jede Ablehnung (unbekannte Aktion, Formverstoß, fehlender Kontext) loggt Domäne,
+  Event und Grund — ohne Script-Inhalte unvalidiert in Clients zu leaken.
+
+### 24.5 Grenzen und Folgearbeiten
+
+* Watchdog/Reset/Eskalation (Stufe 4) und Telemetrie-Integration (Stufe 5) sind
+  offen; die Zähler dieser Nummer sind Rust-seitig ablesbar, aber nicht telemetriert.
+* Kein Hot-Reload (Neustart wie in Abschnitt 21 offengelassen); kein `shared/`-
+  Bibliotheks-Load; keine NPC-/Item-/Ability-/Zone-/Region-/Cutscene-Anbindung.
+* Instruction-/Memory-Limits bleiben offen (Abschnitt 22.2).
+* **Nachweis:** Headless-Tests in `src/realm-rs/src/lua/service.rs` (Kaskade
+  end-to-end ohne MariaDB: Event → Handler → `notice`-Request → autoritative Ausführung
+  gegen echtes `World`/`Player`-Frame; Empfänger nur aus dem Kontext; Offline-Verwurf;
+  Freigabeliste; Überlauf-Verwurf ohne Blockade; Fehlerisolation; Definition+Verhalten
+  in einer Datei; und die **versionierten Content-Skripte selbst** (`content/quests/`),
+  die je passendem Event genau eine `notice` liefern und bei fremder Quest schweigen).
+  Pi-Sehtest (Systemzeile im Testclient) bleibt Nutzerabnahme.

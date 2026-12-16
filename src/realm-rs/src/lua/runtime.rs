@@ -341,25 +341,19 @@ impl ScriptManager {
             .lua
             .load(&script.source)
             .set_name(script.id.full_id())
-            .set_environment(env);
+            .set_environment(env.clone());
         let top: Value = chunk
             .call(ctx_table.clone())
             .map_err(|e| map_runtime_error(&script.id, e))?;
 
-        let callbacks = match top {
-            Value::Table(t) => t,
+        let callbacks: Option<Table> = match top {
+            Value::Table(t) => Some(t),
             Value::Nil if callback.is_none() => {
                 // run-Modus: Rückgabewert optional (z. B. reine Top-Level-
                 // Effekte), keine Callback-Funktion nötig.
                 return Ok(collector.drain());
             }
-            Value::Nil => {
-                return Err(LuaError::InvalidScript {
-                    domain: script.id.domain,
-                    name: script.id.name.clone(),
-                    message: "Script liefert keine Callback-Tabelle".to_string(),
-                })
-            }
+            Value::Nil => None,
             other => {
                 return Err(LuaError::InvalidScript {
                     domain: script.id.domain,
@@ -373,17 +367,31 @@ impl ScriptManager {
         };
 
         if let Some(callback) = callback {
-            let cb: Value = callbacks
-                .get::<mlua::Value>(callback)
-                .map_err(|e| LuaError::internal(format!("Callback '{callback}' lesen: {e}")))?;
-            let func: Function = match cb {
+            let in_table = match &callbacks {
+                Some(t) => t
+                    .get::<mlua::Value>(callback)
+                    .map_err(|e| LuaError::internal(format!("Callback '{callback}' lesen: {e}")))?,
+                None => Value::Nil,
+            };
+            let func: Function = match in_table {
                 Value::Function(f) => f,
-                _other => {
-                    return Err(LuaError::UnknownCallback {
-                        domain: script.id.domain,
-                        name: script.id.name.clone(),
-                        callback: callback.to_string(),
-                    })
+                _ => {
+                    // docs/Lua-Scripting-System.md §24.2: Der Handler darf auch
+                    // als globale Funktion im Script-Umfeld stehen (Definition
+                    // und Verhalten in einer Datei — die returned Table trägt
+                    // dann die Quest-Daten, der Handler ist eine Environment-
+                    // Funktion). Weder in der Tabelle noch im Environment:
+                    // UnknownCallback (Abschnitt 7: isoliert, kein Kollaps).
+                    match env.get::<mlua::Value>(callback) {
+                        Ok(Value::Function(f)) => f,
+                        _ => {
+                            return Err(LuaError::UnknownCallback {
+                                domain: script.id.domain,
+                                name: script.id.name.clone(),
+                                callback: callback.to_string(),
+                            })
+                        }
+                    }
                 }
             };
             func.call::<mlua::Value>(ctx_table)

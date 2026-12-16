@@ -317,6 +317,19 @@ pub async fn handle(
                         );
                     }
                 }
+                // Content-Event (docs/Lua-Scripting-System.md §24.2): die Annahme
+                // ist dauerhaft (COMMIT) und RAM-seitig übernommen. Bewusst NACH
+                // dem World-Lock und nur bei echter Annahme (ACTIVE); `notify` ist
+                // ein try_send — Lua-Ausführung geschieht nie hier (§24.1). Ohne
+                // gestartete Kaskade ist das ein No-Op.
+                drop(world);
+                if state.state == QuestState::Active {
+                    crate::lua::service::notify_quest_event(
+                        crate::lua::service::EVENT_QUEST_ACCEPTED,
+                        &pid,
+                        &quest_id,
+                    );
+                }
                 return;
             }
             Ok(Err(QuestAcceptError::Uncertain(_))) => {

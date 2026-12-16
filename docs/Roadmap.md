@@ -40,10 +40,11 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   Testkarten-Atlanten und -Vorschauen.
 - **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
   Inventar/EQ2-Anordnung, Händler, Spielerhandel-Panel (Eintrag 34), Quest-Panel, Post, Karte, Tod).
-- **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis,
+- **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis **und**
+  Realm-Anbindung V1 (Eintrag 36: erste Events + eine freigegebene Aktion),
   Protokoll-/i18n-Module, Voice (vorgesehen), Telemetrie (Konzept).
 
-Suite-Maßstab: Realm offline **1200/1200** grün (Stand Eintrag 35).
+Suite-Maßstab: Realm offline **1210/1210** grün (Stand Eintrag 36).
 
 ## 2. Was fehlt (Lückenkarte aus den Dokus)
 
@@ -57,7 +58,7 @@ Suite-Maßstab: Realm offline **1200/1200** grün (Stand Eintrag 35).
 | L6 | ~~Quest-Kette ganz zumachen~~ — **umgesetzt** (Eintrag 33, 16.12.): Regeln in `Quest-System.md` §27.29. COLLECT/DELIVER als Lebendprüfung gegen den Inventarzustand, TALK-Credit binär an allen validierten Dialogpfaden, Itembelohnungen `rewards.items` im Loader und im Durable-Abschlussauftrag (Deliver-Entnahme, `handed_in`-Abtreten, Kapazitätsgate) — **ohne Migration, ohne Seeds** (Belohnungen sind Content). 18e dynamische/Gruppen-/Gildenquests bleibt bewusst Nur-Konzept (kein Code, keine Regel erfunden) | `Projekt-Status.md` 18 | ✓ |
 | L7 | ~~Mail-System: Integration teilweise verifiziert, Freigabe ausstehend~~ — **umgesetzt** (Eintrag 35, 16.12.): Die 18g-Konvergenzlücke ist real und geschlossen: Mail-Claim-Bestellungen dürfen von normaler Persistenz nicht mehr überholt werden (dritter Abhängigkeitsschutz analog Trade/Quest), tragen Charakter + beide Revisionen im Dateinamen, und ein gelöster Quarantänefall wird beim Beitritt bei `database_revision >= target` archiviert — der deterministische Commit-ID wird damit für genau einen konvergierenden Neuversuch frei (Regeln: `Player_Persistenz.md` §43; `Coordinator.md` §23-Pointer). Suite **1200/1200** (4 neue Drain-Tests). Offen bleiben bewusst: `insert_refund_mail`-Verdrahtung gehört zur Crafting-Umsetzung (serverseitiges Crafting-System existiert nicht — kein erfundener Datenpfad) und der Pi-Sehtest als Nutzerabnahme | `Projekt-Status.md` 18g/35 | ✓ |
 | L8 | ~~Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad~~ — **umgesetzt** (Eintrag 34, 16.12.): Die Serverseite war mit 15e bereits vollständig eingebaut und geprüft (Commit über `persist::commit_validated_trade`, Inventar-Folgestand an beide Parteien, 18 Modul- + 4 Dispatch-Tests) — die Lücke lag im aktuellen Testscene: neues Panel `testclient/tc_trade.gd` + Verdrahtung in `tc_main.gd` (Kontextmenü „Handel", C2S 21/Absichten, S2C 22/Events, `pending` ≠ Erfolg, Inventar über bestehenden S2C-23-Push) + `selected_for_trade()` in `tc_inventory.gd` + i18n `tc_tr_*`. Kein Server-Code, keine Protokolländerung, keine Migration; Headless 33/33. Live-Zweiverbindungsabnahme bleibt L14 | `Projekt-Status.md` 15d/15e | ✓ |
-| L9 | Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript | `Lua-Scripting-System.md` | L |
+| L9 | ~~Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript~~ — **umgesetzt** (Eintrag 36, 16.12.): Realm-Anbindung V1 nach `Lua-Scripting-System.md` §24 — eigener Service-Thread „andora-lua" mit Worker-Pool hinter begrenzten Kanälen (Realm wartet **nie** auf Lua, führt Lua **nie** unter dem World-Lock aus), erste Events aus realer produktiver Quelle (`quest_accepted` an der dauerhaften Annahme, `quest_completed` am COMMIT des Abschlusses; beide `Droppable`), Request-Ausführung über **geschlossene Freigabeliste** (einzige ausgeführte Aktion `notice` = Systemzeile an den Spieler des Eventkontexts, keine Protokolländerung, keine Migration), Handler-Auflösung auch als Environment-Funktion → eine Datei trägt Definition **und** Verhalten; `content/quests/tc_q_*.lua` sind die ersten versionierten Content-Skripte. Suite **1210/1210**. Offen bleiben bewusst: `npc_killed` (Kill-Kredit liegt in `combat_tick` unter World-Lock), Watchdog/Telemetrie (Stufen 4/5), Hot-Reload, weitere Domänen, Pi-Sehtest als Nutzerabnahme | `Lua-Scripting-System.md` | ✓ |
 | L10 | Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte | `Projekt-Status.md` 11 | M |
 | L11 | Weltinhalte: Türme/Zinnen/Torhaus, Biome-Sections + prozedurale Kartengeneratoren (Flüsse, Seen, Küsten), Höhlen, Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 E–G | M je Schritt |
 | L12 | Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol — Bindeglied zwischen Tilefabrik und echtem Client | `Tilefabrik.md` §7 H, `Architektur.md` | M |
@@ -95,8 +96,10 @@ Content-Betrieb), L7 Mail-Freigabe (**✓ umgesetzt 16.12.**, Eintrag 35 —
 Claim-Drain-Konvergenz geschlossen: Aufhol-Sperre, Attribution, Selbstheilung;
 Regeln in `Player_Persistenz.md` §43), L8 Handels-Vollzug (**✓ umgesetzt 16.12.**,
 Eintrag 34 — Serverseite war fertig; End-to-End-Pfad im Teststand geschlossen,
-Regeln in `Handelssystem.md` §16), dann L9 Lua
-(erste echte Content-Skripte ersetzen Seed-Tabellen) und L10 i18n.
+Regeln in `Handelssystem.md` §16), L9 Lua-Realm-Anbindung (**✓ umgesetzt 16.12.**,
+Eintrag 36 — Kaskade läuft im Realm, erste Events aus realer Quelle, `notice` als
+einzige freigegebene Aktion; `content/quests/` sind jetzt versionierte
+Content-Skripte), dann L10 i18n.
 
 **Phase 3 — Welt bauen (Tilefabrik → Server).** L11 Türme/Tore und Biome-Sections +
 prozedurale Kartengeneratoren, L12 Übergabe (Seed ins Protocol), dann Höhlen und

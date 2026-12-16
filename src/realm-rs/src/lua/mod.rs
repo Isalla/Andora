@@ -39,4 +39,5 @@ pub mod queue;
 pub mod runtime;
 pub mod sandbox;
 pub mod script;
+pub mod service;
 pub mod worker;

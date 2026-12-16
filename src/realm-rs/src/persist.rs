@@ -1486,6 +1486,14 @@ pub(crate) async fn apply_quest_completion_to_db(
     tx.commit()
         .await
         .map_err(|e| format!("quest completion commit: {e}"))?;
+    // Content-Event (docs/Lua-Scripting-System.md §24.2): der Abschluss ist
+    // durable angewendet (COMMIT entgegengenommen). `notify` ist ein try_send —
+    // der Drain wartet nie auf Lua; ohne gestartete Kaskade No-Op.
+    crate::lua::service::notify_quest_event(
+        crate::lua::service::EVENT_QUEST_COMPLETED,
+        &artifact.character_id,
+        &artifact.quest_id,
+    );
     Ok(QuestCompletionApply::Applied)
 }
 
