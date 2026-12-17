@@ -195,6 +195,33 @@ Abnahme vor Einlagerung, nichts lädt/delivers den Baukasten ohne Freigabe.
       (Mauer zwei Stockwerke, Türme drei) — Seitenvergleich mit
       `vorschau_bauwerke.png`.
 
+### M — Karten-Generatoren Schritt F (Nr. 41, Tilefabrik-Iteration 10, 17.12.2026)
+
+Dateien: `vorschau_generatoren.png` im Auftragsverzeichnis
+`.tmp/pimmo/tilefabrik/` (Biome-Regeln in `tools/tilefabrik/specs/andora.toml`,
+`[biom.*]`) — Abnahme vor jeder Server-Seite; Übergabe `(biom, seed, art)`
+ins Protocol ist Schritt H (= L12), es existiert noch kein Generator-Code
+im Realm.
+
+* [ ] Gesamtblatt: alle vier Karten wirken wie ein Satz im Stil des Bestands
+      (Cel-Shading-Böden, weiche Blenden, Schaumring am Wasser); kein neues
+      KI-Bild, kein Kachel-artefakt an den Kartenrändern.
+* [ ] Flusstal: der Lauf liest sich als **Fluss** (1–2 Kachel breites Bett,
+      sandige Uferstreifen, Quellsee oben), nicht als See; Mäander und Breite
+      wechseln, das Bett reißt nicht ab und klebt nicht an der Kartengrenze.
+* [ ] Seen: mehrere Seen unterschiedlicher Größe, Ufer überall weich (Sandring),
+      keine Treppel-Kanten; grünes Band (Erde-Hochland) sparsam, nicht fleckig.
+* [ ] Küste: Küstenlinie läuft über die ganze Karte, Strandstreifen durchgehend,
+      Meer wirkt wie Meer (nicht wie Überflutung); ein Binnensee im Binnenland
+      ist erwünscht, darf die Küstenlinie aber nicht zerschneiden.
+* [ ] Wüsten-Feld (gleiches Seed 11 wie das Seen-Feld): gleiches Relief, weniger Wasser,
+      Sand statt Gras — „neues Biome = ein Spec-Abschnitt" sichtbar belegt.
+* [ ] Deko: Bäume stehen auf Flachland, nicht im Wasser, Proportionen wie in
+      `vorschau_karte.png` (Endgrößen der Spec).
+* [ ] Bewertungsfrage an den Nutzer: reicht die Zerlegung **Biome × Bauart**
+      (Server sendet später nur `(biom, seed, art)`), oder sollen weitere
+      Bauarten dazu (Bergkamm mit Klippen/Wasserfall, Wiesenbach, Flussmündung)?
+
 ---
 
 ## 3. Vorbedingungen, die erst entschieden sein müssen

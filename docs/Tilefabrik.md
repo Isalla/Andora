@@ -7,7 +7,10 @@ Gebaeude-Baukasten §6 (Wand/Dach/Moebel als Einzelteile, Haus-Demo
 `vorschau_haus.png`), Ufer als weiche Rang-Blendung, Karte mit organischen
 Feldformen. Iteration 9 (17.12., Schritt E — Burg): Turm/Zinne/Tor als
 neue Bauteil-Arten aus demselben Material-Vorrat (kein neues KI-Bild),
-Montage-Demo `vorschau_burg.png`.**
+Montage-Demo `vorschau_burg.png`. Iteration 10 (17.12., Schritt F —
+Karten): Biome-Abschnitte in der Spec + prozedurale Generatoren für
+Flüsse, Seen und Küsten (Seed ⇒ Karte, kein neues KI-Bild), Demo
+`vorschau_generatoren.png`.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -363,8 +366,9 @@ da müssen die häuser entsprechend aussehen und mit brücken verbunden
 werden kleine hütten räume im baum stil und wir haben ein Volk das aus
 Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) **Turm/Zinne/Tor**
 (umgesetzt, Iteration 9 — Burg-Baukasten, Detail unten), F)
-Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
-Küstenlinien), G) Höhlen-Generator, H) Übergabe an Server/Client (Seed
+~~Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
+Küstenlinien)~~ (umgesetzt, Iteration 10 — Detail unten), G) Höhlen-Generator,
+H) Übergabe an Server/Client (Seed
 statt Assetliste im Protocol — eigener Auftrag).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
@@ -461,6 +465,53 @@ kein einziges neues KI-Bild (Prinzip §7: Abwechslung aus der Montage).
   2 St., Zinnenkranz ohne Dach) und das Torhaus mit Dachbrücke.
   Protokoll/Server bleiben unberührt: Die Übergabe `(set, seed,
   position)` ist Schritt H (= L12).
+
+Schritt F im Detail (Biome + Kartengeneratoren, Iteration 10, 17.12. — M2):
+Karten entstehen **prozedural aus einem Seed**; die KI liefert weiterhin nur
+Materialien (§2) — kein einziges neues KI-Bild, keine neue Kachelart.
+
+* **Biome-Sections in der Spec** (`[biom.andora]`, `[biom.steppe]`,
+  `[biom.wueste]`, `[biom.sumpf]`): jedes Biome ist **ein TOML-Abschnitt,
+  kein Code** — `materialien` (Flachland → Hochland, nur vorhandene
+  Boden-Materialien), `wasser`/`strand` (Wasser- und Ufermaterial, `strand`
+  darf leer sein), `pegel` (Höhe, unter der Wasser steht = Gewässerdichte),
+  `strand_breite`, Rausch-Parameter `skala`/`oktaven`/`kurve` (Wabbel-
+  Parameter der Feldformen, §7 Punkt 4) und `deko` (Sprite-Schlüssel wie
+  `flora.eiche`, die auf dem Flachland-Material streuen). Neue Biome mit
+  vorhandenem Material = ein Abschnitt; neues Material = eine `[boden.*]`-
+  Zeile (§5-Mechanik unverändert).
+* **Höhenfeld-Generator** `karten_generator(seed, biom, art, …)` ->
+  Feldkarte `(x, y) -> material`: deterministischer Wert-Rausch-`fbm`
+  (Gitter + Smoothstep, vier Oktaven, Seed zerlegt sich in unabhängige
+  Teilströme) als Relief; die drei **Bauarten** setzen das Wasser:
+  `seen` = Relief unter `pegel` läuft voll (Seen unterschiedlicher Größen),
+  `kueste` = Relief kippt mit der Ost-West-Neigung, die Küstenlinie
+  rauscht aus dem Rauschen, plus Binnensee, `fluss` = gewundenes Flussband
+  (Integrationslauf mit Rausch-Lenkung, Breite rauscht, Quellsee am Lauf-
+  anfang) durchs Relief. Danach überall dieselbe Land-Regel: **Strand-Ring**
+  (alle Landkacheln innerhalb `strand_breite` am Wasser werden `strand`) und
+  Materialband nach Höhe — flachlandbetont verschoben (Höhe hoch 2,4, Hochland
+  bleibt selten). Bänder nutzen nur **flachentaugliche** Materialien: Klippen-
+  risse wie `fels` sind von oben falsch, ein Berg-Biome bekommt dafür erst
+  eine eigene `[boden.*]`-Zeile (neues Material, kein Code). Die Blenden müssen nichts Neues: Ufer, Flussufer
+  und Dünenkante entstehen durch die bestehende Rang-Blendung (Wasser
+  schäumt, Sand rückt weich ein), Kanten- und Eckkacheln greifen wie gehabt.
+* **Vorhandene Mal-Mechanik wird geteilt**: der Fliesen-Maler aus
+  `vorschau_karte` ist als `kacheln_malen(canvas, feld, tiles, qf, pos)`
+  ausgegliedert; Handmuster-Karte und Generator-Karten malen **denselben
+  Code** — die Generator-Vorschau beweist damit zugleich, dass die Kacheln
+  eine generierte Welt bauen. Deko-Sprites stehen per Seed-Zufall auf dem
+  Flachland-Material (Endgröße aus der Spec, Malreihenfolge nach Iso-Tiefe).
+* **Montage-Demo `vorschau_generatoren.png`** (vier Karten, je 12×10
+  Kacheln): Andora-Flusstal (Seed 7), Andora-Seen (Seed 11), Andora-Küste
+  (Seed 5) und — Selbes Seed 11, anderes Biome — Wüsten-Seen: gleiches
+  Relief, weniger Wasser (niedriger `pegel`), Sand statt Gras; das zeigt
+  Biome × Generator als **unabhängige Achsen**. Gleiches Seed ⇒ bitgleich
+  dieselbe Karte (Server sendet später nur `(biom, seed, art)` — Schritt H).
+* **Grenze:** Die Generatoren laufen im Werkzeug und beweisen die Kacheln;
+  der Server-Generator (Abschnitte, Übergabe ins Protocol) und die Höhlen
+  bleiben Schritt G/H. Die Handmuster-Demo `vorschau_karte.png` bleibt
+  unverändert erhalten (Abnahme-Punkt K referenziert sie).
 
 ## 8. Lieferstand
 

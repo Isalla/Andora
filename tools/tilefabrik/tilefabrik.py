@@ -94,7 +94,25 @@ def load_spec(path):
                 "block": [int(v) for v in e["block"]] if e.get("block") else None,
                 "end_hoehe": int(e["end_hoehe"]) if e.get("end_hoehe") else None,
             }
-    return server, jobs
+    # Biome (§7 Schritt F): Paletten + Regeln, keine KI-Jobs — eigener Zweig
+    bioms = OrderedDict()
+    for name, e in (raw.get("biom") or {}).items():
+        if not e.get("materialien"):
+            raise SystemExit(f"Spec: biom.{name} hat keine materialien")
+        bioms["biom." + name] = {
+            "name": name,
+            "materialien": list(e["materialien"]),      # Flachland -> Hochland
+            "wasser": e.get("wasser", "wasser"),
+            "strand": e.get("strand", ""),
+            "pegel": float(e.get("pegel", 0.42)),       # Gewaesserdichte
+            "strand_breite": int(e.get("strand_breite", 1)),
+            "skala": float(e.get("skala", 7.0)),        # Wabbel-Parameter
+            "oktaven": int(e.get("oktaven", 4)),        # des Feldforms
+            "kurve": float(e.get("kurve", 1.0)),        # Flussmaender-Ausschlag
+            "deko": list(e.get("deko", [])),            # Sprite-Schluessel
+            "deko_dichte": float(e.get("deko_dichte", 0.12)),
+        }
+    return server, jobs, bioms
 
 
 def round_dim(v):
@@ -333,6 +351,53 @@ def smooth(e):
 
 def seed_von(text):
     return int(hashlib.sha256(text.encode()).hexdigest()[:8], 16)
+
+
+# ── Karten-Rauschen (§7 Schritt F) ──────────────────────────────────────────
+# Deterministischer Wert-Rausch: Gitterzufall + Smoothstep-Zwischenwerte.
+# Gleiche Seed => bitgleiches Feld (Server kann spaeter nur (biom, seed, art)
+# senden — Schritt H). Kein globaler Zufallsstrom, alles aus der Seed.
+
+def _hash1(i, s):
+    v = np.sin(i * 127.1 + s * 311.7) * 43758.5453
+    return v - np.floor(v)
+
+
+def _hash2(ix, iy, s):
+    v = np.sin(ix * 127.1 + iy * 311.7 + s * 74.7) * 43758.5453
+    return v - np.floor(v)
+
+
+def rausch_1d(y0, y1, s, skala=3.0):
+    """Glaettes 1D-Rauschen 0..1 ueber ganze Zahlen y0..y1 (Maender, Breite)."""
+    g = np.arange(y0, y1 + 1, dtype=np.float64) / skala
+    i0 = np.floor(g).astype(np.int64)
+    f = smooth(g - i0)
+    return _hash1(i0, s) * (1 - f) + _hash1(i0 + 1, s) * f
+
+
+def fbm_feld(x0, x1, y0, y1, s, skala=7.0, oktaven=4):
+    """Relief-Feld 0..1, Form (y, x): Wert-Rausch ueberlagert (fBm), kontrast-
+    gespreizt. Zeilen = y von y0..y1, Spalten = x von x0..x1 (Kachelmitte)."""
+    xs = np.arange(x0, x1 + 1, dtype=np.float64) + 0.5
+    ys = np.arange(y0, y1 + 1, dtype=np.float64) + 0.5
+    X, Y = np.meshgrid(xs, ys)
+    h = np.zeros_like(X)
+    amp, tot = 0.5, 0.0
+    for o in range(oktaven):
+        sc = skala / (2.0 ** o)
+        gx, gy = X / sc + s * 13.7, Y / sc - s * 7.3
+        ix, iy = np.floor(gx), np.floor(gy)
+        u, v = smooth(gx - ix), smooth(gy - iy)
+        a = _hash2(ix, iy, s * 100 + o)
+        b = _hash2(ix + 1, iy, s * 100 + o)
+        c = _hash2(ix, iy + 1, s * 100 + o)
+        d = _hash2(ix + 1, iy + 1, s * 100 + o)
+        h += amp * (a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v)
+        tot += amp
+        amp *= 0.5
+    h = (h - h.min()) / max(1e-6, h.max() - h.min())
+    return h
 
 
 def edge_d(edge, xn, yn):
@@ -1454,6 +1519,137 @@ def vorschau_sprites(sprites, jobs, path):
     print(f"OK  {path} ({len(sprites)} Sprites)", flush=True)
 
 
+def karten_generator(seed, biom, art, X0, X1, Y0, Y1):
+    """Feldkarte (x, y) -> Boden-Material aus Seed + Biome + Bauart
+    (Doku §7 Schritt F): Heightfield aus Wert-Rausch, Wasser je Bauart
+    ('fluss' | 'seen' | 'kueste'), danach ueberall Strand-Ring am Wasser
+    und Materialband nach Hoehe. Deterministisch; die Blendung uebernimmt
+    kacheln_malen()."""
+    h = fbm_feld(X0, X1, Y0, Y1, seed, biom["skala"], biom["oktaven"])
+    pegel = biom["pegel"]
+    ys = np.arange(Y0, Y1 + 1)
+    wasser = np.zeros(h.shape, bool)
+    if art == "seen":
+        wasser = h < pegel
+    elif art == "kueste":
+        xs = np.arange(X0, X1 + 1, dtype=np.float64)
+        g = (xs - X0) / max(1, X1 - X0)                  # 0 West .. 1 Ost
+        kant = 0.55 + 0.30 * (rausch_1d(Y0, Y1, seed + 91, 4.0) - 0.5) * 2
+        wasser = g[None, :] > kant[:, None]              # Meer im Osten
+        wasser |= h < pegel * 0.55                       # Binnenseen
+    elif art == "fluss":
+        n = Y1 - Y0 + 1
+        lenk = (rausch_1d(Y0, Y1, seed + 13, 2.2) - 0.5) * 2.2 * biom["kurve"]
+        cx = 0.5 * (X0 + X1) - 0.16 * (X1 - X0) + \
+            (X1 - X0) * 0.2 * (rausch_1d(Y0, Y0, seed + 17)[0] - 0.5)
+        Mitte = np.empty(n)
+        lo, hi = X0 + 1.0, X1 - 1.0
+        for i in range(n):
+            cx = cx + 0.25 + 0.85 * np.sin(lenk[i])
+            if cx < lo:
+                cx = 2 * lo - cx          # an der Karte spiegeln, nicht kleben
+            elif cx > hi:
+                cx = 2 * hi - cx
+            Mitte[i] = cx
+        b = 0.45 + 0.55 * rausch_1d(Y0, Y1, seed + 29, 2.5)
+        xs = np.arange(X0, X1 + 1, dtype=np.float64) + 0.5
+        wasser = np.abs(xs[None, :] - Mitte[:, None]) <= b[:, None]
+        qu = (Mitte[0], Y0 + 0.5)                         # Quellsee am Laufanfang
+        xx, yy = np.meshgrid(xs - qu[0], ys + 0.5 - qu[1])
+        rw = np.hypot(xx / 1.6, yy / 1.15)
+        w = 1 + 0.12 * np.sin(2 * np.arctan2(yy, xx) + seed)
+        wasser |= rw < w
+    else:
+        raise SystemExit(f"karten_generator: unbekannte bauart {art!r}")
+    mats = biom["materialien"]
+    stieg = np.clip((h - pegel) / max(1e-6, 1.0 - pegel), 0.0, 1.0) ** 2.4
+    feld = {}
+    for iy, y in enumerate(range(Y0, Y1 + 1)):
+        for ix, x in enumerate(range(X0, X1 + 1)):
+            if wasser[iy, ix]:
+                feld[(x, y)] = biom["wasser"]
+            else:
+                feld[(x, y)] = mats[min(len(mats) - 1, int(stieg[iy, ix] * len(mats)))]
+    strand = biom["strand"]                               # Ufer ueberall:
+    if strand:                                            # Landring am Wasser
+        grenz = {c for c, m in feld.items() if m == biom["wasser"]}
+        for _ in range(max(1, biom["strand_breite"])):
+            neu = set()
+            for (ux, uy) in grenz:
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    c = (ux + dx, uy + dy)
+                    if c in feld and feld[c] not in (biom["wasser"], strand):
+                        feld[c] = strand
+                        neu.add(c)
+            grenz = neu
+    return feld
+
+
+def kacheln_malen(canvas, feld, tiles, qf, pos):
+    """Fliesen-Maler (aus vorschau_karte ausgegliedert, Doku §7 Schritt F):
+    malt ein Feld (x, y) -> material mit der Rang-Blendung (Ufer, Sieblinien,
+    Wasser-Schaum) fugenlos auf den Canvas. Handmuster- und Generator-Karten
+    nutzen denselben Code."""
+    kante = {"min_v": (0, -1), "max_v": (0, 1), "min_u": (-1, 0), "max_u": (1, 0)}
+    ecke = {"nw": (-1, -1), "ne": (1, -1), "sw": (-1, 1), "se": (1, 1)}
+    # Ufer-Regel: das rangniedrigere Material bleibt rein, der ranghoehere
+    # Nachbar blendet weich in die Kachel ein — Uebergaende schliessen per
+    # Konstruktion fugenlos und ohne Treppel-Fallback.
+    RANG = {"wasser": 0, "sand": 1, "erde": 2, "dielen": 2, "fels": 3,
+            "platten": 3, "gras": 4}
+    PUNKT = {"nw": ("min_u", "min_v"), "ne": ("min_v", "max_u"),
+             "sw": ("min_u", "max_v"), "se": ("max_u", "max_v")}
+    SPITZE = {"nw": (0.5, 0.0), "ne": (1.0, 0.5), "sw": (0.0, 0.5), "se": (0.5, 1.0)}
+
+    def tiefer(nm, m):
+        return RANG.get(nm, 9) < RANG.get(m, 9)
+
+    def tile_fuer(x, y):
+        m = feld.get((x, y))
+        if m is None:
+            return None
+        ein, eck = [], []
+        for d, (dx, dy) in kante.items():
+            nm = feld.get((x + dx, y + dy))
+            if nm and nm != m and tiefer(nm, m):
+                ein.append((d, nm))
+        for c, (dx, dy) in ecke.items():
+            nm = feld.get((x + dx, y + dy))
+            if not nm or nm == m or not tiefer(nm, m):
+                continue
+            if any(feld.get((x + kante[s][0], y + kante[s][1])) == nm for s in PUNKT[c]):
+                continue                     # Seitenband rundet diese Ecke schon
+            eck.append((c, nm))
+        if not ein and not eck:
+            return tiles.get(m)
+        c = np.asarray(qf[m]).astype(np.float32).copy()
+        for d, nm in ein:
+            c = band_feld(c, qf[nm], d, seed_von(f"{x}:{y}:{d}:{nm}"),
+                          ink=FOAM if nm == "wasser" else None)
+        h, w = c.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        for cc, nm in eck:
+            cxk, cyk = SPITZE[cc]
+            xn, yn = xx / w, yy / h
+            ang = np.arctan2(yn - cyk, xn - cxk)
+            r = np.hypot(xn - cxk, (yn - cyk) / 0.62)
+            p1 = np.random.default_rng(seed_von(f"{x}:{y}:{cc}:{nm}")).uniform(0, 6.283)
+            r0 = 0.40 + 0.07 * np.sin(3 * ang + p1) + 0.035 * np.sin(7 * ang - p1)
+            ms = smooth((r0 - r) / 0.20 + 0.5)[..., None]
+            c = c * (1 - ms) + np.asarray(qf[nm]).astype(np.float32) * ms
+            if nm == "wasser":
+                line = np.exp(-((r - r0) / 0.010) ** 2)[..., None] * 0.55
+                c = c * (1 - line) + line * np.array(FOAM, np.float32)
+        return finish_q(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8), "RGB"))
+
+    for (x, y) in feld:
+        t = tile_fuer(x, y)
+        if t is None:
+            continue
+        px, py = pos(x, y)
+        canvas.alpha_composite(t, (int(px), int(py)))
+
+
 def vorschau_karte(tiles, qf, sprites, jobs, path, figuren=()):
     """Demo-Karte: Beweis, dass die Kacheln fugenlos eine Welt bauen + Einbauten."""
     X0, X1, Y0, Y1 = -12, 12, -10, 10
@@ -1493,63 +1689,7 @@ def vorschau_karte(tiles, qf, sprites, jobs, path, figuren=()):
             if rw < wob(aw, 102):
                 m = "wasser"                                 # Teich
             feld[(x, y)] = m
-    kante = {"min_v": (0, -1), "max_v": (0, 1), "min_u": (-1, 0), "max_u": (1, 0)}
-    ecke = {"nw": (-1, -1), "ne": (1, -1), "sw": (-1, 1), "se": (1, 1)}
-    # Ufer-Regel: das rangniedrigere Material bleibt rein, der ranghoehere
-    # Nachbar blendet weich in die Kachel ein — Uebergaende schliessen per
-    # Konstruktion fugenlos und ohne Treppel-Fallback.
-    RANG = {"wasser": 0, "sand": 1, "erde": 2, "dielen": 2, "fels": 3,
-            "platten": 3, "gras": 4}
-    PUNKT = {"nw": ("min_u", "min_v"), "ne": ("min_v", "max_u"),
-             "sw": ("min_u", "max_v"), "se": ("max_u", "max_v")}
-    SPITZE = {"nw": (0.5, 0.0), "ne": (1.0, 0.5), "sw": (0.0, 0.5), "se": (0.5, 1.0)}
-
-    def tiefer(nm, m):
-        return RANG.get(nm, 9) < RANG.get(m, 9)
-
-    def tile_fuer(x, y):
-        m = feld[(x, y)]
-        ein, eck = [], []
-        for d, (dx, dy) in kante.items():
-            nm = feld.get((x + dx, y + dy))
-            if nm and nm != m and tiefer(nm, m):
-                ein.append((d, nm))
-        for c, (dx, dy) in ecke.items():
-            nm = feld.get((x + dx, y + dy))
-            if not nm or nm == m or not tiefer(nm, m):
-                continue
-            if any(feld.get((x + kante[s][0], y + kante[s][1])) == nm for s in PUNKT[c]):
-                continue                     # Seitenband rundet diese Ecke schon
-            eck.append((c, nm))
-        if not ein and not eck:
-            return tiles.get(m)
-        c = np.asarray(qf[m]).astype(np.float32).copy()
-        for d, nm in ein:
-            c = band_feld(c, qf[nm], d, seed_von(f"{x}:{y}:{d}:{nm}"),
-                          ink=FOAM if nm == "wasser" else None)
-        h, w = c.shape[:2]
-        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        for cc, nm in eck:
-            cxk, cyk = SPITZE[cc]
-            xn, yn = xx / w, yy / h
-            ang = np.arctan2(yn - cyk, xn - cxk)
-            r = np.hypot(xn - cxk, (yn - cyk) / 0.62)
-            p1 = np.random.default_rng(seed_von(f"{x}:{y}:{cc}:{nm}")).uniform(0, 6.283)
-            r0 = 0.40 + 0.07 * np.sin(3 * ang + p1) + 0.035 * np.sin(7 * ang - p1)
-            ms = smooth((r0 - r) / 0.20 + 0.5)[..., None]
-            c = c * (1 - ms) + np.asarray(qf[nm]).astype(np.float32) * ms
-            if nm == "wasser":
-                line = np.exp(-((r - r0) / 0.010) ** 2)[..., None] * 0.55
-                c = c * (1 - line) + line * np.array(FOAM, np.float32)
-        return finish_q(Image.fromarray(np.clip(c, 0, 255).astype(np.uint8), "RGB"))
-
-    for sy in range(Y0, Y1 + 1):
-        for sx in range(X0, X1 + 1):
-            t = tile_fuer(sx, sy)
-            if t is None:
-                continue
-            px, py = pos(sx, sy)
-            canvas.alpha_composite(t, (int(px), int(py)))
+    kacheln_malen(canvas, feld, tiles, qf, pos)
     # Einbauten (Painter: sortiert nach sx+sy), Anker unten-Mitte auf Kachelmittelpunkt
     einbauten = []
     for key, sp in sprites.items():
@@ -1588,6 +1728,64 @@ def vorschau_karte(tiles, qf, sprites, jobs, path, figuren=()):
     bg.alpha_composite(canvas)
     bg.convert("RGB").save(path)
     print(f"OK  {path} ({canvas.size})", flush=True)
+
+
+def vorschau_generatoren(tiles, qf, sprites, jobs, bioms, path):
+    """Pruefblatt (Doku §7 Schritt F): prozedurale Karten aus Biome x Bauart x
+    Seed — Fluesse, Seen und Kuesten entstehen allein aus dem Seed; gleiche
+    Seed mit anderem Biome zeigt dieselbe Reliefmulde in anderer Palette."""
+    X0, X1, Y0, Y1 = -6, 5, -5, 4                 # 12×10 Kacheln je Karte
+    SP = (X1 - X0 + Y1 - Y0)
+    CW, CH = SP * 32 + TW, SP * 16 + TH + 240
+
+    def pos(sx, sy):
+        return ((sx - X0) * 32 - (sy - Y0) * 32 + (Y1 - Y0) * 32,
+                (sx + sy - X0 - Y0) * 16 + 200)
+
+    plane = []
+    for biom, art, seed, titel in (
+            ("biom.andora", "fluss", 7, "Andora · Flusstal (seed 7)"),
+            ("biom.andora", "seen", 11, "Andora · Seen (seed 11)"),
+            ("biom.andora", "kueste", 5, "Andora · Kueste (seed 5)"),
+            ("biom.wueste", "seen", 11, "Wueste · Seen (seed 11 — gleiches Relief, anderer Pegel)")):
+        b = bioms.get(biom)
+        if b is None or b["wasser"] not in tiles or b["materialien"][0] not in tiles:
+            continue
+        feld = karten_generator(seed, b, art, X0, X1, Y0, Y1)
+        a = Image.new("RGBA", (CW, CH + 24), (0, 0, 0, 0))
+        kacheln_malen(a, feld, tiles, qf, pos)
+        deko = [k for k in b["deko"] if k in sprites]
+        flach = b["materialien"][0]
+        if deko:
+            rng = np.random.default_rng(seed_von(f"karte:{seed}:{biom}"))
+            placed = []
+            for (sx, sy), m in sorted(feld.items()):
+                if m != flach or rng.random() >= b["deko_dichte"]:
+                    continue
+                key = deko[int(rng.integers(len(deko)))]
+                sp = sprites[key]
+                bb = sp.split()[3].getbbox()
+                if bb:
+                    sp = sp.crop(bb)
+                j = jobs[key]
+                hh = j.get("end_hoehe") or spritehoehe(j)
+                sc = hh / sp.height
+                t = sp.resize((max(1, round(sp.width * sc)), hh), Image.LANCZOS)
+                px, py = pos(sx, sy)
+                placed.append((sx + sy, int(px) + 32 - t.width // 2,
+                               int(py) + TH - t.height + 4, t))
+            for _, px, py, cell in sorted(placed):
+                a.alpha_composite(cell, (px, py))
+        ImageDraw.Draw(a).text((8, CH + 2), titel, font=font(14), fill=(70, 54, 40, 255))
+        plane.append(a)
+    if not plane:
+        return
+    pw, ph = CW, CH + 24
+    sheet = Image.new("RGBA", (2 * pw + 34, 2 * ph + 34), (*PARCH, 255))
+    for i, a in enumerate(plane):
+        sheet.alpha_composite(a, (12 + (i % 2) * (pw + 10), 12 + (i // 2) * (ph + 10)))
+    sheet.convert("RGB").save(path)
+    print(f"OK  {path} (Generatoren)", flush=True)
 
 
 def vorschau_icons(icons, path):
@@ -2158,7 +2356,7 @@ def main():
     a = ap.parse_args()
     modus = ("queue" if a.queue else "build" if a.build else "all")
 
-    server, jobs = load_spec(a.spec)
+    server, jobs, bioms = load_spec(a.spec)
     if a.only:
         want = {s.strip() for s in a.only.split(",") if s.strip()}
         fehlende = want - set(jobs)
@@ -2236,6 +2434,9 @@ def main():
         vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs,
                       os.path.join(a.out, "vorschau_haus.png"))
     vorschau_kulturen(sprites, tiles, jobs, os.path.join(a.out, "vorschau_kulturen.png"))
+    if tiles and bioms:
+        vorschau_generatoren(tiles, qf, sprites or {}, jobs, bioms,
+                             os.path.join(a.out, "vorschau_generatoren.png"))
     print("TILEFABRIK_FERTIG", flush=True)
     sys.exit(0 if ok else 2)
 

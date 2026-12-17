@@ -47,6 +47,56 @@ uebergaenge = []
 prompt      = "grey stone flagstone pavement, large square slabs with thin mortar gaps"
 uebergaenge = []
 
+# ── Biome (§7 Schritt F): Paletten + Regeln aus vorhandenem Bodenmaterial, ──
+# ── kein KI-Bild. Neues Biome = ein Abschnitt; Materialband Flachland→Hochland.
+[biom.andora]
+materialien   = ["gras", "erde"]              # grüne Testkarte = Biome 1;
+wasser        = "wasser"                      # Hochland-Band: feste Trampel-
+strand        = "sand"                        # erde, Fels folgt als eigenes
+pegel         = 0.30                          # Berg-Material (neue [boden.*])
+strand_breite = 1
+skala         = 4.0                           # Wabbel-Parameter der Feldformen
+oktaven       = 4
+kurve         = 1.0                           # Flussmäander-Ausschlag
+deko          = ["flora.eiche", "flora.kiefer", "flora.birke"]
+deko_dichte   = 0.12
+
+[biom.steppe]
+materialien   = ["erde", "gras"]              # Gras-/Erdmischung, dürftiger
+wasser        = "wasser"
+strand        = ""                            # Ufer darf auch leer sein: Wasser
+pegel         = 0.28                          #   greift hart auf Erde/Gras
+strand_breite = 1
+skala         = 6.5
+oktaven       = 4
+kurve         = 0.8
+deko          = ["flora.kiefer"]
+deko_dichte   = 0.04
+
+[biom.wueste]
+materialien   = ["sand"]                      # Sand/Dünen; Oasen: niedriger
+wasser        = "wasser"                      # Pegel, seltenes Wasser
+strand        = "sand"
+pegel         = 0.24
+strand_breite = 2                             # breite Strandgänge wie Dünenfuß
+skala         = 8.5
+oktaven       = 3
+kurve         = 0.7
+deko          = []
+deko_dichte   = 0.0
+
+[biom.sumpf]
+materialien   = ["erde", "gras"]              # Morast: viel Wasser, Schlick=Erde,
+wasser        = "wasser"                      # Sumpfgras=Gras (eigene Materialien
+strand        = "erde"                        #   wären eine neue [boden.*]-Zeile)
+pegel         = 0.50
+strand_breite = 1
+skala         = 4.5
+oktaven       = 3
+kurve         = 1.4
+deko          = ["flora.birke"]
+deko_dichte   = 0.06
+
 # ── Baukasten-Teile (UO-Modell, Doku §6): KI liefert nur das Material, ──────
 # ── Wand-/Dach-Geometrie baut das Programm affin (2:1) ──────────────────────
 [bauteil.wand_fachwerk]
