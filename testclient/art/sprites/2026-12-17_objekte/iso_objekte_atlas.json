@@ -1,0 +1,177 @@
+{
+ "zelle": [
+  64,
+  32
+ ],
+ "anker": "unten-mitte-block",
+ "objekte": {
+  "taverne": {
+   "x": 0,
+   "y": 0,
+   "breite": 256,
+   "hoehe": 224,
+   "zellen": [
+    0,
+    0,
+    4,
+    7
+   ],
+   "zeichnung": [
+    229,
+    208
+   ],
+   "feld": [
+    3,
+    3
+   ],
+   "klasse": "gebaeude"
+  },
+  "cottage": {
+   "x": 256,
+   "y": 32,
+   "breite": 192,
+   "hoehe": 192,
+   "zellen": [
+    4,
+    1,
+    3,
+    6
+   ],
+   "zeichnung": [
+    161,
+    176
+   ],
+   "feld": [
+    3,
+    2
+   ],
+   "klasse": "gebaeude"
+  },
+  "eiche": {
+   "x": 448,
+   "y": 64,
+   "breite": 128,
+   "hoehe": 160,
+   "zellen": [
+    7,
+    2,
+    2,
+    5
+   ],
+   "zeichnung": [
+    108,
+    130
+   ],
+   "feld": [
+    1,
+    1
+   ],
+   "klasse": "flora"
+  },
+  "kiefer": {
+   "x": 576,
+   "y": 64,
+   "breite": 128,
+   "hoehe": 160,
+   "zellen": [
+    9,
+    2,
+    2,
+    5
+   ],
+   "zeichnung": [
+    74,
+    150
+   ],
+   "feld": [
+    1,
+    1
+   ],
+   "klasse": "flora"
+  },
+  "marktstand": {
+   "x": 704,
+   "y": 64,
+   "breite": 192,
+   "hoehe": 160,
+   "zellen": [
+    11,
+    2,
+    3,
+    5
+   ],
+   "zeichnung": [
+    151,
+    150
+   ],
+   "feld": [
+    3,
+    3
+   ],
+   "klasse": "gegenstand"
+  },
+  "birke": {
+   "x": 896,
+   "y": 96,
+   "breite": 64,
+   "hoehe": 128,
+   "zellen": [
+    14,
+    3,
+    1,
+    4
+   ],
+   "zeichnung": [
+    57,
+    120
+   ],
+   "feld": [
+    1,
+    1
+   ],
+   "klasse": "flora"
+  },
+  "brunnen": {
+   "x": 0,
+   "y": 224,
+   "breite": 128,
+   "hoehe": 128,
+   "zellen": [
+    0,
+    7,
+    2,
+    4
+   ],
+   "zeichnung": [
+    127,
+    120
+   ],
+   "feld": [
+    2,
+    2
+   ],
+   "klasse": "gegenstand"
+  },
+  "fass": {
+   "x": 128,
+   "y": 288,
+   "breite": 64,
+   "hoehe": 64,
+   "zellen": [
+    2,
+    9,
+    1,
+    2
+   ],
+   "zeichnung": [
+    43,
+    52
+   ],
+   "feld": [
+    1,
+    1
+   ],
+   "klasse": "gegenstand"
+  }
+ }
+}

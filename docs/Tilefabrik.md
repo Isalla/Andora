@@ -195,6 +195,18 @@ Schritte in `--build`:
 6. **Seam-Check** automatisch: je Material Differenzmaß linker-vs-rechter
    und ober-vs-unterer Rand (Nachbarfortsetzung) — Wert > Schwellwert =
    Warnung im Protokoll.
+7. **Objekt-Atlas in Endgroesse** (`objekt_atlas()`, Nutzer-Maß 17.12.): die
+   fertigen Sprite werden **einmal** auf ihre Spielgröße gebracht und liegen
+   danach als **ein 64×32-Kachelraster-Atlas** vor (`iso_objekte_atlas.png` +
+   `.json`-Manifest), damit die Proportionen auf der Karte stimmen und der
+   Client nicht nachskaliert. Maßstab ist die 28-px-Figur: je Motiv steht die
+   Zielhöhe als `end_hoehe` in der Spec (Faustregeln aus dem Nutzerbeispiel:
+   Fass = eine Kachel, Marktstand 3×3 Kacheln mittig mit NPC-Platz, Bäume
+   4–5, Häuser 6–7 Figurenhöhen). Der Atlas-Block (`cells`) wird aus Höhe +
+   Seitenverhältnis auf ganze Zellen aufgerundet, Inhalt unten-Mitte bundig
+   gesetzt; Überstand nach oben ist eigene Blockhöhe, der Grundriss `feld`
+   bleibt getrennt. Vorschau-Karten zeichnen die Endgroessen und stellen
+   `referenzfigur()` (28 px) daneben — so ist der Größenfehler sofort sichtbar.
 
 Ablieferung: Rohbestand und fertige Blätter bleiben bis zur Abnahme im
 Auftragsverzeichnis (`.tmp/pimmo/tilefabrik/…`); nach Freigabe wandern
@@ -434,6 +446,10 @@ Biome-Toolkit ohne neue Bauteil-Arten.
   (birke/cottage/taverne) und die Kontakt-Schlieren am fass ließ sie unangetastet
   — Nacharbeit außerhalb der Fabrik (GIMP-Fernsteuerung mit zusammenhängender
   Farbauswahl; gerichtete Farb-Kaskade von Luft aus; Protokoll im Liefer-README).
+  **Lieferform nach Nutzerkritik vom selben Tag (`Projekt-Status.md` Nr. 39):**
+  Endgroessen-Atlas `iso_objekte_atlas.png` (Raster 64×32, Manifest `.json`) —
+  Zielhöhen `end_hoehe` in der Spec, Grundriss marktstand auf 3×3 mit
+  NPC-Mitte gesetzt; die Einzel-PNGs bleiben Rohauflösung-Quellmaterial.
   Kein Client lädt die Sprites; Einstieg ist L12.
 * **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
   (`Abnahmen_und_Sichtests.md` Abschnitt K). Block 2 = Item-Icons 256×256

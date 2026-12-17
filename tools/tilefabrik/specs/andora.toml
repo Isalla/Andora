@@ -182,45 +182,55 @@ groesse = 30
 seed   = 704
 prompt = "one single fantasy oak tree, one strong trunk, round lush green leafy canopy standing alone on pure white, nothing but its own silhouette, no ground no grass no soil no paving no shadow ellipse, its lowest part cut off by the bottom border of the frame"
 feld   = [1, 1]
+end_hoehe = 130   # Atlas-Endgroesse (Nutzer 17.12.): ~4,5 Figuren (28px) hoch.
+                  # Krone ueberragt die Grundkachel — Iso-ueblich. Die Block-
+                  # groesse leitet die Fabrik aus Hoehe + Seitenverhaeltnis ab.
 
 [flora.kiefer]
 seed   = 704
 prompt = "one single pine conifer tree, full tree with trunk at bottom, tall layered dark green crown"
 feld   = [1, 1]
+end_hoehe = 150
 
 [flora.birke]
 seed   = 715
 prompt = "one single small birch tree, slim pale trunk, light yellow-green leafy crown"
 feld   = [1, 1]
+end_hoehe = 120
 
 # ── Gebaeude: Iso-Dreiviertel-Riss auf Weiss ─────────────────────────────────
 [gebaeude.cottage]
 seed   = 713
 prompt = "isolated single small cozy fantasy cottage house, steep brown thatched roof, warm beige plaster walls, wooden door, two small windows with flower boxes, chimney, the house alone on a plain white field, its lowest wall stones running out of the frame at the bottom edge"
 feld   = [3, 2]
+end_hoehe = 176   # 3x2-Haus: First ~6 Figuren hoch — Dorf-Maßstab, kein Turm
 
 [gebaeude.taverne]
 seed   = 703
 prompt = "one single two storey fantasy tavern house, dark red tile roof, timber framed cream walls, upper floor overhang, hanging sign board, several lattice windows standing alone on pure white, nothing but its own silhouette, no ground no grass no soil no paving no shadow ellipse, its lowest part cut off by the bottom border of the frame"
 feld   = [3, 3]
+end_hoehe = 208   # zweistöckig: ~7 Figuren, deutlich hoeher als das Cottage
 
 # ── Gegenstaende: Deko auf Weiss ─────────────────────────────────────────────
 [gegenstand.brunnen]
 seed   = 709
 prompt = "isolated single small stone well, mossy grey stone ring, tall wooden frame with arched shingle roof and rope bucket, the well alone on a plain white field, its lowest stones running out of the frame at the bottom edge close-up, the object fills the frame and is cropped by the left right and bottom edges"
 feld   = [2, 2]
+end_hoehe = 120    # 2x2-Brunnen mit Dachreiter: ~3,5 Figuren
 teller = 1   # 17.12. Bildseite behielt Rasen-/Schattenteller — Fabrik loest ihn (Tilefabrik §5 Schritt 2)
 
 [gegenstand.marktstand]
 seed   = 710
 prompt = "isolated single market stall, striped red and cream awning canopy, wooden counter and shelves with crates of fruit, the stall alone on a plain white field, its lowest planks running out of the frame at the bottom edge close-up, the object fills the frame and is cropped by the left right and bottom edges"
-feld   = [2, 2]
+feld   = [3, 3]    # Nutzer 17.12.: Marktstand 3x3 Kacheln, mittig Platz fuer einen NPC
+end_hoehe = 150    # ~3,5 Figuren — Marktstand ist niedrig-breit, nicht turmhoch
 teller = 1   # 17.12. Bildseite behielt Rasen-/Schattenteller — Fabrik loest ihn (Tilefabrik §5 Schritt 2)
 
 [gegenstand.fass]
 seed   = 721
 prompt = "isolated single wooden barrel with iron bands, weathered oak planks, the barrel alone on a plain white field, its lowest staves running out of the frame at the bottom edge close-up, the object fills the frame and is cropped by the left right and bottom edges"
-feld   = [1, 1]
+feld   = [1, 1]    # Nutzer 17.12.: ein Fass = eine Kachel groß
+end_hoehe = 52     # nur etwas hoeher als die 28px-Figur (Schulterhoehe)
 teller = 1   # 17.12. Bildseite behielt Rasen-/Schattenteller — Fabrik loest ihn (Tilefabrik §5 Schritt 2)
 
 # ── Kultur-Set Elfen (Wald): Baum + Kapselhuette, Bruicken prozedural ────────

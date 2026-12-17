@@ -5,23 +5,40 @@ Erste Sprite-Lieferung der Tilefabrik für die Andora-Testscene
 Das Terrain dazu liegt nebenan in `../../tileset/iso/2026-12-16_terrain/`
 (62 Kacheln inkl. Wasserfall).
 
+**Lieferform ist ein Endgroessen-Atlas** (`iso_objekte_atlas.png`, Raster
+64×32): Alle Objekte liegen bereits in ihrer Maß-Groesse im selben Tileset —
+wie im RPG-Maker-Tileset, damit die Proportionen auf der Karte stimmen und
+der Client nicht nachskalieren muss (Nutzer, 17.12.: „Alle Objekte müssen aus
+einem 64×32-Tileset-Atlas kommen, ansonsten sieht die Welt nur falsch aus“).
+Ein Fass ist eine Kachel groß, ein Marktstand 3×3 Kacheln mit Platz für einen
+NPC in der Mitte.
+
 ## Inhalt
 
-| Datei | Motiv (Spec-Schlüssel) | Klasse · Feld | Roh-Runde · Seed |
-|---|---|---|---|
-| `eiche.png` | `flora.eiche` | flora · 1×1 | obj2 · 704 |
-| `kiefer.png` | `flora.kiefer` | flora · 1×1 | obj · 704 |
-| `birke.png` | `flora.birke` | flora · 1×1 | obj · 715 |
-| `cottage.png` | `gebaeude.cottage` | gebaeude · 3×2 | obj3 · 713 |
-| `taverne.png` | `gebaeude.taverne` | gebaeude · 3×3 | obj2 · 703 |
-| `brunnen.png` | `gegenstand.brunnen` | gegenstand · 2×2 | obj4 · 709 |
-| `marktstand.png` | `gegenstand.marktstand` | gegenstand · 2×2 | obj4 · 710 |
-| `fass.png` | `gegenstand.fass` | gegenstand · 1×1 | obj4 · 721 |
-| `vorschau_sprites.png` | alle acht auf Papierton, beschriftet | Abnahme-Lesehilfe | — |
-| `vorschau_karte.png` | Probekarte aus dem Terrain-Set + alle acht Sprite verankert | Abnahme-Lesehilfe | — |
-| `roh/*.png` | die acht Rohbilder exakt der verwendeten Runde | Provenienz | — |
+| Datei | Inhalt |
+|---|---|
+| `iso_objekte_atlas.png` | **Hauptlieferung:** alle acht Objekte in Endgroesse, 960×352, Raster 64×32, unten-Mitte im Block, transparent |
+| `iso_objekte_atlas.json` | Manifest je Motiv: Pixel `x`/`y`, Blockbreite/-hoehe in Zellen (`zellen` [cx, cy, cols, rows]), `zeichnung` (Bildgroesse im Block), `feld` (Grundriss), `klasse` |
+| `vorschau_karte.png` | Probekarte (Terrain-Set) mit allen acht in Endgroesse **und 28-px-Figuren als Proportions-Lineal** |
+| `vorschau_sprites.png` | dieselben Endgroessen auf Papierton, beschriftet (Abnahme-Lesehilfe) |
+| `<motiv>.png` | die bereinigten Sprite in Rohaufloesung (968–1024 px) — Quelmaterial des Atlas, fuer spaetere Nacharbeit |
+| `roh/*.png` | die acht KI-Rohbilder exakt der verwendeten Runde (Provenienz) |
 
-Wasserfall und Kacheln gehören zum Terrain-Set, nicht hierher.
+## Endgroessen (Spec-Schluessel `end_hoehe`, verbindlich in `specs/andora.toml`)
+
+| Motiv | Feld (Kacheln) | Endhoehe | Vergleich zur 28-px-Figur | Atlasblock |
+|---|---|---|---|---|
+| `flora.eiche` | 1×1 | 130 px | ~4,5 (Krone ueberragt die Kachel — Iso-ueblich) | 2×5 |
+| `flora.kiefer` | 1×1 | 150 px | ~5,4 | 2×5 |
+| `flora.birke` | 1×1 | 120 px | ~4,3 | 1×4 |
+| `gebaeude.cottage` | 3×2 | 176 px | ~6,3 | 3×6 |
+| `gebaeude.taverne` | 3×3 | 208 px | ~7,4 | 4×7 |
+| `gegenstand.brunnen` | 2×2 | 120 px | ~4,3 | 2×4 |
+| `gegenstand.marktstand` | **3×3** | 150 px | ~5,4 (Nutzermaß: mittig Platz fuer NPC) | 3×5 |
+| `gegenstand.fass` | 1×1 | 52 px | ~1,9 — „ein Fass = eine Kachel“ | 1×2 |
+
+Die Blockgroesse leitet `objekt_atlas()` aus Endhoehe + Seitenverhaeltnis ab
+(Zellen aufgerundet); `block` in der Spec ist optionaler Override.
 
 ## Entstehung (Weg ist das Werkzeug, nicht von Hand)
 
@@ -30,6 +47,10 @@ python3 tools/tilefabrik/tilefabrik.py \
   --spec tools/tilefabrik/specs/andora.toml \
   --out <arbeit> --all   # Läufe obj … obj4, 16.12.
 ```
+
+Danach Atlas + Vorschauen aus dem selben Spec-Stand:
+`objekt_atlas()` / `vorschau_sprites()` / `vorschau_karte(figuren=…)`
+(Treiber `.tmp/pimmo/assets11/make_vorschauen.py`).
 
 * Bildserver: ComfyUI `192.168.1.70:8188`, `flux1-schnell-Q6_K.gguf`
   (4 Schritte, guidance 3.5, cfg 1.0).
@@ -43,6 +64,14 @@ python3 tools/tilefabrik/tilefabrik.py \
 
 ## 17.12.-Nachzug (einmalige Korrektur außerhalb der Fabrik)
 
+* **Proportionen (Nutzerkritik nach Blick auf die Karte):** die erste
+  Vorschau stellte Sprite mit der Bauhilfs-Heuristik `spritehoehe()`
+  (z. B. `70·(fx+fy)` für Gebäude) dar — Fass 72 px, Cottage 350 px,
+  Taverne 420 px neben einer 28-px-Figur: alles wirkte riesig.
+  Antwort: Endgroessen **in die Spec** (`end_hoehe`, Tabelle oben), Atlas-
+  Funktion `objekt_atlas()` in der Fabrik, Vorschau-Karte zeichnet Endgroessen
+  und stellt 28-px-Referenzfiguren daneben. Die Einzel-PNGs bleiben als
+  Quelmaterial in Rohaufloesung liegen; **Einsatzgröße ist der Atlas.**
 * **Fass-Kontaktschlieren:** die Farbfläche des Rohbildes ließ sich nicht
   zuverlässig fassen — Korrektur per **GIMP 3** (MCP-Brücke): zusammenhängende
   Farbauswahl (`gimp-image-select-contiguous-color`) an vier Seeds im Fußbereich,
@@ -58,16 +87,20 @@ python3 tools/tilefabrik/tilefabrik.py \
 
 ## Einsatzregeln (gelieferter Zustand)
 
-* Anker **unten-Mitte** auf Kachelmittelpunkt; Sprite-Unterkannte = Standkante
-  (keine Bodenplatte, kein Schlagschatten im PNG — Schatten ist Client-Sache,
-  `Tilefabrik.md` §5.2).
-* Zielbreite bei Einsatz: `(fx + fy) · 32 px`; Höhe folgt dem Seitenverhältnis.
-  Die PNGs bleiben in Rohauflösung — Skalierung übernimmt der Client (L12).
+* **Atlas ist die Einsatzgröße:** Motivblock aus `iso_objekte_atlas.png` nach
+  Manifest schneiden; keine Nachskalierung im Client.
+* Anker **unten-Mitte des Blocks** auf Kachelmittelpunkt; Sprite-Unterkannte =
+  Standkante (keine Bodenplatte, kein Schlagschatten im PNG — Schatten ist
+  Client-Sache, `Tilefabrik.md` §5.2). Der Grundriss `feld` bestimmt, welche
+  Kacheln belegt sind; der Block darf nach oben ueber die Grundrisskacheln
+  hinausragen (Iso-Hoehe).
+* marktstand: Grundriss 3×3 Kacheln — die mittlere Kachel ist beim Belegen
+  freizuhalten (Platz fuer den NPC/Verkaeufer, Nutzer 17.12.).
 * Kein Client lädt diese Ordner bisher; der Einstieg ist L12.
 
 ## Zustand
 
-* Alle acht Motive freigestellt, Standkante ohne Bodenplatte;
-  Vorschauen siehe oben.
+* Alle acht Motive freigestellt, Standkante ohne Bodenplatte; Atlas +
+  Vorschauen in Endgroesse (Tabelle oben).
 * **Offen:** Klick-/Sehabnahme durch den Nutzer
-  (`docs/Abnahmen_und_Sichtests.md`, Abschnitt Objekt-Sprites).
+  (`docs/Abnahmen_und_Sichtests.md`, Abschnitt K).

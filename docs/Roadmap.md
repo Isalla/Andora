@@ -40,7 +40,8 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   Testkarten-Atlanten und -Vorschauen. **Asset-Block 1 geliefert (16./17.12.):
   Iso-Terrain-Atlas 62 Kacheln inkl. Sand + Wasserfall
   (`art/tileset/iso/2026-12-16_terrain/`) und acht Objekt-Sprites
-  (`art/sprites/2026-12-17_objekte/`, Eintrag 38); Sehabnahme offen (K),
+  (`art/sprites/2026-12-17_objekte/`, Eintrag 38; Endgroessen-Atlas 64×32
+  nach Nutzerkritik, Eintrag 39); Sehabnahme offen (K),
   Block 2 = Item-Icons + NPC-Sprites.**
 - **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
   Inventar/EQ2-Anordnung, Händler, Spielerhandel-Panel (Eintrag 34), Quest-Panel, Post, Karte, Tod).

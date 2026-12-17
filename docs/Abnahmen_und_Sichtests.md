@@ -146,23 +146,28 @@ keine Serverarbeit leisten kann. Punkte A und B sind davon **nicht** betroffen
 * [ ] Kein Frame-Drop, keine Textflut im Log, keine sichtbaren Hänger beim Tick.
 * [ ] Wetterwechsel erscheint (Bestand), Chat-Kanäle filtern wie dokumentiert.
 
-### K — Objekt-Sprites Block 1 (Nr. 38, Lieferung 17.12.2026)
+### K — Objekt-Sprites Block 1 (Nr. 38/39, Lieferung 17.12.2026)
 
-Dateien: `testclient/art/sprites/2026-12-17_objekte/` (Vorschauen liegen bei).
+Dateien: `testclient/art/sprites/2026-12-17_objekte/` — **Einsatzgröße ist der
+Endgroessen-Atlas** `iso_objekte_atlas.png` (64×32-Raster, Manifest `.json`);
+die Vorschauen liegen bei, die Karten-Vorschau enthält 28-px-Figuren als
+Proportions-Lineal.
 
+* [ ] `vorschau_karte.png` (1:1!): Proportionen wirken wie im RPG-Maker-Satz —
+      fass ≈ eine Kachel, marktstand 3×3-Kacheln mit Platz für eine Figur in
+      der Mitte, brunnen 2×2, Bäume 4–5 und Häuser 6–7 Figurenhöhen; keine
+      „riesigen Objekte" mehr, keine ablösende Schweben-Kante.
+* [ ] `iso_objekte_atlas.png` + Manifest: je Motiv Blockgrenzen, Grundriss
+      (`feld`) und unten-Mitte-Anker stimmig; kein angeschnittener Bildrand.
 * [ ] `vorschau_sprites.png`: acht Motive wirken wie ein Satz (Licht von
       links-oben, Cel-Shading wie das Terrain-Set); keine Bodenplatte, kein
       Schlagschatten, kein Sage-/Lavendel-Teller mehr unter Bäumen und
       Gebäuden; Fußkanten (fass-Beine, marktstand-Theke, taverne-Sockel)
       ohne Schlieren und Härchen-Linien.
-* [ ] `vorschau_karte.png`: Sprite stehen mit Anker unten-Mitte auf den
-      Kacheln, überragen Nachbarfelder passend zur Feldgröße (cottage 3×2,
-      taverne 3×3, brunnen/marktstand 2×2), ohne ablösende „Schweben"-Kante;
-      eiche/kiefer/birke bleiben unter der Taverne-Dachkante.
 * [ ] Feincheck fass: Reifenzone unversehrt (GIMP-Korrektur darf dort nichts
       weggenommen haben) — Seitenanblick bei 3× Zoom.
-* [ ] Nach L12 (Client lädt das Set): identischer Eindruck live auf dem Pi,
-      Sortierung/Überdeckung von Bäumen vor Gebäuden stimmt.
+* [ ] Nach L12 (Client schneidet aus dem Atlas): identischer Eindruck live
+      auf dem Pi, Sortierung/Überdeckung von Bäumen vor Gebäuden stimmt.
 
 ---
 

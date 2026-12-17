@@ -90,6 +90,8 @@ def load_spec(path):
                 "starke": float(e.get("starke", 0.55)),
                 "teller": bool(e.get("teller", False)),
                 "groesse": int(e["groesse"]) if e.get("groesse") else None,
+                "block": [int(v) for v in e["block"]] if e.get("block") else None,
+                "end_hoehe": int(e["end_hoehe"]) if e.get("end_hoehe") else None,
             }
     return server, jobs
 
@@ -1277,6 +1279,87 @@ def spritehoehe(j):
     return int(36 * (fx + fy))  # gegenstand
 
 
+def referenzfigur():
+    """28 px hohe Vergleichsfigur (Iso-Heldenmaß der Doku) für Proportions-
+    Vorschauen: unten-Mitte-Anker wie die Sprite, bewusst schlicht als Piktogramm."""
+    w, h = 12, 28
+    fig = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(fig)
+    dr.rectangle([3, 24, 4, 27], fill=(45, 32, 26, 255))            # Beine
+    dr.rectangle([7, 24, 8, 27], fill=(45, 32, 26, 255))
+    dr.rectangle([2, 11, 9, 24], fill=(150, 62, 50, 255), outline=(30, 20, 16, 255))
+    dr.rectangle([1, 12, 1, 20], fill=(235, 200, 160, 255))         # Arme
+    dr.rectangle([10, 12, 10, 20], fill=(235, 200, 160, 255))
+    dr.ellipse([2, 2, 9, 9], fill=(235, 200, 160, 255), outline=(60, 40, 30, 255))
+    dr.arc([2, 0, 9, 7], 180, 360, fill=(80, 55, 35, 255))          # Haar
+    return fig
+
+
+def objekt_atlas(sprites, jobs, path, manifest_path, rand_zellen=16):
+    """Objekte in EINEM 64x32-Atlas in Endgroesse (Nutzer, 17.12.: Proportionen
+    müssen auf der Karte stimmen — kein Nachskalieren durch den Client).
+    Je Motiv: `end_hoehe` px Zielhöhe, Inhalt seitenverhaltnertreu skaliert
+    (LANCZOS), unten-Mitte bundig in den `block` (c×r Zellen à 64×32) gesetzt;
+    Überstand nach oben ist eigene Blockhöhe, Fußabdruck ist `feld`.
+    Shelf-Packung von links nach rechts; Manifest (JSON) traegt Pixel- und
+    Zellkoordinaten je Motiv. Gibt das Manifest als dict zurück."""
+    eintraege = []
+    for name, sp in sprites.items():
+        j = jobs[name]
+        bb = sp.split()[3].getbbox()          # randeng zuschneiden: Unterkannte
+        if bb:                                # = Standkante, mittig im Block
+            sp = sp.crop(bb)
+        h = int(j.get("end_hoehe") or spritehoehe(j))
+        w = max(1, round(sp.width * h / sp.height))
+        if j.get("block"):
+            c, r = j["block"]
+        else:                            # Block aus Endgroesse + Seitenverhaeltnis
+            c, r = -(-w // TW), -(-h // TH)
+        if w > c * TW or h > r * TH:
+            raise SystemExit(f"Atlas: {name} passt nicht in Block {c}x{r} "
+                             f"(gebraucht {w}x{h}px, Block {c * TW}x{r * TH}px)")
+        t = sp.resize((w, h), Image.LANCZOS) if (sp.width, sp.height) != (w, h) else sp
+        eintraege.append((name, t, c, r, j))
+    # Regalpackung: Höhe absteigend,Zeilen voller Zellenhöhe = max(r) in der Zeile
+    eintraege.sort(key=lambda e: (-e[3], e[0]))
+    zeilen, akt, breit = [], [], 0
+    for e in eintraege:
+        if akt and breit + e[2] > rand_zellen:
+            zeilen.append(akt); akt, breit = [], 0
+        akt.append(e); breit += e[2]
+    if akt:
+        zeilen.append(akt)
+    y = 0
+    manifest = {"zelle": [TW, TH], "anker": "unten-mitte-block", "objekte": {}}
+    atlas_hoehe = 0
+    for z in zeilen:
+        zh = max(e[3] for e in z) * TH
+        atlas_hoehe = y + zh
+        x = 0
+        for name, t, c, r, j in z:
+            bx, by = x, y + (zh - r * TH)          # Zeilenboden-aligned
+            manifest["objekte"][name] = {
+                "x": bx, "y": by, "breite": c * TW, "hoehe": r * TH,
+                "zellen": [x // TW, by // TH, c, r],
+                "zeichnung": [t.width, t.height],
+                "feld": list(j.get("feld") or [1, 1]),
+                "klasse": j.get("klasse", ""),
+            }
+            x += c * TW
+        y += zh
+    atlas_breite = max(sum(e[2] for e in z) * TW for z in zeilen)
+    atlas = Image.new("RGBA", (atlas_breite, atlas_hoehe), (0, 0, 0, 0))
+    for name, t, c, r, j in eintraege:
+        m = manifest["objekte"][name]
+        atlas.alpha_composite(t, (m["x"] + (c * TW - t.width) // 2, m["y"] + r * TH - t.height))
+    atlas.save(path)
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    print(f"OK  {path} ({atlas.size[0]}x{atlas.size[1]}, {len(eintraege)} Objekte) "
+          f"+ Manifest {len(manifest['objekte'])} Eintraege", flush=True)
+    return manifest
+
+
 def vorschau_sprites(sprites, jobs, path):
     if not sprites:
         return
@@ -1288,20 +1371,29 @@ def vorschau_sprites(sprites, jobs, path):
     dr = ImageDraw.Draw(sheet)
     f = font(15)
     for i, (key, sp) in enumerate(sprites.items()):
-        sc = min((cell - 40) / sp.width, 220 / sp.height)
-        t = sp.resize((max(1, round(sp.width * sc)), max(1, round(sp.height * sc))), Image.LANCZOS)
+        if jobs[key].get("end_hoehe"):        # Endgroessen-Blatt: auf Zielhoehe, nicht Lupe
+            h = int(jobs[key]["end_hoehe"])
+            w = max(1, round(sp.width * h / sp.height))
+            t = sp.resize((w, h), Image.LANCZOS)
+        else:
+            sc = min((cell - 40) / sp.width, 220 / sp.height)
+            t = sp.resize((max(1, round(sp.width * sc)), max(1, round(sp.height * sc))),
+                          Image.LANCZOS)
         cx, cy = (i % spalten) * cell, (i // spalten) * (cell + 26)
         dr.rectangle([cx + 8, cy + 8, cx + cell - 8, cy + cell - 8 + 18],
                      outline=(150, 130, 100, 160), width=2)
         px, py = cx + (cell - t.width) // 2, cy + cell - 26 - t.height
         sheet.alpha_composite(t, (px, py))
-        dr.text((cx + 14, cy + cell - 4), key + f"  feld {tuple(jobs[key]['feld'])}",
+        dr.text((cx + 14, cy + cell - 4),
+                key + f"  feld {tuple(jobs[key]['feld'])}  "
+                + (f"Endgroesse {jobs[key]['end_hoehe']} px"
+                   if jobs[key].get("end_hoehe") else "ohne Endgroesse"),
                 fill=(20, 20, 20, 235), font=f)
     sheet.convert("RGB").save(path)
     print(f"OK  {path} ({len(sprites)} Sprites)", flush=True)
 
 
-def vorschau_karte(tiles, qf, sprites, jobs, path):
+def vorschau_karte(tiles, qf, sprites, jobs, path, figuren=()):
     """Demo-Karte: Beweis, dass die Kacheln fugenlos eine Welt bauen + Einbauten."""
     X0, X1, Y0, Y1 = -12, 12, -10, 10
     SP = (X1 - X0 + Y1 - Y0)
@@ -1413,7 +1505,10 @@ def vorschau_karte(tiles, qf, sprites, jobs, path):
         if i >= len(plaetze):
             break
         sx, sy = plaetze[i]; i += 1
-        h = spritehoehe(j)
+        bb = sp.split()[3].getbbox()
+        if bb:
+            sp = sp.crop(bb)                 # Unterkannte = Standkante
+        h = j.get("end_hoehe") or spritehoehe(j)   # Endgroesse schlägt Heuristik
         sc = h / sp.height
         t = sp.resize((max(1, round(sp.width * sc)), h), Image.LANCZOS)
         px, py = pos(sx, sy)
@@ -1422,6 +1517,12 @@ def vorschau_karte(tiles, qf, sprites, jobs, path):
         placed.append((sx + sy, int(px) + 32 - t.width // 2, int(py) + TH - t.height + 4, t))
     for _, px, py, cell in sorted(placed):
         canvas.alpha_composite(cell, (px, py))
+    # Referenzfiguren (28 px) an eigenen Kacheln — Proportions-Lineal des Nutzers
+    fig = referenzfigur()
+    for (fx_, fy_) in figuren:
+        px, py = pos(fx_, fy_)
+        canvas.alpha_composite(fig, (int(px) + 32 - fig.width // 2,
+                                     int(py) + TH + 4 - fig.height))
     bg = Image.new("RGBA", canvas.size, (*PARCH, 255))
     bg.alpha_composite(canvas)
     bg.convert("RGB").save(path)
