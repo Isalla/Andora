@@ -157,6 +157,23 @@ Schritte in `--build`:
 2. **Sprites**: Freisteller per Flut_Füllen von den Rändern (Weiß→Alpha,
    Toleranz + De fringe 1 px), Beschnitt, Anker unten-Mitte; keine
    Schattenscheiben im Asset (Schatten ist Client-Sache).
+   Gegen Bodenplatten hilft die **Bildvorgabe nicht zuverlässlich** (16.12.,
+   drei Prompt-Runden für Fass/Brunnen/Marktstand — flux-schnell malt bei
+   cfg 1.0 unabhängig von Negativ- *und* Positiv-Wortlaut einen Rasen-/
+   Erdteller unters Objekt; auch Bild-zu-Bild mit Denoise 0,45/0,60 erhielt
+   den Teller und verschob nebenbei die Pose). Also deterministische
+   Nacharbeit, gestuft:
+   * `standzonen_cleanup()` (alle Sprite-Ordner außer `icons/`): spaltenweise
+     von der Unterseite; löscht nur kurzen Grün-/Schattenlauf (≤ 16 % Höhe),
+     der auf festem Material steht oder frei in der Standzone hängt — ein
+     Busch, dessen Laub bis unten grünt, bleibt unangetastet.
+   * `tellerbereinigung()` (Einträge mit `teller = 1` in der Spec — aktuell
+     nur die drei Tellermotive): Flut_Füllen **von innen** ab der Unterkante
+     durch flache/grüne/kühl-schattige Bildpunkte, die Tintenkontur wirkt als
+     Mauer; zweistufiger Start (Grün/Schatten ab 88 % Höhe, Flaches nur in
+     den letzten 8 Zeilen), danach halbdurchsichtige Schleier und kleine
+     freistehende Treibsel-Reste (≤ 0,9 %) in der Standzone. Über 35 %
+     getroffener Bildpunkte wird die Nacharbeit verworfen und gewarnt.
 3. **Bauteile** (§6): Wandtextur → Segmente an allen vier Rautenkanten
    (`nw/ne/sw/se`) je Variante (Standard/Fenster/Tür, Tür = offener
    Durchlass), Eckpfosten; Schindeltextur → Walm-Dachkappen für alle
@@ -406,9 +423,21 @@ Biome-Toolkit ohne neue Bauteil-Arten.
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
   materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.
-* **Offen innerhalb von Block 1:** Objekt-Sprites in Referenz-Perspektive;
-  Block 2 = Item-Icons 256×256 und NPC-Sprites; dazu die
-  Sehabnahme durch den Nutzer (§8).
+* **Objekt-Sprites, Block 1: `testclient/art/sprites/2026-12-17_objekte/`**
+  (17.12.). Acht Motive in Referenz-Perspektive — `flora.eiche/kiefer/birke`,
+  `gebaeude.cottage/taverne`, `gegenstand.brunnen/marktstand/fass` — aus vier
+  Bildrunden am 16.12. (`obj`→`obj4`, Seeds und aufgenommene Runde in der
+  `README.md` dort; `roh/` enthält genau die verwendeten Rohbilder).
+  Fabrik-Nacharbeit: Freisteller + `standzonen_cleanup()` überall,
+  `tellerbereinigung()` bei den drei `teller = 1`-Motiven. **Grenze der
+  Automatik (17.12. nachgezogen):** helle, flache Sage-/Lavendel-Plaketten
+  (birke/cottage/taverne) und die Kontakt-Schlieren am fass ließ sie unangetastet
+  — Nacharbeit außerhalb der Fabrik (GIMP-Fernsteuerung mit zusammenhängender
+  Farbauswahl; gerichtete Farb-Kaskade von Luft aus; Protokoll im Liefer-README).
+  Kein Client lädt die Sprites; Einstieg ist L12.
+* **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
+  (`Abnahmen_und_Sichtests.md` Abschnitt K). Block 2 = Item-Icons 256×256
+  und NPC-Sprites.
 
 ## 9. Abgrenzung
 

@@ -88,6 +88,7 @@ def load_spec(path):
                 "quelle": e.get("quelle", ""),
                 "roh_datei": e.get("roh_datei", ""),
                 "starke": float(e.get("starke", 0.55)),
+                "teller": bool(e.get("teller", False)),
                 "groesse": int(e["groesse"]) if e.get("groesse") else None,
             }
     return server, jobs
@@ -934,12 +935,17 @@ def freisteller(im, tol=36):
     return out.crop(bb) if bb else out
 
 
-def randbereinigung(sp):
+def randbereinigung(sp, max_weg=0.34):
     """Unteren Rand bereinigen: anhaftende Grasbüschel/Restschatten-Spalten
-    alpha-maessen (Sockel-Anflug, den Flux trotz Vorgabe gern malt)."""
+    alpha-maessen (Sockel-Anflug, den Flux trotz Vorgabe gern malt).
+    `max_weg` (Doku §5 Schritt 2): traefe die Nacharbeit mehr als diesen
+    Anteil der undurchsichtigen Punkte, wird das Sprite unveraendert
+    zurueckgegeben und gewarnt — sonst frisst sie Motive, die bis in die
+    Standzone gruenden (Busch, Efeu)."""
     a = np.asarray(sp).copy()
     h = a.shape[0]
     zone = a[int(h * 0.78):, :, :]
+    tragend = int((zone[:, :, 3] > 8).sum())
     rgb = zone[:, :, :3].astype(np.int16)
     r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
     mx = rgb.max(axis=2); mn = rgb.min(axis=2)
@@ -974,10 +980,189 @@ def randbereinigung(sp):
                 break
             m = m2
         zone[m, 3] = 0
+    weg = tragend - int((zone[:, :, 3] > 8).sum())
+    if tragend and weg > max_weg * tragend:
+        print(f"WARN  randbereinigung verworfen: {weg} von {tragend} Punkten "
+              f"(Anteil ueber {max_weg:.0%}) — Sprite bleibt unbearbeitet",
+              flush=True)
+        return sp
     out = Image.fromarray(a, "RGBA")
     bb = out.split()[3].getbbox()
     return out.crop(bb) if bb else out
 
+
+def standzonen_cleanup(sp, max_antteil=0.22):
+    """Rasen-/Erdplatten und Schattenteller unter einem Objekt loesen
+    (Doku §5 Schritt 2). Anders als randbereinigung (§6.6, flacher Sockel der
+    Moebel) arbeitet hier spaltenweise von der Unterseite: geloescht wird nur
+    ein zusammenhaengender Gruen-/Schattenlauf, der (a) hoechstens 16 % der
+    Spritehoehe misst und (b) direkt unter undurchsichtigem, andersartigem
+    Material sitzt — das Objekt muss also darauf stehen. Ein Busch, dessen
+    Laub selbst bis unten gruelt, bleibt unangetastet; Holz, Stein und Metall
+    werden nie angefasst. Ueber `max_antteil` hinaus wird ganz verworfen."""
+    a = np.asarray(sp).copy()
+    h = a.shape[0]
+    opq = a[..., 3] > 8
+    rgb = a[..., :3].astype(np.int16)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    mx = rgb.max(axis=2); mn = rgb.min(axis=2)
+    gruen = (g >= r - 6) & (g > b + 2) & ((mx - mn) > 18)
+    flach = ((mx - mn) < 10) & (mx > 140) & (mx < 245)
+    kand = opq & (gruen | flach)
+    # Der Stil hat ueberall Tintenkontur: ein BuSCHel haengt an seiner eigenen
+    # dunklen Linie fest, wenn der Lauf dort stoppt. Also Kontur durchgehen,
+    # aber nur, wenn der Lauf ueberwiegend aus Grün/Schatten besteht.
+    kontur = opq & (mx < 152) & ((mx - mn) < 46)
+    passierbar = kand | kontur
+    weg = np.zeros_like(opq)
+    maxlauf = max(2, int(0.16 * h))
+    for x in range(a.shape[1]):
+        col = np.nonzero(opq[:, x])[0]
+        if col.size == 0:
+            continue
+        y = int(col[-1])
+        n = 0
+        while y - n >= 0 and passierbar[y - n, x]:
+            n += 1
+        if n == 0 or n > maxlauf:
+            continue
+        stueck = slice(y - n + 1, y + 1)
+        if kand[stueck, x].sum() < 0.45 * n:
+            continue                      # fast nur Kontur = Objektfuss
+        oben = y - n                      # direkt darueber anderes Material?
+        if oben >= 0 and opq[oben, x] and not kand[oben, x]:
+            weg[oben + 1:y + 1, x] = True
+            continue
+        # Freistehender Auslaeufer (BuSCHel, Rasenfleck, Schattensichel): ueber
+        # ihm ist Luft. Mitnehmen, wenn die Partie flach ist und komplett in
+        # der Standzone liegt — ein Busch reicht bis weit nach oben und bleibt.
+        if oben >= 0 and opq[oben, x] and kand[oben, x]:
+            continue                      # Laub hoelt sich bis unten
+        if n <= 0.12 * h and y >= 0.78 * h:
+            weg[y - n + 1:y + 1, x] = True
+    tragend = int(opq.sum())
+    if tragend == 0 or int(weg.sum()) > max_antteil * tragend:
+        if int(weg.sum()) > 0:
+            print(f"WARN  standzonen_cleanup verworfen: {int(weg.sum())} von "
+                  f"{tragend} Punkten ueber {max_antteil:.0%} — Sprite bleibt "
+                  f"unbearbeitet", flush=True)
+        return sp
+    a[weg, 3] = 0
+    # Weisse Fransen: die Freisteller-Kante steht gern als heller Strich unter
+    # dem Objekt. Nur in der Standzone und nur direkt an Transparenz — Rinde,
+    # Putz und Wandfarbe liegen hoch oder sind geschlossen.
+    frei = a[..., 3] == 0
+    kz = np.zeros_like(frei)
+    kz[1:, :] |= frei[:-1, :]; kz[:-1, :] |= frei[1:, :]
+    kz[:, 1:] |= frei[:, :-1]; kz[:, :-1] |= frei[:, 1:]
+    weis = (rgb[..., 0] > 236) & (rgb[..., 1] > 236) & (rgb[..., 2] > 232)
+    zeile = np.arange(h)[:, None] * np.ones((1, a.shape[1]))
+    a[(weis & kz & (zeile >= 0.72 * h) & opq), 3] = 0
+    # 1 px Kante nachziehen, damit kein Grunrand als Saum stehen bleibt
+    frei = a[..., 3] == 0
+    rand = np.zeros_like(frei)
+    rand[1:, :] |= frei[:-1, :]; rand[:-1, :] |= frei[1:, :]
+    rand[:, 1:] |= frei[:, :-1]; rand[:, :-1] |= frei[:, 1:]
+    a[rand & (a[..., 3] > 0) & (a[..., 3] < 200), 3] = 0
+    bb = Image.fromarray(a, "RGBA").split()[3].getbbox()
+    out = Image.fromarray(a, "RGBA")
+    bb = out.split()[3].getbbox()
+    return out.crop(bb) if bb else out
+
+def tellerbereinigung(sp, max_antteil=0.35):
+    """Boden-/Schattenteller unter Objekt-Sprites loesen (Doku §5 Schritt 2).
+    Flut_Fuellen von INNEN ab der Unterkante: durchlassig sind flache, grüne
+    und (im unteren Fünftel) kühl-schattige Punkte; die dunkle Tintenkontur
+    des Stils wirkt als Mauer, deshalb frisst die Flut nicht ins Objekt.
+    Zweistufiger Startband, dann halbdurchsichtige Schleier und kleine
+    freistehende Treibsel in der Standzone. Über `max_antteil` Anteil wird
+    nichts geloescht und gewarnt — ein Motiv, das selbst flach/grün steht
+    (Moosring, Busch), darf nicht angefasst werden."""
+    a = np.asarray(sp).copy()
+    h, w = a.shape[0], a.shape[1]
+    rgb = a[..., :3].astype(np.int16)
+    opq = a[..., 3] > 8
+    mx = rgb.max(axis=2); mn = rgb.min(axis=2)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    yy = np.arange(h)[:, None] * np.ones((1, w))
+    dunkel = mx < 150
+    gruen = (g >= r - 8) & (g > b - 6)
+    gruen_echt = (g >= r + 14) & (g >= b - 4) & ((mx - mn) > 15)
+    flach = ((mx - mn) < 58) & (mx >= 150)
+    kuehlschatten = (b >= g + 14) & (b >= r + 14) & ((mx - mn) >= 40) & (mx < 210)
+    unten = yy >= 0.82 * h
+    durchlassig = opq & (gruen | flach | (kuehlschatten & unten)) & ~dunkel & (mx >= 90)
+    startband = (((yy >= 0.88 * h) & (gruen | kuehlschatten)) |
+                 ((yy >= h - 8) & (gruen | flach | kuehlschatten)))
+    m = durchlassig & startband
+    for _ in range(h):                      # 4er-Nachbarschaft, Mauer = Kontur
+        n = m.copy()
+        n[1:, :] |= m[:-1, :] & durchlassig[1:, :]
+        n[:-1, :] |= m[1:, :] & durchlassig[:-1, :]
+        n[:, 1:] |= m[:, :-1] & durchlassig[:, 1:]
+        n[:, :-1] |= m[:, 1:] & durchlassig[:, :-1]
+        if not (n ^ m).any():
+            break
+        m = n
+    tragend = int(opq.sum())
+    if m.sum() > max_antteil * tragend:
+        print(f"WARN  tellerbereinigung verworfen: {int(m.sum())} von {tragend} "
+              f"Punkten ueber {max_antteil:.0%} — Sprite bleibt unbearbeitet",
+              flush=True)
+        return sp
+    a[m, 3] = 0
+    a[(a[..., 3] < 110) & (yy >= 0.86 * h), 3] = 0
+    # dunkles Band (Schattenton) ganz unten, wenn darueber Luft: spaltenweise.
+    # Ueber dem Band sitzt festes Material (Steinring, Fuss) — dann bleibt es.
+    opq = a[..., 3] > 8
+    band = np.zeros((h, w), bool)
+    for x in range(w):
+        col = np.nonzero(opq[:, x])[0]
+        if col.size == 0:
+            continue
+        y = int(col[-1])
+        n_ = 0
+        while y - n_ >= 0 and opq[y - n_, x] and mx[y - n_, x] < 160 and \
+                gruen_echt[y - n_, x] and n_ < 0.08 * h:
+            n_ += 1
+        if n_ == 0:
+            continue
+        oben = y - n_
+        if oben >= 0 and opq[oben, x]:
+            continue
+        band[y - n_ + 1:y + 1, x] = True
+    a[band, 3] = 0
+    opq = a[..., 3] > 150
+    seen = np.zeros((h, w), bool)
+    cap = max(400, int(0.009 * tragend))
+    cap_flach = max(800, int(0.02 * tragend))
+    for sy in range(int(h * 0.66), h):      # Treibsel: kleine Inseln unten
+        for sx in range(w):
+            if not opq[sy, sx] or seen[sy, sx]:
+                continue
+            stack = [(sy, sx)]; pts = []
+            while stack:
+                y, x = stack.pop()
+                if y < 0 or x < 0 or y >= h or x >= w or seen[y, x] or not opq[y, x]:
+                    continue
+                seen[y, x] = True; pts.append((y, x))
+                if len(pts) > cap_flach:
+                    break
+                stack += [(y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)]
+            if not 0 < len(pts) or np.mean([q[0] for q in pts]) < 0.70 * h:
+                continue
+            p_y = np.array([q[0] for q in pts]); p_x = np.array([q[1] for q in pts])
+            sprez = int((mx[p_y, p_x] - mn[p_y, p_x]).mean())
+            # kleine normale Reste — oder groessere, aber flachfarbige
+            # Schlieren (Schattenton ohne eigene Struktur). Facettierte
+            # Steine/Kisten haben hohe Streuung und bleiben stehen.
+            flachfarbig = sprez < 26 and int(mx[p_y, p_x].mean()) < 200
+            if len(pts) <= cap or (flachfarbig and len(pts) <= cap_flach):
+                for y, x in pts:
+                    a[y, x, 3] = 0
+    out = Image.fromarray(a, "RGBA")
+    bb = out.split()[3].getbbox()
+    return out.crop(bb) if bb else out
 
 def zudeckeln(sp):
     """Geometrischer Folgezustand (Doku §6.5, Modus 'zudeckeln'): aus einem
@@ -1031,8 +1216,17 @@ def build_sprites(rohdir, outdir, jobs, ordner, endkante, sockel=False):
             print(f"WARN  fehlendes Rohbild: {p}", flush=True)
             continue
         sp = freisteller(Image.open(p))
+        # Bodenplatten-Nacharbeit (§5 Schritt 2): Objekt-Sprites spaltenweise,
+        # Moebel wie bisher ueber den Sockel-Test, Icons unberuehrt (Gruen ist
+        # dort Bildinhalt).
         if sockel:
-            sp = randbereinigung(sp)
+            sp = randbereinigung(sp, max_weg=0.7)
+        elif ordner != "icons":
+            # teller zuerst: die Flut braucht den unbeschnittenen Randverlauf —
+            # vorangegangenes Bescheiden verschob die Startband-Relativhoehen.
+            if j.get("teller"):
+                sp = tellerbereinigung(sp)
+            sp = standzonen_cleanup(sp)
         if endkante:
             f = min(endkante / max(sp.size), 4.0)
             sp = sp.resize((max(1, round(sp.width * f)), max(1, round(sp.height * f))),

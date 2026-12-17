@@ -162,10 +162,25 @@ prompt  = "one single black iron stove with chimney pipe and small warm fire vis
 feld    = [1, 1]
 groesse = 30
 
+# 16.12. dritte Runde: die Spalten-Nacharbeit der Fabrik (§5 Schritt 2) kann
+# einen flachen Rasensaum loesen, aber keine rasenflaeche, die 20 bis 30 % der
+# Bildhoehe fuellt — die von einem Busch zu unterscheiden waere Raten. Also
+# dem Bild selbst den Raum nehmen: "fills the frame and is cropped by the left
+# right and bottom edges".
+# 16.12. Sprite-Regel in zwei Runden nachgezogen (Regel: docs/Tilefabrik.md
+# §2 Punkt 5): erste Runde nannte das Verbot von Boden/Schatten nur am Prompt-
+# Ende — bei flux-schnell (cfg 1.0) wirkt Negativ-Wortlaut kaum, vier Motive
+# behielten Rasen-/Erdplatten. Zweite Runde: Isolierung und Bildrand-Kontakt
+# stehen am ANFANG des Prompts und sind positiv formuliert ("alone on a plain
+# white field", "running out of the frame"), Seeds +1.
+# 16.12. Sprite-Regel nachgezogen: die erste Fassung dieser Eintraege malte
+# Rasen-/Schattenscheiben unter das Objekt, die der Freisteller nicht
+# entfernen kann (kein Weiss) — die Vorgabe nennt jetzt ausdruecklich die
+# abgeschnittene Standkante, Seeds +1. Regel: docs/Tilefabrik.md §2 Punkt 5.
 # ── Flora: Sprites auf Weiss, Anker unten-Mitte ──────────────────────────────
 [flora.eiche]
-seed   = 703
-prompt = "one single fantasy oak tree, full tree with trunk and roots at bottom, round lush green canopy"
+seed   = 704
+prompt = "one single fantasy oak tree, one strong trunk, round lush green leafy canopy standing alone on pure white, nothing but its own silhouette, no ground no grass no soil no paving no shadow ellipse, its lowest part cut off by the bottom border of the frame"
 feld   = [1, 1]
 
 [flora.kiefer]
@@ -180,30 +195,33 @@ feld   = [1, 1]
 
 # ── Gebaeude: Iso-Dreiviertel-Riss auf Weiss ─────────────────────────────────
 [gebaeude.cottage]
-seed   = 711
-prompt = "one single small cozy fantasy cottage house, steep brown thatched roof, warm beige plaster walls, wooden door, two small windows with flower boxes, chimney, viewed from a 3/4 isometric angle"
+seed   = 713
+prompt = "isolated single small cozy fantasy cottage house, steep brown thatched roof, warm beige plaster walls, wooden door, two small windows with flower boxes, chimney, the house alone on a plain white field, its lowest wall stones running out of the frame at the bottom edge"
 feld   = [3, 2]
 
 [gebaeude.taverne]
-seed   = 702
-prompt = "one single two storey fantasy tavern house, dark red tile roof, timber framed cream walls, upper floor overhang, hanging sign board, several lattice windows, viewed from a 3/4 isometric angle"
+seed   = 703
+prompt = "one single two storey fantasy tavern house, dark red tile roof, timber framed cream walls, upper floor overhang, hanging sign board, several lattice windows standing alone on pure white, nothing but its own silhouette, no ground no grass no soil no paving no shadow ellipse, its lowest part cut off by the bottom border of the frame"
 feld   = [3, 3]
 
 # ── Gegenstaende: Deko auf Weiss ─────────────────────────────────────────────
 [gegenstand.brunnen]
-seed   = 706
-prompt = "one single small stone well with wooden bucket and rope, mossy grey stones, arched wooden roof, viewed from a 3/4 isometric angle"
+seed   = 709
+prompt = "isolated single small stone well, mossy grey stone ring, tall wooden frame with arched shingle roof and rope bucket, the well alone on a plain white field, its lowest stones running out of the frame at the bottom edge close-up, the object fills the frame and is cropped by the left right and bottom edges"
 feld   = [2, 2]
+teller = 1   # 17.12. Bildseite behielt Rasen-/Schattenteller — Fabrik loest ihn (Tilefabrik §5 Schritt 2)
 
 [gegenstand.marktstand]
-seed   = 707
-prompt = "one single market stall with striped red and cream awning canopy, wooden counter and shelves with crates of fruit, open front sides, viewed from a 3/4 isometric angle"
+seed   = 710
+prompt = "isolated single market stall, striped red and cream awning canopy, wooden counter and shelves with crates of fruit, the stall alone on a plain white field, its lowest planks running out of the frame at the bottom edge close-up, the object fills the frame and is cropped by the left right and bottom edges"
 feld   = [2, 2]
+teller = 1   # 17.12. Bildseite behielt Rasen-/Schattenteller — Fabrik loest ihn (Tilefabrik §5 Schritt 2)
 
 [gegenstand.fass]
-seed   = 718
-prompt = "one single wooden barrel with iron bands, slightly weathered oak planks, viewed from a 3/4 isometric angle"
+seed   = 721
+prompt = "isolated single wooden barrel with iron bands, weathered oak planks, the barrel alone on a plain white field, its lowest staves running out of the frame at the bottom edge close-up, the object fills the frame and is cropped by the left right and bottom edges"
 feld   = [1, 1]
+teller = 1   # 17.12. Bildseite behielt Rasen-/Schattenteller — Fabrik loest ihn (Tilefabrik §5 Schritt 2)
 
 # ── Kultur-Set Elfen (Wald): Baum + Kapselhuette, Bruicken prozedural ────────
 [flora.elfenbaum]

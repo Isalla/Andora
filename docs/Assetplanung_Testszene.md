@@ -60,8 +60,8 @@ Die Auslage definiert drei getrennte Ebenen – sie sind **nicht** austauschbar:
 | Ebene | Bestand | Zustand |
 |---|---|---|
 | Top-Down-Kacheln | `art/tileset/andora_anime_tiles_64.png` (Atlas 6×7, 64×64, Autotile-Kanten/-Ecken, Klippen) | fertig, ComfyUI-Basis + deterministische Autotile-Komposition |
-| Iso-Kacheln | alt: `art/tileset/iso/andora_anime_iso_tiles.png` (12.11.); **neu: `art/tileset/iso/2026-12-16_terrain/`** — Gras/Erde/Wasser/Fels/**Sand**, 4 Kanten + 4 Ecken je Übergang, Klippen + Front, 57 Kacheln | Terrain **vollständig** inkl. Wasserfall (Lippe/Front in 3 Phasen/Becken, §5 1b der Tilefabrik); Client lädt noch das alte Set (L12) |
-| Iso-Objekte | `art/tileset/iso/houses/` (Cottage, Taverna, Steinhaus, Marktstand, …) | erster Satz; Stil/Perspektive noch nicht gegen die Referenz abgenommen |
+| Iso-Kacheln | alt: `art/tileset/iso/andora_anime_iso_tiles.png` (12.11.); **neu: `art/tileset/iso/2026-12-16_terrain/`** — Gras/Erde/Wasser/Fels/**Sand**, 4 Kanten + 4 Ecken je Übergang, Klippen + Front, Atlas 62 Kacheln | Terrain **vollständig** inkl. Wasserfall (Lippe/Front in 3 Phasen/Becken, §5 1b der Tilefabrik); Client lädt noch das alte Set (L12) |
+| Iso-Objekte | alt: `art/tileset/iso/houses/` (Cottage, Taverna, Steinhaus, Marktstand, …); **neu: `art/sprites/2026-12-17_objekte/`** — Eiche/Kiefer/Birke, Cottage/Taverne, Brunnen/Marktstand/Fass aus der Tilefabrik | neuer Satz (17.12.), freigestellt ohne Bodenplatte, Anker unten-Mitte; Sehabnahme offen (`Abnahmen_und_Sichtests.md` K); Client nutzt noch die alten houses (L12) |
 | Blob-47-Wege/Teiche | `autotile47/`, `iso/blob47_*_iso.png` | vorhanden (32er + 64er) |
 | Figuren/KI-Proben | Proben 1–3 (14.12., arc-orchestrator) | siehe §3 |
 | Item-Icons | keine | **fehlt komplett** |
@@ -130,7 +130,10 @@ in `item_definitions`, Icon-Pfad folgt späterem `item_properties`-Beschluss.
 * **C — Reihenfolge: bestätigt.** **Block 1** = Iso-Terrain-Komplettierung
   (Sand, Wasserfall, fehlende Übergänge) **und** Objekt-Sprites in
   Referenz-Perspektive. **Block 2** = Item-Icons (256×256, Familien nach §1.3)
-  und NPC-Sprites.
+  und NPC-Sprites. **Stand 17.12.: Block 1 geliefert** — Terrain inkl. Sand
+  und Wasserfall (`art/tileset/iso/2026-12-16_terrain/`, Atlas 62 Kacheln)
+  und acht Objekt-Sprites (`art/sprites/2026-12-17_objekte/`); offen ist nur
+  noch die Sehabnahme (Abschnitt K dort). Block 2 ist als nächstes dran.
 * **D — Ablage: die Artefakte kommen ins Repo.** `testclient/` war bisher als
   Ganzes ignoriert, deshalb ist die Ausnahme in `.gitignore` jetzt
   `/testclient/*` + `!/testclient/art` (Git kann kein Kind wieder aufnehmen,

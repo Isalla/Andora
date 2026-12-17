@@ -37,7 +37,11 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
 - **Welt & Assets:** Iso-Baker; Tilefabrik mit Iterationen 1–8 — 51 Kacheln,
   10 Wand-Sorten in Familien, Walm-/Giebeldach, 2 Stockwerke, 223 Bauteile,
   Kultur-Sets Elfen (Baumhäuser + prozedurale Seilbrücken) und Nomaden (Zelte);
-  Testkarten-Atlanten und -Vorschauen.
+  Testkarten-Atlanten und -Vorschauen. **Asset-Block 1 geliefert (16./17.12.):
+  Iso-Terrain-Atlas 62 Kacheln inkl. Sand + Wasserfall
+  (`art/tileset/iso/2026-12-16_terrain/`) und acht Objekt-Sprites
+  (`art/sprites/2026-12-17_objekte/`, Eintrag 38); Sehabnahme offen (K),
+  Block 2 = Item-Icons + NPC-Sprites.**
 - **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
   Inventar/EQ2-Anordnung, Händler, Spielerhandel-Panel (Eintrag 34), Quest-Panel, Post, Karte, Tod).
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis **und**
@@ -71,8 +75,9 @@ A Geometrie-Vorlage (Befund: ein „Andora-Starter-Pack" existiert nicht, Vorlag
 ist die Iso-Tafel `demo_scr.jpg`), B Icons selbst über den eigenen ComfyUI,
 C Reihenfolge (Block 1 Iso-Terrain + Objekt-Sprites, Block 2 Icons + NPC),
 D Artefakte ins Repo (`testclient/art/` per `.gitignore`-Ausnahme versioniert).
-Offen bleibt die Serverseite von L11/L12; die Pi- und Sichtest-Punkte stehen
-gebündelt in `Abnahmen_und_Sichtests.md` (L14).
+**Block 1 ist geliefert (16./17.12., Eintrag 38)** — es fehlt die Sehabnahme
+(Abschnitt K dort) und dann Block 2. Offen bleibt die Serverseite von L11/L12;
+die Pi- und Sichtest-Punkte stehen gebündelt in `Abnahmen_und_Sichtests.md` (L14).
 
 ## 3. Die Reihenfolge
 

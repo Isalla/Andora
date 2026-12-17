@@ -146,6 +146,24 @@ keine Serverarbeit leisten kann. Punkte A und B sind davon **nicht** betroffen
 * [ ] Kein Frame-Drop, keine Textflut im Log, keine sichtbaren Hänger beim Tick.
 * [ ] Wetterwechsel erscheint (Bestand), Chat-Kanäle filtern wie dokumentiert.
 
+### K — Objekt-Sprites Block 1 (Nr. 38, Lieferung 17.12.2026)
+
+Dateien: `testclient/art/sprites/2026-12-17_objekte/` (Vorschauen liegen bei).
+
+* [ ] `vorschau_sprites.png`: acht Motive wirken wie ein Satz (Licht von
+      links-oben, Cel-Shading wie das Terrain-Set); keine Bodenplatte, kein
+      Schlagschatten, kein Sage-/Lavendel-Teller mehr unter Bäumen und
+      Gebäuden; Fußkanten (fass-Beine, marktstand-Theke, taverne-Sockel)
+      ohne Schlieren und Härchen-Linien.
+* [ ] `vorschau_karte.png`: Sprite stehen mit Anker unten-Mitte auf den
+      Kacheln, überragen Nachbarfelder passend zur Feldgröße (cottage 3×2,
+      taverne 3×3, brunnen/marktstand 2×2), ohne ablösende „Schweben"-Kante;
+      eiche/kiefer/birke bleiben unter der Taverne-Dachkante.
+* [ ] Feincheck fass: Reifenzone unversehrt (GIMP-Korrektur darf dort nichts
+      weggenommen haben) — Seitenanblick bei 3× Zoom.
+* [ ] Nach L12 (Client lädt das Set): identischer Eindruck live auf dem Pi,
+      Sortierung/Überdeckung von Bäumen vor Gebäuden stimmt.
+
 ---
 
 ## 3. Vorbedingungen, die erst entschieden sein müssen
