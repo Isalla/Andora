@@ -5,7 +5,9 @@ modernes 2020er-Cel-Shading gezogen, Uebergaenge als weiche Sieblinien
 neu gebaut, Schatten-Plaketten per Prompt verbannt. Iteration 2:
 Gebaeude-Baukasten §6 (Wand/Dach/Moebel als Einzelteile, Haus-Demo
 `vorschau_haus.png`), Ufer als weiche Rang-Blendung, Karte mit organischen
-Feldformen.**
+Feldformen. Iteration 9 (17.12., Schritt E — Burg): Turm/Zinne/Tor als
+neue Bauteil-Arten aus demselben Material-Vorrat (kein neues KI-Bild),
+Montage-Demo `vorschau_burg.png`.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -359,7 +361,8 @@ wänden, das sieht nach einem minimum aus“), D) **Kultur-Sets Elfen und
 Nomaden** (Nutzer 15.12.: „Wir haben auch ein Elfen Volk in den Wäldern,
 da müssen die häuser entsprechend aussehen und mit brücken verbunden
 werden kleine hütten räume im baum stil und wir haben ein Volk das aus
-Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) Turm/Zinne/Tor, F)
+Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) **Turm/Zinne/Tor**
+(umgesetzt, Iteration 9 — Burg-Baukasten, Detail unten), F)
 Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
 Küstenlinien), G) Höhlen-Generator, H) Übergabe an Server/Client (Seed
 statt Assetliste im Protocol — eigener Auftrag).
@@ -422,6 +425,42 @@ Bruchstein (`wand_bruchstein`), feine Quader (`wand_stein_quader`), Fachwerk
 Backstein (`wand_backstein`), Lehm/Adobe (`wand_lehm`, Wüste) und Verputz
 (`wand_putz`). Mit Dach- und Bodenvariationen wächst so das Haus- und
 Biome-Toolkit ohne neue Bauteil-Arten.
+
+Schritt E im Detail (Burg-Baukasten, Iteration 9, 17.12. — M1):
+Turm, Zinne und Tor sind **neue Bauteil-Arten am bestehenden Material**,
+kein einziges neues KI-Bild (Prinzip §7: Abwechslung aus der Montage).
+
+* **Burg-Mauer = Wand-Sorte mit `burg = 1`** (Spec-Flag, aktuell
+  `wand_stein_quader` — „höhere Wände, Zinnen“): solche Wände erzeugen in
+  `build_bauteile` zusätzlich zwei Teilfamilien. Neue Sorte als Burgmauer
+  = eine TOML-Zeile mit `burg = 1`, kein Code.
+* **Torwand** — Wandvariante `tor` je Seite: breiter Spitzbogen-Durchlass
+  (Durchgang dunkel mit Bodenlicht, steiniger Bogenrahmen, **kein
+  Türblatt** — das Tor steht offen, der Durchgang ist Sichtachse).
+* **Zinnenkranz** — eigener Wandstreifen `zinnen_{wand}_{seite}` wie ein
+  Wandsegment an der Rautenkante, aber nur `ZINN_H = 22` px hoch:
+  gezackte Kopfzone (Zähne aus der Wandtextur, Kerben halb so hoch und
+  kalt abgedunkelt = Wehrgang-Schatten), helle Tropfkante auf jedem Zahn,
+  Tinten-Silhouette. Er sitzt **über dem letzten Stockwerk** und ersetzt
+  dort das Dach — Mauerzüge und Burgringe bekommen ihn als Abschluss.
+* **Turm** = bestehender Wandring mit mehr Stockwerken (die Hausregel §6
+  „Stockwerke“ trägt den Turm, Tür/Fenster-Varianten funktionieren wie
+  gehabt) + **Pyramidendach** (`form = "pyramide"` wie Walm, aber First
+  in der Spitze und deutlich steiler) für die quadratischen Türme 1×1,
+  2×2 und 3×3 — `dach_pyr_{n}x{n}`.
+* **Torhaus** = Türwand + Dachbrücke (Montage in einem Bild): zwei 1×1-
+  Türme flankieren ein Torjoch (Kerbseite = `tor`-Wand, Zinnenkranz
+  obenauf); zwischen den Turmköpfen liegt die **Dachbrücke** — ein
+  Dielensteg auf Traufhöhe, steinerne Wehrbrüstung an beiden
+  Längsseiten, kleines Giebeldach (Grundriss 3×1) als Überdeckung. Sie ist reines
+  Zusammensetzen: Dielen-Bodenfeld (aus `boden.dielen`), Wandtextur für
+  die Brüstung, Giebelkappe aus dem Dachmaterial.
+* **Montage-Demo `vorschau_burg.png`** (vier Bauten, Seed-Regel wie §7
+  Punkt 2 — gleiches Seed ⇒ gleiches Bauwerk): Wachturm (1×1, 2 St.,
+  Pyramidendach), Bergfried (2×2, 3 St., Pyramidendach), Mauerzug (3×1,
+  2 St., Zinnenkranz ohne Dach) und das Torhaus mit Dachbrücke.
+  Protokoll/Server bleiben unberührt: Die Übergabe `(set, seed,
+  position)` ist Schritt H (= L12).
 
 ## 8. Lieferstand
 

@@ -170,6 +170,31 @@ Proportions-Lineal.
 * [ ] Nach L12 (Client schneidet aus dem Atlas): identischer Eindruck live
       auf dem Pi, Sortierung/Überdeckung von Bäumen vor Gebäuden stimmt.
 
+### L — Burg-Baukasten Schritt E (Nr. 40, Tilefabrik-Iteration 9, 17.12.2026)
+
+Dateien: `vorschau_burg.png` im Auftragsverzeichnis
+`.tmp/pimmo/tilefabrik/` (Einzelteile `bauteil/*_tor.png`,
+`bauteil/zinnen_*.png`, `bauteil/dach_pyr_*.png`, Brückenteil) —
+Abnahme vor Einlagerung, nichts lädt/delivers den Baukasten ohne Freigabe.
+
+* [ ] Gesamtblatt: vier Bauten (Wachturm, Bergfried, Mauerzug, Torhaus) wirken
+      wie ein Satz im Stil des Bestands (Cel-Shading, Sieblinien, Material
+      `wand_stein_quader`); kein neues KI-Bild im Spiel — alles Montage.
+* [ ] Türme: Pyramidendächer sitzen mittig und bündig auf den Wandkränzen
+      (1×1 und 2×2), Firsthöhe wirkt turmartig, nicht wie ein zu kleines Walm-Dach.
+* [ ] Zinnenkranz: Zahn/Kerbe-Profil auf Mauerzug und Torjoch sauber lesbar,
+      Kerben wirken wie Wehrgang-Schatten, keine Treppen-Stufenartefakte an den
+      Rautenecken; Mauerplatte (Laufhöhe) schließt die Fuge zwischen vorderer
+      und hinterer Zinnenreihe.
+* [ ] Torwand: Spitzbogen offen (kein Türblatt), Durchgang dunkel mit
+      Bodenlicht, Bogenrahmen steinern — wirkt begehbbar, nicht wie ein Fenster.
+* [ ] Torhaus: zwei Flankentürme + Torjoch als **ein** Bauwerk lesbar;
+      Dachbrücke liegt in TurmtTraufhöhe über dem Tor, Giebeldach deckt das
+      Torjoch, Überstände der Türme verdecken die Brückenköpfe.
+* [ ] Proportionen: Mauerzug/Türme relativ zur 28-px-Figur glaubwürdig
+      (Mauer zwei Stockwerke, Türme drei) — Seitenvergleich mit
+      `vorschau_bauwerke.png`.
+
 ---
 
 ## 3. Vorbedingungen, die erst entschieden sein müssen

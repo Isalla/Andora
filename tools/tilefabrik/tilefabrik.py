@@ -89,6 +89,7 @@ def load_spec(path):
                 "roh_datei": e.get("roh_datei", ""),
                 "starke": float(e.get("starke", 0.55)),
                 "teller": bool(e.get("teller", False)),
+                "burg": bool(e.get("burg", False)),
                 "groesse": int(e["groesse"]) if e.get("groesse") else None,
                 "block": [int(v) for v in e["block"]] if e.get("block") else None,
                 "end_hoehe": int(e["end_hoehe"]) if e.get("end_hoehe") else None,
@@ -407,6 +408,8 @@ def ink_fuer(name):
 WAND_H = 64                      # Wandhoehe in final-px (~2 Rautenhoehen, ~2.3 Helden):
                                  # aussen soll das Haus ein normales Haus sein, kein Dachplug
 WHQ = WAND_H * Q
+ZINN_H = 22                      # Zinnenkranz-Hoehe (Doku §7 Schritt E): eigener Wandstreifen
+ZINHQ = ZINN_H * Q
 
 
 def sample_tex(tf, u, v):
@@ -421,32 +424,33 @@ def sample_tex(tf, u, v):
             tf[y1, x0] * fx * (1 - fy) + tf[y1, x1] * fx * fy)
 
 
-def _uv_wand(seite):
-    """uv-Feld + Maske fuer ein Wandsegment an einer Rautenkante (Q-Feld).
+def _uv_wand(seite, hh=WHQ):
+    """uv-Feld + Maske fuer einen Wandstreifen an einer Rautenkante (Q-Feld).
     seite nach Bildschirmlage der Kante: nw (W->N), ne (N->E), sw (W->S), se (S->E).
-    Canvas-Hoehe IHE+WHQ: Grundlinie der Kante liegt bei ye(x)+WHQ, die Wand
-    steht darueber (y=0 ... ye). v: 0 = Oberkante, 1 = Bodenskante."""
-    yy, xx = np.mgrid[0:IHE + WHQ, 0:IWE].astype(np.float32)
+    Canvas-Hoehe IHE+hh: Grundlinie der Kante liegt bei ye(x)+hh, der Streifen
+    steht darueber (y=0 ... ye). v: 0 = Oberkante, 1 = Bodenskante.
+    hh=WHQ ist die volle Wand; hh=ZINHQ der Zinnenstreifen (Doku §7 Schritt E)."""
+    yy, xx = np.mgrid[0:IHE + hh, 0:IWE].astype(np.float32)
     h2 = IWE / 2
     s = IHE / IWE                                    # 0.5 (2:1-Regel)
     if seite == "nw":
         u = xx / h2
-        ye = WHQ + IHE / 2 - xx * s
+        ye = hh + IHE / 2 - xx * s
     elif seite == "ne":
         u = (xx - h2) / h2
-        ye = WHQ + (xx - h2) * s
+        ye = hh + (xx - h2) * s
     elif seite == "sw":
         u = xx / h2
-        ye = WHQ + IHE / 2 + xx * s
+        ye = hh + IHE / 2 + xx * s
     else:                                            # se
         u = (xx - h2) / h2
-        ye = WHQ + IHE - (xx - h2) * s
-    v = (yy - (ye - WHQ)) / WHQ
+        ye = hh + IHE - (xx - h2) * s
+    v = (yy - (ye - hh)) / hh
     m = (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)
     return u, np.clip(v, 0, 1), m
 
 
-def wand_segment(tex_img, seite="ne", fenster=False, tuer=False):
+def wand_segment(tex_img, seite="ne", fenster=False, tuer=False, tor=False):
     tf = np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS), Image.LANCZOS)).astype(np.float32)
     u, v, m = _uv_wand(seite)
     rgb = sample_tex(tf, np.clip(u, 0, 1), np.clip(v, 0, 1))
@@ -471,6 +475,18 @@ def wand_segment(tex_img, seite="ne", fenster=False, tuer=False):
         rgb[off] = ((0.07 + 0.20 * f) * np.array((205, 175, 145), np.float32))[off]
         rahmen = m & (du < 0.245) & (v > bogen - 0.055) & ~off
         rgb[rahmen] = 0.80 * np.array((88, 58, 36), np.float32) + 0.20 * rgb[rahmen]
+        rk = outline_mask(rahmen.astype(np.int8)) & m
+        rgb[rk] *= 0.62
+    if tor:
+        # Torwand (Doku §7 Schritt E): breiter Spitzbogen-Durchlass, offen
+        # (kein Türblatt) — dunkler Durchgang mit Bodenlicht, Bogenstein-Rahmen
+        du = np.abs(u - 0.5)
+        bogen = 0.26 + (np.clip(du - 0.17, 0, None) / 0.13) ** 2 * 0.42
+        off = m & (du < 0.30) & (v > bogen)
+        f = np.clip((v - 0.84) / 0.16, 0, 1)[..., None]
+        rgb[off] = ((0.05 + 0.16 * f) * np.array((212, 186, 152), np.float32))[off]
+        rahmen = m & (du < 0.345) & (v > bogen - 0.06) & ~off
+        rgb[rahmen] = 0.68 * np.array((170, 158, 140), np.float32) + 0.32 * rgb[rahmen]
         rk = outline_mask(rahmen.astype(np.int8)) & m
         rgb[rk] *= 0.62
     unten = m & (v > 0.965); oben = m & (v < 0.030)
@@ -511,6 +527,31 @@ def eckpfosten():
     px[:, 4:6, 0:3] = (52, 36, 25); px[:, 0, 0:3] = (104, 78, 54)
     px[:2, :, 3] = 0; px[-1:, :, 3] = 200
     return Image.fromarray(px, "RGBA")
+
+
+def zinnen_band(tex_img, seite="ne"):
+    """Zinnenkranz als eigener Wandstreifen (Doku §7 Schritt E): Kopfzone ueber
+    dem letzten Stockwerk — drei Zaehne je Kantenseite aus der Wandtextur,
+    Kerben halb so hoch und kalt abgedunkelt (Wehrgang-Schatten), helle
+    Tropfkante auf den Zaehnen, Tinten-Silhouette. Ankerregel wie beim
+    Wandsegment: Grundlinie der Kante = Unterkannte des Streifens."""
+    tf = np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS), Image.LANCZOS)).astype(np.float32)
+    u, v, m = _uv_wand(seite, ZINHQ)
+    ue = np.clip(u, 0, 1)
+    zahn = (np.mod(np.floor(ue * 6.0), 2.0) < 1.0) & m
+    hoehe = np.where(zahn, 1.0, 0.52)
+    innen = m & (v >= 1 - hoehe)
+    rgb = sample_tex(tf, ue, v)
+    kerb = innen & ~zahn
+    rgb[kerb] = 0.58 * rgb[kerb] + 0.42 * np.array((74, 82, 96), np.float32)
+    glanz = innen & zahn & (v < 0.055)
+    rgb[glanz] *= 1.10
+    fuss = innen & (v > 0.955)
+    rgb[fuss] *= 0.72
+    sil = outline_mask(innen.astype(np.int8)) & m
+    rgb[sil] = 0.55 * np.array(INK, np.float32) + 0.45 * rgb[sil]
+    out = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), (innen * 255).astype(np.uint8)])
+    return Image.fromarray(out, "RGBA").resize((TW, TH + ZINN_H), Image.LANCZOS)
 
 
 def _gruenfreier_texturblick(arr):
@@ -667,9 +708,14 @@ def dach_kappe(tex_img, nx, ny, form="walm", wand_img=None):
     Spitze. `form = "giebel"` (V-Dach, Nutzer 15.12.): First parallel zur
     NE-Kante, zwei Trapezflaechen zur Traufe, an den Giebelenden je ein
     Wand-Dreieck (`wand_img` = Giebelwand-Material) bis zum First. Die Traufe
-    liegt auf Wandoberkante, so bleibt die Suedwand sichtbar."""
+    liegt auf Wandoberkante, so bleibt die Suedwand sichtbar.
+    `form = "pyramide"` (Doku §7 Schritt E): wie Walm, aber deutlich
+    steiler — Turmhelm fuer quadratische Turm-Segmente 1×1…3×3."""
     tf = dach_tex_feld(tex_img)
-    rh = int((14 + 5 * (nx + ny)) * Q)
+    if form == "pyramide":
+        rh = int((24 + 8 * (nx + ny)) * Q)          # steiler Helm: Spitze statt First
+    else:
+        rh = int((14 + 5 * (nx + ny)) * Q)
     A, B = nx + ny, nx - ny       # Diagonal-Hälften des Grundrisses (Q-Pixel)
     HW = int(A * IWE // 4 * 1.18) + 3 * Q
     HH = rh + int(A * IHE // 4 * 1.18) + 3 * Q
@@ -720,10 +766,20 @@ def build_bauteile(rohdir, bauteil_jobs, outdir):
         im = Image.open(p)
         if j["typ"] == "wand":
             wand_tex[j["name"]] = im
+            # Burg-Mauer (Spec-Flag `burg`, Doku §7 Schritt E): zusaetzlich
+            # Torwand-Variante und Zinnenkranz je Seite — neue Burg-Sorte =
+            # eine TOML-Zeile mit burg = 1, kein Code.
+            varlist = ("", "fenster", "tuer", "tor") if j.get("burg") else ("", "fenster", "tuer")
             for seite in ("nw", "ne", "sw", "se"):
-                for var in ("", "fenster", "tuer"):
-                    st = wand_segment(im, seite, fenster=(var == "fenster"), tuer=(var == "tuer"))
+                for var in varlist:
+                    st = wand_segment(im, seite, fenster=(var == "fenster"), tuer=(var == "tuer"),
+                                      tor=(var == "tor"))
                     nm = f"{j['name']}_{seite}" + (f"_{var}" if var else "")
+                    st.save(os.path.join(od, nm + ".png"))
+                    stuecke[nm], anker[nm] = st, None
+                if j.get("burg"):
+                    st = zinnen_band(im, seite)
+                    nm = f"zinnen_{j['name']}_{seite}"
                     st.save(os.path.join(od, nm + ".png"))
                     stuecke[nm], anker[nm] = st, None
         elif j["typ"] == "dach":
@@ -736,7 +792,7 @@ def build_bauteile(rohdir, bauteil_jobs, outdir):
                 stuecke[nm], anker[nm] = st, None
     if dach_tex:
         dt = next(iter(dach_tex.values()))
-        for (nx, ny) in [(x, y) for x in (2, 3, 4) for y in (2, 3, 4)]:
+        for (nx, ny) in [(x, y) for x in (2, 3, 4) for y in (1, 2, 3, 4)]:
             st, ank = dach_kappe(dt, nx, ny)
             st.save(os.path.join(od, f"dach_{nx}x{ny}.png"))
             stuecke[f"dach_{nx}x{ny}"], anker[f"dach_{nx}x{ny}"] = st, ank
@@ -745,6 +801,11 @@ def build_bauteile(rohdir, bauteil_jobs, outdir):
                 nm = f"dachg_{wn}_{nx}x{ny}"
                 st.save(os.path.join(od, nm + ".png"))
                 stuecke[nm], anker[nm] = st, ank
+        for n in (1, 2, 3):                    # Turmhelme (Doku §7 Schritt E)
+            st, ank = dach_kappe(dt, n, n, form="pyramide")
+            nm = f"dach_pyr_{n}x{n}"
+            st.save(os.path.join(od, nm + ".png"))
+            stuecke[nm], anker[nm] = st, ank
     pf = eckpfosten()
     pf.save(os.path.join(od, "eckpfosten.png"))
     print(f"OK  bauteil/: {len(stuecke)} Stuecke", flush=True)
@@ -1576,16 +1637,21 @@ def _waehle_varianten(rng, gx, gy):
     return var
 
 
-def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pfosten, stuecke, stockwerke=1):
+def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pfosten, stuecke,
+                      stockwerke=1, tx0=0, ty0=0, zinnen=False):
     """Haus aus Einzelteilen auf malen: Grasfuss, Waende (sortiert), Pfosten, Dach.
-    `stockwerke` stapelt denselben Wandkranz (EG + OG), Dach auf dem obersten."""
+    `stockwerke` stapelt denselben Wandkranz (EG + OG), Dach auf dem obersten.
+    `tx0/ty0` setzen den Block auf eine andere Grundriss-Kachel (Montage mehrerer
+    Blöcke, z. B. Torhaus, Doku §7 Schritt E). `zinnen` setzt den Zinnenkranz
+    (Bauteil-Arte der Burg-Mauer) auf den letzten Stockwerk-Kranz statt ein Dach."""
     PX = lambda x, y: (x - y) * (TW // 2)
     PY = lambda x, y: (x + y) * (TH // 2)
     g = tiles.get("gras")
     for bx in range(gx):
         for by in range(gy):
             if g:
-                a.alpha_composite(g, (ox + PX(bx + 1, by + 1), oy + PY(bx + 1, by + 1)))
+                a.alpha_composite(g, (ox + PX(bx + 1 + tx0, by + 1 + ty0),
+                                      oy + PY(bx + 1 + tx0, by + 1 + ty0)))
     kranz = []
     for i in range(gy):
         kranz.append((1, i + 1, "nw", var.get(("nw", i), "")))
@@ -1599,19 +1665,34 @@ def _zeichne_gebaeude(a, ox, oy, gx, gy, wname, dachimg, dachank, var, tiles, pf
             nm = f"{wname}_{seite}" + (f"_{vv}" if vv else "")
             seg = stuecke.get(nm) or stuecke.get(f"{wname}_{seite}")
             if seg:
-                a.alpha_composite(seg, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H * (k + 1)))
+                a.alpha_composite(seg, (ox + PX(tx + tx0, ty + ty0),
+                                        oy + PY(tx + tx0, ty + ty0) - WAND_H * (k + 1)))
         if v == "tuer":                          # bewegliches Türblatt im Rahmen (EG)
             tb = stuecke.get(f"tuerblatt_{seite}")
             if tb:
-                a.alpha_composite(tb, (ox + PX(tx, ty), oy + PY(tx, ty) - WAND_H))
+                a.alpha_composite(tb, (ox + PX(tx + tx0, ty + ty0),
+                                       oy + PY(tx + tx0, ty + ty0) - WAND_H))
+    if zinnen:                                   # Zinnenkranz obenauf (Schritt E)
+        if gy == 1:                              # Mauerzug/Torjoch: Mauerplatte als
+            e = (PX(tx0, ty0), PY(tx0, ty0))     # Laufhoehe — sonst sieht man durchs Dach
+            pkt = [(ox + e[0] + cx, oy + e[1] + cy - WAND_H * stockwerke)
+                   for (cx, cy) in _block_ecken(gx, gy)]
+            ImageDraw.Draw(a).polygon(pkt, fill=(209, 197, 176, 255), outline=(92, 76, 58, 255))
+        for (tx, ty, seite, v) in sorted(kranz, key=lambda z: z[0] + z[1]):
+            band = stuecke.get(f"zinnen_{wname}_{seite}")
+            if band:
+                a.alpha_composite(band, (ox + PX(tx + tx0, ty + ty0),
+                                         oy + PY(tx + tx0, ty + ty0)
+                                         - WAND_H * stockwerke - ZINN_H))
     if pfosten:
         for k in range(stockwerke):
             for (cx, cy) in _block_ecken(gx, gy):
-                a.alpha_composite(pfosten, (ox + cx - 3, oy + cy - WAND_H * (k + 1) - 1))
+                a.alpha_composite(pfosten, (ox + cx - 3 + PX(tx0, ty0),
+                                            oy + cy - WAND_H * (k + 1) - 1 + PY(tx0, ty0)))
     if dachimg:
         # Anker = Grundrissmitte auf Traufebene → Dach sitzt exakt auf den Wänden
-        a.alpha_composite(dachimg, (ox + PX(1, 1) + (gx - gy) * (TW // 4) + TW // 2 - dachank[0],
-                                    oy + PY(1, 1) + (gx + gy) * (TH // 4)
+        a.alpha_composite(dachimg, (ox + PX(1 + tx0, 1 + ty0) + (gx - gy) * (TW // 4) + TW // 2 - dachank[0],
+                                    oy + PY(1 + tx0, 1 + ty0) + (gx + gy) * (TH // 4)
                                     - WAND_H * stockwerke - dachank[1]))
 
 
@@ -1667,6 +1748,110 @@ def vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten, path):
         sheet.alpha_composite(a, (12 + (i % 2) * (pw + 8), 66 + (i // 2) * (ph + 6)))
     sheet.convert("RGB").save(path)
     print(f"OK  {path}", flush=True)
+
+
+def dachbruecke_part(tf_wand, tf_diel, span=4):
+    """Dachbruecke zwischen zwei Turmkoepfen (Doku §7 Schritt E): Dielensteg
+    auf Traufhoehe mit steinerner Wehrbruestung an beiden Laengsseiten;
+    `span` = Kachelschritte von Turmmauerachse zu Turmmauerachse, der Steg
+    reicht je eine halbe Kachel in die Tuerme hinein. Ueberdacht wird er beim
+    Aufbau mit einer Giebelkappe ueber dem Torjoch. Anker = Stegmittelpunkt
+    (Oberkante). Deterministisch, kein KI-Bild."""
+    sx, sy = IWE / 2, IHE / 2                 # Kachelschritt entlang der x-Achse (Q)
+    hx, hy = -0.275 * sx, 0.275 * sy          # halbe Stegbreite quer (y-Achse, unten-links)
+    bh = 13 * Q                               # Bruestungshoehe
+    hl = (span / 2 + 0.5) * sx                # halbe Steglaenge (inkl. halber Kachel je Ende)
+    W = int(2 * hl + 2 * abs(hx) + 12 * Q)
+    H = int(2 * (span / 2) * sy + bh + 18 * Q)
+    cv = np.zeros((H, W, 4), np.float32)
+    c = (W / 2, (span / 2) * sy + bh + 9 * Q)  # Stegmitte (Oberkante)
+    A = (c[0] - hl + hx, c[1] - (span / 2) * sy + hy)   # vorn-links (Naehe)
+    B = (c[0] + hl + hx, c[1] + (span / 2) * sy + hy)
+    D = (A[0] - 2 * hx, A[1] - 2 * hy)                 # hinten-links (Ferne)
+    C = (B[0] - 2 * hx, B[1] - 2 * hy)
+    mal_dach_viereck(cv, D, C, (D[0], D[1] - bh), tf_wand, 0.80)   # hintere Bruestung
+    mal_dach_viereck(cv, A, B, D, tf_diel)                          # Dielefeld
+    mal_dach_viereck(cv, A, B, (A[0], A[1] - bh), tf_wand, 1.0)    # vordere Bruestung
+    im = Image.fromarray(np.clip(cv, 0, 255).astype(np.uint8), "RGBA")
+    im = im.resize((max(1, W // Q), max(1, H // Q)), Image.LANCZOS)   # Q -> final
+    dr = ImageDraw.Draw(im)                 # helle Tropfkanten auf den Bruestungen
+    dr.line([A[0] / Q, (A[1] - bh) / Q, B[0] / Q, (B[1] - bh) / Q],
+            fill=(238, 230, 208, 255), width=2)
+    dr.line([D[0] / Q, (D[1] - bh) / Q, C[0] / Q, (C[1] - bh) / Q],
+            fill=(204, 196, 176, 255), width=2)
+    ank = (int(round(c[0] / Q)), int(round(c[1] / Q)))
+    return im, ank
+
+
+def vorschau_burg(stuecke, anker, tiles, wand_tex, path, rohdir):
+    """Burg-Baukasten (Doku §7 Schritt E, Iteration 9): Turm, Zinne und Tor aus
+    demselben Mauerwerk — Wachturm, Bergfried, Mauerzug und Torhaus mit
+    Dachbruecke, prozedural aus dem Teile-Vorrat (kein neues KI-Bild).
+    Seed-Regel wie §7 Punkt 2: gleiches Seed => gleiches Bauwerk."""
+    if not stuecke or not tiles or not wand_tex:
+        return
+    burg = next((w for w in wand_tex if f"zinnen_{w}_se" in stuecke), None)
+    pyr1, pyr2 = stuecke.get("dach_pyr_1x1"), stuecke.get("dach_pyr_2x2")
+    if burg is None or pyr1 is None or pyr2 is None or f"{burg}_sw_tor" not in stuecke:
+        return
+    dp = os.path.join(rohdir, "boden_dielen.png")
+    tf_diel = dach_tex_feld(Image.open(dp)) if os.path.exists(dp) else dach_tex_feld(wand_tex[burg])
+    bruecke, br_ank = dachbruecke_part(wand_tex_feld(wand_tex[burg]), tf_diel, span=4)
+    dbr = stuecke.get(f"dachg_{burg}_3x1")
+
+    pw, ph = 560, 448
+    sheet = Image.new("RGBA", (pw * 2 + 32, ph * 2 + 78), (*PARCH, 255))
+    dr = ImageDraw.Draw(sheet)
+    dr.text((20, 10), "Burg-Baukasten — Turm, Zinne, Tor (Schritt E)",
+            font=font(21), fill=(60, 44, 30, 255))
+    dr.text((20, 38), "dasselbe Mauerwerk, neue Bauteil-Arten: Torwand, Zinnenkranz, "
+                      "Pyramidendach, Dachbruecke — alles prozedural montiert",
+            font=font(14), fill=(110, 90, 70, 255))
+
+    def feld(ix, iy, text):
+        a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        ImageDraw.Draw(a).text((8, ph - 22), text, font=font(14), fill=(70, 54, 40, 255))
+        return a, (12 + ix * (pw + 8), 66 + iy * (ph + 6))
+
+    # 1) Wachturm: 1×1, zwei Stockwerke, Turmhelm, Tuer im EG (Sockel)
+    a, pos = feld(0, 0, f"Wachturm · {burg} · 1×1 · 2 St. · Pyramidendach")
+    _zeichne_gebaeude(a, pw // 2 - 32, 200, 1, 1, burg, pyr1, anker["dach_pyr_1x1"],
+                      {("sw", 0): "tuer"}, tiles, None, stuecke, stockwerke=2)
+    sheet.alpha_composite(a, pos)
+
+    # 2) Bergfried: 2×2, drei Stockwerke, Turmhelm, Seed-Streuung der Fenster
+    a, pos = feld(1, 0, f"Bergfried · {burg} · 2×2 · 3 St. · Pyramidendach · seed 23")
+    _zeichne_gebaeude(a, pw // 2 - 32, 250, 2, 2, burg, pyr2, anker["dach_pyr_2x2"],
+                      _waehle_varianten(np.random.default_rng(23), 2, 2), tiles, None, stuecke, stockwerke=3)
+    sheet.alpha_composite(a, pos)
+
+    # 3) Mauerzug: 3×1, zwei Stockwerke, Zinnenkranz als Abschluss (kein Dach)
+    a, pos = feld(0, 1, f"Mauerzug · {burg} · 3×1 · 2 St. · Zinnenkranz")
+    _zeichne_gebaeude(a, pw // 2 - 64, 160, 3, 1, burg, None, None, {}, tiles, None,
+                      stuecke, stockwerke=2, zinnen=True)
+    sheet.alpha_composite(a, pos)
+
+    # 4) Torhaus: zwei dreigeschossige Flankentuerme, dazwischen ein 3×1-Mauerzug
+    #    mit Torwand (mittlere Kerbseite) und Zinnen; die Dachbruecke liegt in
+    #    Turmhoehe darueber, ueberdacht vom Giebel ueber dem Torjoch.
+    #    Malreihenfolge: hintere Ecke → vorn (Iso-Tiefe)
+    a, pos = feld(1, 1, f"Torhaus · {burg} · zwei Türme + Torwand + Dachbrücke")
+    ox, oy = pw // 2 - 120, 270
+    _zeichne_gebaeude(a, ox, oy, 1, 1, burg, pyr1, anker["dach_pyr_1x1"],
+                      {("ne", 0): "fenster"}, tiles, None, stuecke, stockwerke=3)
+    _zeichne_gebaeude(a, ox, oy, 3, 1, burg, None, None, {("sw", 1): "tor"},
+                      tiles, None, stuecke, stockwerke=2, tx0=1, zinnen=True)
+    c = (ox + 96, oy + 80 - 3 * WAND_H)       # Stegmitte auf Traufhoehe der Tuerme
+    a.alpha_composite(bruecke, (c[0] - br_ank[0], c[1] - br_ank[1]))
+    if dbr is not None:
+        ank_r = anker[f"dachg_{burg}_3x1"]
+        a.alpha_composite(dbr, (c[0] - ank_r[0], c[1] - 13 - 1 - ank_r[1]))
+    _zeichne_gebaeude(a, ox, oy, 1, 1, burg, pyr1, anker["dach_pyr_1x1"],
+                      {("se", 0): "tuer"}, tiles, None, stuecke, stockwerke=3, tx0=4)
+    sheet.alpha_composite(a, pos)
+
+    sheet.convert("RGB").save(path)
+    print(f"OK  {path} (Burg-Baukasten)", flush=True)
 
 
 def moebelskala(moebel, jobs, key):
@@ -2046,6 +2231,8 @@ def main():
     if stuecke and tiles:
         vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten,
                           os.path.join(a.out, "vorschau_bauwerke.png"))
+        vorschau_burg(stuecke, anker, tiles, wand_tex,
+                      os.path.join(a.out, "vorschau_burg.png"), rohdir)
         vorschau_haus(stuecke, anker, pfosten, tiles, moebel, jobs,
                       os.path.join(a.out, "vorschau_haus.png"))
     vorschau_kulturen(sprites, tiles, jobs, os.path.join(a.out, "vorschau_kulturen.png"))

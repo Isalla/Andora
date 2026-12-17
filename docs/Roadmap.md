@@ -42,7 +42,9 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   (`art/tileset/iso/2026-12-16_terrain/`) und acht Objekt-Sprites
   (`art/sprites/2026-12-17_objekte/`, Eintrag 38; Endgroessen-Atlas 64×32
   nach Nutzerkritik, Eintrag 39); Sehabnahme offen (K),
-  Block 2 = Item-Icons + NPC-Sprites.**
+  Block 2 = Item-Icons + NPC-Sprites. **Burg-Baukasten (Iteration 9, 17.12., M1,
+  Eintrag 40): Turm/Zinne/Tor prozedural aus dem bestehenden Quadermauer-Werk —
+  `vorschau_burg.png`, Sehabnahme offen (L).**
 - **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
   Inventar/EQ2-Anordnung, Händler, Spielerhandel-Panel (Eintrag 34), Quest-Panel, Post, Karte, Tod).
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis **und**
@@ -65,7 +67,7 @@ Suite-Maßstab: Realm offline **1224/1224** grün (Stand Eintrag 37).
 | L8 | ~~Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad~~ — **umgesetzt** (Eintrag 34, 16.12.): Die Serverseite war mit 15e bereits vollständig eingebaut und geprüft (Commit über `persist::commit_validated_trade`, Inventar-Folgestand an beide Parteien, 18 Modul- + 4 Dispatch-Tests) — die Lücke lag im aktuellen Testscene: neues Panel `testclient/tc_trade.gd` + Verdrahtung in `tc_main.gd` (Kontextmenü „Handel", C2S 21/Absichten, S2C 22/Events, `pending` ≠ Erfolg, Inventar über bestehenden S2C-23-Push) + `selected_for_trade()` in `tc_inventory.gd` + i18n `tc_tr_*`. Kein Server-Code, keine Protokolländerung, keine Migration; Headless 33/33. Live-Zweiverbindungsabnahme bleibt L14 | `Projekt-Status.md` 15d/15e | ✓ |
 | L9 | ~~Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript~~ — **umgesetzt** (Eintrag 36, 16.12.): Realm-Anbindung V1 nach `Lua-Scripting-System.md` §24 — eigener Service-Thread „andora-lua" mit Worker-Pool hinter begrenzten Kanälen (Realm wartet **nie** auf Lua, führt Lua **nie** unter dem World-Lock aus), erste Events aus realer produktiver Quelle (`quest_accepted` an der dauerhaften Annahme, `quest_completed` am COMMIT des Abschlusses; beide `Droppable`), Request-Ausführung über **geschlossene Freigabeliste** (einzige ausgeführte Aktion `notice` = Systemzeile an den Spieler des Eventkontexts, keine Protokolländerung, keine Migration), Handler-Auflösung auch als Environment-Funktion → eine Datei trägt Definition **und** Verhalten; `content/quests/tc_q_*.lua` sind die ersten versionierten Content-Skripte. Suite **1210/1210**. Offen bleiben bewusst: `npc_killed` (Kill-Kredit liegt in `combat_tick` unter World-Lock), Watchdog/Telemetrie (Stufen 4/5), Hot-Reload, weitere Domänen, Pi-Sehtest als Nutzerabnahme | `Lua-Scripting-System.md` | ✓ |
 | L10 | ~~Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte~~ — **umgesetzt** (Eintrag 37, 16.12.): serverseitiger **Key-Resolver** nach `i18n/README.md` — der Realm lädt nur den Master `i18n/en.json` als Key-Katalog und ist autoritativ darüber, *welcher* Key in eine Spielermeldung gehört; `notice` hat damit zwei Formen (`{text}` wie bisher, `{key, args}` neu) und sendet Key + Argumente im bestehenden `CHAT`-Frame — **keine Protokollversion, keine übersetzten Inhalte erfunden**. `I18N_ROOT` leer = inaktiv | `i18n/README.md`, `Projekt-Status.md` 11/37 | M |
-| L11 | Weltinhalte: Türme/Zinnen/Torhaus, Biome-Sections + prozedurale Kartengeneratoren (Flüsse, Seen, Küsten), Höhlen, Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 E–G | M je Schritt |
+| L11 | Weltinhalte: ~~Türme/Zinnen/Torhaus~~ — **geliefert 17.12.** (Iteration 9, Eintrag 40 / M1; Sehabnahme Punkt L offen), Biome-Sections + prozedurale Kartengeneratoren (Flüsse, Seen, Küsten), Höhlen, Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 E–G | M je Schritt |
 | L12 | Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol — Bindeglied zwischen Tilefabrik und echtem Client | `Tilefabrik.md` §7 H, `Architektur.md` | M |
 | L13 | Echter Client: Testclient-Ersatz mit Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md` | L |
 | L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a — **Sammelliste steht: `Abnahmen_und_Sichtests.md`** (alle offenen Sichtests, Vorbereitung, Erwartung; Vorbedingungen dort Abschnitt 3) | `Projekt-Status.md`, `Abnahmen_und_Sichtests.md` | S |
@@ -119,6 +121,9 @@ Quest-Content-Entscheidung dort (Abschnitt 3) blockiert L9/L6-Live-Tests.
 **Phase 3 — Welt bauen (Tilefabrik → Server).** L11 Türme/Tore und Biome-Sections +
 prozedurale Kartengeneratoren, L12 Übergabe (Seed ins Protocol), dann Höhlen und
 Kultur-Ausbau. Diese Phase erzeugt erst die Welt, auf der die Testszene läuft.
+**Erster Schritt geliefert (17.12., M1, Eintrag 40):** Türme/Zinnen/Torhaus als
+Burg-Baukasten (Iteration 9, `vorschau_burg.png`, Sehabnahme Punkt L offen); weiter
+mit den Biome-Sections + Generatoren.
 
 **Phase 4 — Client und Betrieb.** L13 echter Client (baut auf L12 auf), L14
 Abnahmefahrten (Test-Pi, grafische Abnahme), L15 Voice/Telemetrie/Wetter.

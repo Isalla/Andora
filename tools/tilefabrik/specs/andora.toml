@@ -105,6 +105,7 @@ hoehe    = 512
 
 [bauteil.wand_stein_quader]
 typ      = "wand"
+burg     = 1                       # Burg-Mauer (Doku §7 Schritt E): + Torwand, + Zinnenkranz
 prompt   = "fantasy castle town wall facade section, neatly cut ashlar stone blocks in even courses, smooth sand beige limestone with thin precise mortar joints, slight weathering at the base"
 breite   = 1024
 hoehe    = 512
