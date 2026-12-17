@@ -153,10 +153,11 @@ Endgroessen-Atlas** `iso_objekte_atlas.png` (64×32-Raster, Manifest `.json`);
 die Vorschauen liegen bei, die Karten-Vorschau enthält 28-px-Figuren als
 Proportions-Lineal.
 
-* [ ] `vorschau_karte.png` (1:1!): Proportionen wirken wie im RPG-Maker-Satz —
+* [x] `vorschau_karte.png` (1:1!): Proportionen wirken wie im RPG-Maker-Satz —
       fass ≈ eine Kachel, marktstand 3×3-Kacheln mit Platz für eine Figur in
       der Mitte, brunnen 2×2, Bäume 4–5 und Häuser 6–7 Figurenhöhen; keine
       „riesigen Objekte" mehr, keine ablösende Schweben-Kante.
+      **Vom Nutzer abgenommen am 17.12.** („jap sieht deutlich besser aus").
 * [ ] `iso_objekte_atlas.png` + Manifest: je Motiv Blockgrenzen, Grundriss
       (`feld`) und unten-Mitte-Anker stimmig; kein angeschnittener Bildrand.
 * [ ] `vorschau_sprites.png`: acht Motive wirken wie ein Satz (Licht von
