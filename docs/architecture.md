@@ -11,7 +11,12 @@
   - `Voice` – Voice-Server (späterer Release; Teil der fünf-Dienste-Zielarchitektur)
 - **Zielplattformen**: mindestens `linux-amd64` und `linux-arm64` (Debian/Linux); Realm-Server als Rust-Binary
 - **DB**: MariaDB 10 (Auth-DB `auth`, Realm-DB `realm_state_<realm>` mit statischen + dynamischen Realm-Daten; keine zentrale `world_data`)
-- **Netz**: WebSocket, spätere binäre Pakete (ID + Felder), 10 Hz Server-Tick
+- **Netz**: WebSocket, spätere binäre Pakete (ID + Felder), 10 Hz Server-Tick.
+  Weltinhalt wird **seedbasiert übergeben**: der Realm pusht beim Einstieg
+  Abschnitte als `(biom, seed, art)`-Tupel (S2C 29 `WORLD`) — keine Kacheln,
+  keine Assetlisten; Details und Hash-Vertrag in `Tilefabrik.md` §7
+  („Schritt H im Detail"), gemeinsame Handreichung
+  `content/world/biome_andora.json` (Export des Werkzeugs `tools/tilefabrik`).
 - **Client-Schutz**: RENDER_CAP (48/64 Entities), auto perf_mode, Chunk-Texture-Batching
 - **Client-Performance-Grundsatz:** Ziel 60 FPS, Untergrenze 30 FPS unter definierter hoher Last (Raspberry Pi 4); gilt für den Godot-Referenzclient; weitere Clients sind nicht darauf beschränkt, dürfen aber keine gameplayrelevanten Unterschiede erzeugen (`Mehrere_Offizielle_Clients.md`). „Definierte hohe Last" = Last innerhalb der oben genannten Client-Schutzmechanismen (RENDER_CAP, auto perf_mode, Chunk-Texture-Batching, aktive Effekte im jeweiligen perf_mode-Budget); konkrete perf_mode-Degradationswerte werden später durch Performance-Tests auf dem Raspberry Pi 4 festgelegt. Details: `Clientdarstellung_und_Performance.md`.
 

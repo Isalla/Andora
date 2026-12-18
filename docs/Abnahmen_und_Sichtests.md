@@ -7,8 +7,8 @@ Verbindungen brauchen. Jede Aufgabennummer hält ihre Grenze ausdrücklich fest
 Abnahmetag** alle offenen Punkte abarbeitet und danach die Dokus nachgezogen
 werden können.
 
-**Stand:** 18.12.2026, `main` = Eintrag 43, Realm-Suite **1224/1224** offline grün;
-offene Sehabnahmen K, L, M, N, O (Tilefabrik) plus die Abschnitt-3-Entscheidungen.
+**Stand:** 18.12.2026, `main` = Eintrag 44, Realm-Suite **1234/1234** offline grün;
+offene Sehabnahmen K, L, M, N, O, P (Tilefabrik) plus die Abschnitt-3-Entscheidungen.
 Diese Datei ist Arbeitsliste, keine Spezifikation — die Maßregel bleibt die
 jeweils zitierte Nummer.
 
@@ -279,6 +279,36 @@ begehbares Zelt-Inneres und Elfen-Sichtbarkeit sind Client-Themen (H).
       (bewusste Inhalts-Erweiterung, Kacheln unverändert). Ist das so
       gewollt, oder soll die Schauraum-Karte auf einen festen
       Bestands-Satz eingefroren werden?
+
+---
+
+### P — Welt-Übergabe Schritt H (Nr. 44, Tilefabrik-Iteration 13, 18.12.2026)
+
+Dateien: Realm-Code `src/realm-rs/src/worldgen.rs` (+ `protocol.rs`,
+`handlers.rs`, `config.rs`), Handreichung `content/world/biome_andora.json`,
+Testclient `tc_world.gd`/`tc_main.gd`/`shared/protocol.gd` (die `.gd` des
+Testclients sind repo-seitig gitignore-Ausnahme — die Änderungen liegen in
+der lokalen Arbeitskopie). **Sichtest braucht einen neu gebauten und neu
+gestarteten Realm** (`cargo build -j 1`, das Binary bettet die Handreichung
+per `include_str!` ein) und den Testclient dieser Arbeitskopie.
+
+* [ ] Nach dem Einstieg (WELCOME) erscheint die Welt in **25 farbigen
+      Feldern** (5×5, je 24×20 m) mit Beschriftung `biom/art · seed`; der
+      Spieler steht mittig im mittleren Feld. Randlinien schließen bündig
+      (keine Lücken/Überlappungen).
+* [ ] Die Konsolenzeile `[world] S2C WORLD: 25 Abschnitte, world_seed …`
+      kommt genau einmal pro Einstieg (Push nach WEATHER).
+* [ ] Biome-Farben lesenbar: andora grün, steppe oliv, wueste sandig,
+      sumpf dunkelgrün — ein Feld pro Abschnitt, keine Höhlen-Felder.
+* [ ] Determinismus: zweiter Einstieg an derselben Stelle ⇒ identische
+      Tupel; Einstieg zwei Abschnitte weiter ⇒ Fenster verschoben, aber
+      überlappende Abschnitte haben dieselben Tupel (Stichprobe).
+* [ ] Bewertungsfrage: Abschnittsmaß 12×10 Kacheln (24×20 m) und
+      Standard-`WORLD_SEED` 20261218 so gehalten, oder andere Werte?
+* [ ] Entscheidungsfrage für L13: zieht der echte Client den Atlas
+      direkt aus `iso_atlas.png` + Manifest (wie exportiert) — oder
+      möchtest du vorher noch eine Zwischenvorschau (Standbild einer
+      Generator-Karte als Godot-Szene)?
 
 ---
 

@@ -139,6 +139,15 @@ pub mod s2c {
     /// zurückgespiegelt. Beim Einstieg sendet der Server den aktuellen Stand
     /// unaufgefordert (ok:true) inklusive verbleibender Einstiegssperre.
     pub const LOAD_RESULT: i64 = 28;
+    /// Seedbasierte Welt-Übergabe (L12, docs/Tilefabrik.md §7 „Schritt H im
+    /// Detail"): {world_seed, tile_m, section:{w,h}, origin:{i,j}, cols, rows,
+    /// sections:[{i,j,biom,seed,art},…]} — row-major ab origin. Der Realm sagt
+    /// damit Oberflächen-Abschnitte AN (Tupel statt Assetliste: nie Kacheln,
+    /// Dateinamen oder Asset-Listen); Darstellung und Kachelfeld erzeugt der
+    /// Client aus derselben Handreichung `content/world/biome_andora.json`.
+    /// Push (seq 0), ausschließlich beim Einstieg, direkt nach WEATHER — kein
+    /// C2S-Gegenstück, kein Broadcast bei Bewegung (V1, Nachziehen ist L13).
+    pub const WORLD: i64 = 29;
 }
 
 /// Drahtformat einer Nachricht: {seq, type, data} als JSON-Frame.

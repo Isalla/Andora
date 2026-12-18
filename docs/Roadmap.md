@@ -74,8 +74,8 @@ Suite-Maßstab: Realm offline **1224/1224** grün (Stand Eintrag 37).
 | L8 | ~~Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad~~ — **umgesetzt** (Eintrag 34, 16.12.): Die Serverseite war mit 15e bereits vollständig eingebaut und geprüft (Commit über `persist::commit_validated_trade`, Inventar-Folgestand an beide Parteien, 18 Modul- + 4 Dispatch-Tests) — die Lücke lag im aktuellen Testscene: neues Panel `testclient/tc_trade.gd` + Verdrahtung in `tc_main.gd` (Kontextmenü „Handel", C2S 21/Absichten, S2C 22/Events, `pending` ≠ Erfolg, Inventar über bestehenden S2C-23-Push) + `selected_for_trade()` in `tc_inventory.gd` + i18n `tc_tr_*`. Kein Server-Code, keine Protokolländerung, keine Migration; Headless 33/33. Live-Zweiverbindungsabnahme bleibt L14 | `Projekt-Status.md` 15d/15e | ✓ |
 | L9 | ~~Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript~~ — **umgesetzt** (Eintrag 36, 16.12.): Realm-Anbindung V1 nach `Lua-Scripting-System.md` §24 — eigener Service-Thread „andora-lua" mit Worker-Pool hinter begrenzten Kanälen (Realm wartet **nie** auf Lua, führt Lua **nie** unter dem World-Lock aus), erste Events aus realer produktiver Quelle (`quest_accepted` an der dauerhaften Annahme, `quest_completed` am COMMIT des Abschlusses; beide `Droppable`), Request-Ausführung über **geschlossene Freigabeliste** (einzige ausgeführte Aktion `notice` = Systemzeile an den Spieler des Eventkontexts, keine Protokolländerung, keine Migration), Handler-Auflösung auch als Environment-Funktion → eine Datei trägt Definition **und** Verhalten; `content/quests/tc_q_*.lua` sind die ersten versionierten Content-Skripte. Suite **1210/1210**. Offen bleiben bewusst: `npc_killed` (Kill-Kredit liegt in `combat_tick` unter World-Lock), Watchdog/Telemetrie (Stufen 4/5), Hot-Reload, weitere Domänen, Pi-Sehtest als Nutzerabnahme | `Lua-Scripting-System.md` | ✓ |
 | L10 | ~~Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte~~ — **umgesetzt** (Eintrag 37, 16.12.): serverseitiger **Key-Resolver** nach `i18n/README.md` — der Realm lädt nur den Master `i18n/en.json` als Key-Katalog und ist autoritativ darüber, *welcher* Key in eine Spielermeldung gehört; `notice` hat damit zwei Formen (`{text}` wie bisher, `{key, args}` neu) und sendet Key + Argumente im bestehenden `CHAT`-Frame — **keine Protokollversion, keine übersetzten Inhalte erfunden**. `I18N_ROOT` leer = inaktiv | `i18n/README.md`, `Projekt-Status.md` 11/37 | M |
-| L11 | Weltinhalte: ~~Türme/Zinnen/Torhaus~~ + ~~Biome-Sections + Kartengeneratoren (Flüsse, Seen, Küsten)~~ + ~~Höhlen-Generator~~ + ~~Kultur-Set-Ausbau (Elfenzugang, Speicher, Seed-Lager)~~ — **komplett geliefert 17./18.12.** (Iterationen 9–12, Einträge 40/41/42/43, M1–M4; Sehabnahmen L, M, N und O offen) | `Tilefabrik.md` §7 | ✓ (Rest: Übergabe = L12) |
-| L12 | Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol — Bindeglied zwischen Tilefabrik und echtem Client | `Tilefabrik.md` §7 H, `Architektur.md` | M |
+| L11 | Weltinhalte: ~~Türme/Zinnen/Torhaus~~ + ~~Biome-Sections + Kartengeneratoren (Flüsse, Seen, Küsten)~~ + ~~Höhlen-Generator~~ + ~~Kultur-Set-Ausbau (Elfenzugang, Speicher, Seed-Lager)~~ — **komplett geliefert 17./18.12.** (Iterationen 9–12, Einträge 40/41/42/43, M1–M4; Sehabnahmen L, M, N und O offen) | `Tilefabrik.md` §7 | ✓ (Rest: Übergabe = L12, geliefert 18.12., Eintrag 44) |
+| L12 | ~~Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol~~ — **geliefert 18.12.** (Iteration 13, Eintrag 44, M5): Realm pusht beim Einstieg S2C 29 `WORLD` als `(biom, seed, art)`-Tupel, Integer-Ableitung, Handreichung `content/world/biome_andora.json`, Testclient zeigt Platzhalterfelder | `Tilefabrik.md` §7 H, `architecture.md` | ✓ (echter Client = L13) |
 | L13 | Echter Client: Testclient-Ersatz mit Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md` | L |
 | L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a — **Sammelliste steht: `Abnahmen_und_Sichtests.md`** (alle offenen Sichtests, Vorbereitung, Erwartung; Vorbedingungen dort Abschnitt 3) | `Projekt-Status.md`, `Abnahmen_und_Sichtests.md` | S |
 | L15 | Voice, Telemetrie-Implementierung, Wetter V1.1-Offene-Punkte | `Projekt-Status.md` 7, `Telemetrie_und_Analyse.md`, `ANDORA-WEATHER_V1.md` | später |
@@ -86,7 +86,9 @@ ist die Iso-Tafel `demo_scr.jpg`), B Icons selbst über den eigenen ComfyUI,
 C Reihenfolge (Block 1 Iso-Terrain + Objekt-Sprites, Block 2 Icons + NPC),
 D Artefakte ins Repo (`testclient/art/` per `.gitignore`-Ausnahme versioniert).
 **Block 1 ist geliefert (16./17.12., Eintrag 38)** — es fehlt die Sehabnahme
-(Abschnitt K dort) und dann Block 2. Offen bleibt die Serverseite von L11/L12;
+(Abschnitt K dort) und dann Block 2. Die Serverseite von L11/L12 ist
+geliefert (L12, Eintrag 44 — S2C 29 WORLD); offen sind die Sehabnahmen
+K–P und der echte Client-Renderer (L13);
 die Pi- und Sichtest-Punkte stehen gebündelt in `Abnahmen_und_Sichtests.md` (L14).
 
 ## 3. Die Reihenfolge
@@ -140,8 +142,14 @@ Spec + prozedurale Generatoren für Flüsse, Seen und Küsten (Iteration 10,
 (Iteration 12, Elfen-Zugang `wurzelanstieg` + zweiter Hüttentyp
 `elfenspeicher`, Dörfer und Lager aus Seed-Positionen,
 `vorschau_kulturen.png`, Sehabnahme Punkt O offen) — **L11 ist damit
-werkzeugseitig durch**; es folgt nur noch die Übergabe H (= L12, Seed ins
-Protocol, erster Meilenstein mit Realm-/Client-Code).
+werkzeugseitig durch**.
+**Übergabe geliefert (18.12., M5, Eintrag 44):** L12 — der Realm sagt beim
+Einstieg Oberflächen-Abschnitte als `(biom, seed, art)`-Tupel an (S2C 29
+`WORLD`, rein integer abgeleitet), das Werkzeug exportiert die gemeinsame
+Handreichung `content/world/biome_andora.json`, der Testclient stellt
+Platzhalterfelder dar (Sehabnahme Punkt P offen). **Damit ist Phase 3
+abgeschlossen** — es folgt Phase 4 (L13 echter Client-Renderer aus
+Handreichung + Atlas).
 
 **Phase 4 — Client und Betrieb.** L13 echter Client (baut auf L12 auf), L14
 Abnahmefahrten (Test-Pi, grafische Abnahme), L15 Voice/Telemetrie/Wetter.

@@ -56,6 +56,7 @@ uebergaenge = ["wasser"]
 # ── Biome (§7 Schritt F): Paletten + Regeln aus vorhandenem Bodenmaterial, ──
 # ── kein KI-Bild. Neues Biome = ein Abschnitt; Materialband Flachland→Hochland.
 [biom.andora]
+generator     = "karten"
 materialien   = ["gras", "erde"]              # grüne Testkarte = Biome 1;
 wasser        = "wasser"                      # Hochland-Band: feste Trampel-
 strand        = "sand"                        # erde, Fels folgt als eigenes
@@ -68,6 +69,7 @@ deko          = ["flora.eiche", "flora.kiefer", "flora.birke"]
 deko_dichte   = 0.12
 
 [biom.steppe]
+generator     = "karten"
 materialien   = ["erde", "gras"]              # Gras-/Erdmischung, dürftiger
 wasser        = "wasser"
 strand        = ""                            # Ufer darf auch leer sein: Wasser
@@ -80,6 +82,7 @@ deko          = ["flora.kiefer"]
 deko_dichte   = 0.04
 
 [biom.wueste]
+generator     = "karten"
 materialien   = ["sand"]                      # Sand/Dünen; Oasen: niedriger
 wasser        = "wasser"                      # Pegel, seltenes Wasser
 strand        = "sand"
@@ -92,6 +95,7 @@ deko          = []
 deko_dichte   = 0.0
 
 [biom.sumpf]
+generator     = "karten"
 materialien   = ["erde", "gras"]              # Morast: viel Wasser, Schlick=Erde,
 wasser        = "wasser"                      # Sumpfgras=Gras (eigene Materialien
 strand        = "erde"                        #   wären eine neue [boden.*]-Zeile)
@@ -106,6 +110,7 @@ deko_dichte   = 0.06
 # Höhlen (§7 Schritt G): materialien = [Grundfläche, Wand]; Ganglänge
 # "schritte", Hallendichte "hallen", werkzeug-eigene Deko "eigendeko".
 [biom.hoehle]
+generator     = "hoehlen"
 materialien   = ["hoehle", "hoehlenwand"]
 wasser        = "wasser"
 strand        = ""
@@ -118,6 +123,7 @@ eigendeko     = "stalagmit"
 deko_dichte   = 0.55
 
 [biom.hoehle_see]
+generator     = "hoehlen"
 materialien   = ["hoehle", "hoehlenwand"]
 wasser        = "wasser"
 strand        = ""

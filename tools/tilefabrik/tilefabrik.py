@@ -111,6 +111,7 @@ def load_spec(path):
             "kurve": float(e.get("kurve", 1.0)),        # Flussmaender-Ausschlag
             "deko": list(e.get("deko", [])),            # Sprite-Schluessel
             "deko_dichte": float(e.get("deko_dichte", 0.12)),
+            "generator": str(e.get("generator", "karten")),  # karten|hoehlen (§7 H)
             "schritte": int(e.get("schritte", 85)),    # Hoehlen-Rundwanderpfad
             "hallen": float(e.get("hallen", 0.06)),
             "eigendeko": e.get("eigendeko", ""),       # werkzeug-eigene Dekoart
@@ -2600,6 +2601,83 @@ def vorschau_kulturen(sprites, tiles, jobs, path):
     print(f"OK  {path} (Kultur-Sets)", flush=True)
 
 
+def export_handreichung(bioms, a_out, path):
+    """Server-/Client-Handreichung (§7 Schritt H, Iteration 13): Biome-Tabelle
+    aus den [biom.*]-Abschnitten + Raummaß-Vertrag + Ableitungs-Formel +
+    MD5 der Auslieferungen. Der Realm bettet diese Datei ein
+    (content/world/biome_andora.json), der L13-Client liest dieselbe —
+    ein Export, zwei Verbraucher. Byte-deterministisch (feste Reihenfolge)."""
+
+    def md5(p):
+        return (hashlib.md5(open(p, "rb").read()).hexdigest()
+                if os.path.exists(p) else "")
+
+    bi = OrderedDict()
+    for key, b in bioms.items():
+        arten = (["seen", "kueste", "fluss"] if b["generator"] == "karten"
+                 else ["hof"])
+        e = OrderedDict([
+            ("generator", b["generator"]),
+            ("arten", arten),
+            ("materialien", list(b["materialien"])),
+            ("wasser", b["wasser"]),
+            ("strand", b["strand"]),
+            ("pegel", b["pegel"]),
+            ("strand_breite", b["strand_breite"]),
+            ("skala", b["skala"]),
+            ("oktaven", b["oktaven"]),
+            ("kurve", b["kurve"]),
+            ("deko", list(b["deko"])),
+            ("deko_dichte", b["deko_dichte"]),
+        ])
+        if b["generator"] == "hoehlen":
+            e["schritte"] = b["schritte"]
+            e["hallen"] = b["hallen"]
+            e["eigendeko"] = b["eigendeko"]
+        bi[b["name"]] = e
+    repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "..", ".."))
+    atlas = os.path.join(a_out, "iso_atlas.png")
+    objektp = os.path.join(repo, "testclient", "art", "sprites",
+                           "2026-12-17_objekte", "iso_objekte_atlas.json")
+    doc = OrderedDict([
+        ("version", 1),
+        ("herkunft", "tilefabrik iteration 13"),
+        ("vertrag", OrderedDict([
+            ("section", OrderedDict([("w", 12), ("h", 10)])),
+            ("tile_m", 2.0),
+            ("einstieg_radius", 2),
+            ("sm64", "z = x + 0x9E3779B97F4A7C15; "
+                     "z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9; "
+                     "z = (z ^ (z >> 27)) * 0x94D049BB133111EB; "
+                     "sm64 = z ^ (z >> 31)  (u64, wrap-around)"),
+            ("ableitung", "h = sm64(world_seed + i * 0x9E3779B97F4A7C15 + "
+                          "j * 0xC2B2AE3D27D4EB4F); "
+                          "biom = karten_biome nach Key sortiert [h mod K]; "
+                          "art = biom.arten[(h >> 32) mod len(arten)]; "
+                          "abschnitts_seed = sm64(h ^ 0xD1B54A32D192ED03) "
+                          "& 0x1FFFFFFFFFFFFF (53 Bit, JSON-double-sicher); "
+                          "i, j als u64 (two's complement)"),
+            ("hinweis", "realm sendet die abgeleiteten Tupel in S2C 29 WORLD; "
+                        "Kachelfelder: karten_generator/hoehlen_generator "
+                        "bleiben normative Referenz im Werkzeug (Client L13)"),
+        ])),
+        ("biome", bi),
+        ("auslieferung", OrderedDict([
+            ("iso_atlas", OrderedDict([("datei", "iso_atlas.png"),
+                                       ("md5", md5(atlas))])),
+            ("objekte_atlas", OrderedDict([
+                ("datei", "testclient/art/sprites/2026-12-17_objekte/"
+                          "iso_objekte_atlas.json"),
+                ("md5", md5(objektp))])),
+        ])),
+    ])
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    print(f"OK  {path} (Handreichung, {len(bi)} Biome)", flush=True)
+
+
 # ── Haupteingang ─────────────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser(description="Tilefabrik — Spec -> Comfy -> Kacheln/Sprites")
@@ -2697,6 +2775,8 @@ def main():
                              os.path.join(a.out, "vorschau_generatoren.png"))
         vorschau_hoehlen(tiles, qf, jobs, bioms,
                          os.path.join(a.out, "vorschau_hoehlen.png"), rohdir)
+        export_handreichung(bioms, a.out,
+                            os.path.join(a.out, "handreichung_andora.json"))
     print("TILEFABRIK_FERTIG", flush=True)
     sys.exit(0 if ok else 2)
 

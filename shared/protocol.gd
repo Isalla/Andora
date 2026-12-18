@@ -39,8 +39,13 @@ const S2C = {
 	"GROUP_INFO": 18, "GROUP_INVITE_S2C": 19, "GROUP_TOAST": 20,
 	"ATTRIBUTE_RESULT": 21, "PLAYER_TRADE": 22, "INVENTORY": 23,
 	"VITALS": 24, "INVENTORY_RESULT": 25,
-	"WEATHER": 26, "REVIVE_RESULT": 27, "LOAD_RESULT": 28
+	"WEATHER": 26, "REVIVE_RESULT": 27, "LOAD_RESULT": 28,
+	"WORLD": 29
 }
+# WORLD (29) seedbasierte Welt-Uebergabe (L12, docs/Tilefabrik.md §7 Schritt H):
+# {world_seed, tile_m, section:{w,h}, origin:{i,j}, cols, rows,
+# sections:[{i,j,biom,seed,art},...]} row-major ab origin — Tupel statt
+# Assetliste, Push beim Einstieg nach WEATHER, kein C2S-Gegenstueck.
 # LOAD_RESULT (28) Antwort auf C2S 24 (docs/Ausruestungsfuehrung.md §10.3):
 # {ok, load?, reason?, ready_in_ms?}; stabile reasons invalid_load /
 # load_unavailable / already_handled. seq ist Korrelation.

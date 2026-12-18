@@ -810,6 +810,24 @@ pub async fn handle_hello(
         let _ = tx.send(world.weather.frame().encode());
     }
 
+    // Seedbasierte Welt-Übergabe (S2C 29 WORLD, Push seq 0, L12): der Realm
+    // sagt die Oberflächen-Abschnitte um den Einstiegspunkt als
+    // (biom, seed, art)-Tupel an — nie Kacheln, Dateinamen oder Assetlisten
+    // (docs/Tilefabrik.md §7 „Schritt H im Detail"). Der Client stellt dar
+    // und bezieht alles Weitere aus derselben Handreichung
+    // (content/world/biome_andora.json); die Kachelfeld-Ableitung ist Sache
+    // des Werkzeugs/Renderers, nicht dieses Frames.
+    {
+        let (sx, sy) = {
+            let world = ctx.shared.lock().await;
+            match world.players.get(&c.id) {
+                Some(p) => (p.x, p.y),
+                None => (0.0, 0.0),
+            }
+        };
+        let _ = tx.send(crate::worldgen::frame(&ctx.cfg.world, sx, sy).encode());
+    }
+
     // Own HP initial state (S2C 4 STATE, owner only): HP comes ONLY via STATE
     // (WELCOME/VITALS never carry HP) — without this push the Client would
     // show uninitialized values after login. Push (seq 0), same frame shape
@@ -2712,6 +2730,7 @@ pub(crate) mod tests {
             persist: crate::config::persist_config(&env),
             weather: crate::config::WeatherCfg::default(),
             death: crate::config::DeathCfg::default(),
+            world: crate::config::WorldCfg::default(),
             races: crate::config::RacesCfg::default(),
             security: crate::config::security_config(&env)
                 .expect("Testkonfiguration ohne SEC_*-Fehler"),
@@ -3499,6 +3518,7 @@ pub(crate) mod tests {
             persist: crate::config::persist_config(&env),
             weather: crate::config::WeatherCfg::default(),
             death: crate::config::DeathCfg::default(),
+            world: crate::config::WorldCfg::default(),
             races: crate::config::RacesCfg::default(),
             security: crate::config::security_config(&env)
                 .expect("Testkonfiguration ohne SEC_*-Fehler"),
@@ -3702,6 +3722,25 @@ pub(crate) mod tests {
             1,
             "genau eine WELCOME-Komposition mit mailboxes"
         );
+    }
+
+    /// Struktur-Invariante der L12-Einstiegskette (Produktionsquelle, Muster
+    /// `include_str!`): nach dem WEATHER-Push folgt genau ein WORLD-Push aus
+    /// `worldgen::frame` mit der Spielerposition — kein dritter Karten-Frame,
+    /// keine Assetliste im Handler. Die concat-Zerlegung verhindert, dass der
+    /// Suchstring sich selbst in diesem Test findet.
+    #[test]
+    fn world_push_follows_weather_in_hello() {
+        let src = include_str!("handlers.rs");
+        let wx = "world.weather.frame()";
+        let wd = concat!("worldgen::frame(&ctx.", "cfg.world, sx, sy)");
+        let iw = src.find(wx).expect("WEATHER-Push im Einstiegspfad");
+        let id_ = src.find(wd).expect("WORLD-Push im Einstiegspfad");
+        assert_eq!(src.matches(wd).count(), 1, "genau ein WORLD-Push");
+        assert!(iw < id_, "WORLD folgt direkt nach WEATHER (Reihenfolge)");
+        // Nach WEATHER darf nur der WORLD-Block folgen, nicht ein weiterer
+        // Frame eigener Art vor dem INVENTORY-Folgepfad.
+        assert!(src[iw..id_].contains("S2C 29 WORLD"), "Kommentarblock als Anker");
     }
 
     #[tokio::test]

@@ -42,6 +42,7 @@ mod spool;
 mod trade;
 mod weather;
 mod world;
+mod worldgen;
 
 use std::path::PathBuf;
 use std::sync::Arc;

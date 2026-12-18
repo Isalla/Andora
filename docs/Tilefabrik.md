@@ -17,7 +17,12 @@ Demo `vorschau_hoehlen.png`. Iteration 12 (18.12., Schritt D, Ausbau —
 Kultur-Sets): Elfenzugang `wurzelanstieg` + zweiter Hüttentyp
 `elfenspeicher`, Dörfer und Lager aus Seed-Positionen
 (`_panel_elfendorf`/`_panel_nomadenlager`); zwei neue KI-Bilder,
-Vier-Panels-Demo `vorschau_kulturen.png`.**
+Vier-Panels-Demo `vorschau_kulturen.png`. Iteration 13 (18.12., Schritt H —
+Übergabe): Realm sendet beim Einstieg S2C 29 `WORLD` — Abschnitte als
+`(biom, seed, art)`-Tupel statt Assetliste, Integer-Ableitung,
+Handreichungs-Export `content/world/biome_andora.json` (Werkzeug ⇒ Realm +
+L13-Client), Testclient zeigt Platzhalterfelder; Real-Renderer folgt als
+L13.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -376,9 +381,10 @@ Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) **Turm/Zinne
 ~~Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
 Küstenlinien)~~ (umgesetzt, Iteration 10 — Detail unten), G) ~~Höhlen-Generator~~
 (umgesetzt, Iteration 11 — Detail unten), ~~Kultur-Set-Ausbau~~ (umgesetzt,
-Iteration 12 — Ausbau-Block unter „Schritt D im Detail"), H) Übergabe an
+Iteration 12 — Ausbau-Block unter „Schritt D im Detail"), H) ~~Übergabe an
 Server/Client (Seed
-statt Assetliste im Protocol — eigener Auftrag).
+statt Assetliste im Protocol — eigener Auftrag)~~ (umgesetzt, Iteration 13 —
+Detail unten; der eigentliche Client-Renderer folgt als L13).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
 sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
@@ -585,6 +591,62 @@ Montage aus dem Bestand:
 * **Grenze:** Welt-Anschluss/Übergabe (Schritt H) und echte Beleuchtung
   (Client) offen.
 
+Schritt H im Detail (Übergabe — Seed statt Assetliste, Iteration 13,
+18.12. — M5 = L12): das Protocol kannte nie eine Assetliste (Begriff nur in
+den Docs) und der Realm erzeugte nie Karteninhalt — dieser Schritt **baut
+die Brücke**: der Realm wird zum Ansager von Welt-Abschnitten, der Client
+(der echte Renderer folgt in L13) bezieht alles Weitere aus Werkzeug-Export.
+
+* **Neue Nachricht S2C 29 `WORLD`** (Push, seq 0, beim Einstieg direkt nach
+  `WEATHER`; Muster: additiv wie 26, keine C2S-Antwort):
+  `{world_seed, tile_m, section:{w,h}, origin:{i,j}, cols, rows,
+  sections:[{i,j,biom,seed,art}, …]}` — row-major ab `origin`. `biom` ist
+  der Biome-Key des Werkzeugs (`andora`, `wueste`, …), `seed` die
+  Abschnitts-Saat, `art` die Bauart (`seen|kueste|fluss` für
+  Karten-Generatoren, `hof` für Höhlen). **Der Server schickt Tupel, niemals
+  Kacheln, Dateinamen oder Asset-Listen** — Weltinhalt =
+  `(biom, seed, art)`; Darstellung bleibt Client (§ `architecture.md`:
+  „Realm liefert Spielzustand, Client entscheidet die Darstellung").
+* **Raummaß-Vertrag** (steht auch im Export, damit L13 identisch rechnet):
+  Abschnitt 12×10 Kacheln, 1 Kachel = 2,0 m (`tile_m`), Einstieg-Fenster =
+  Radius 2 um die Spielerkachel (`floor(koordinate/tile_m)`) ⇒ 5×5 = 25
+  Abschnitte. `world_seed` kommt aus `config.env` (`WORLD_SEED`, Standard
+  20261218), Radius über `WORLD_RADIUS`.
+* **Abschnitts-Ableitung ist reines Integer-Hashen** (kein Floating-Point —
+  damit sprachübergreifend bitgenau): pro Sektion `(i, j)` ein
+  splitmix64-Finalizer über `world_seed + i·0x9E3779B97F4A7C15 +
+  j·0xC2B2AE3D27D4EB4F` (u64, wrap-around); Biome-Index = `h mod K` über den
+  nach Key **sortierten** Karten-Biomen, Bauart-Index = `(h ≫ 32) mod A`,
+  Abschnitts-Seed = `splitmix64(h ^ 0xD1B54A32D192ED03) & 0x1F_FFFF_FFFF_FFFF`
+  (53-Bit-Maske, damit der Seed als JSON-Zahl double-sicher beim Client
+  ankommt). Höhlen-Biome
+  (Generator `hoehlen`) sind für Oberflächen-Fenster ausgeschlossen. Die
+  Ableitung ist die **Standardsetzung des Servers**; gesendet werden die
+  fertigen Tupel, sodass Sonder-Abschnitte (Quest-Gebiete) später gezielt
+  überschrieben werden können, ohne das Protocol zu ändern.
+* **Registry-Handreichung vom Werkzeug:** `tilefabrik.py --build` schreibt
+  `handreichung_andora.json` — Biome-Tabelle aus den `[biom.*]`-Abschnitten
+  (`generator`, `arten`, Materialien, Rausch- und Deko-Parameter),
+  Raummaß-Vertrag, Hash-Formel als Text und MD5 der Auslieferungen
+  (`iso_atlas.png`, `iso_objekte_atlas.json`). Installierte Fassung:
+  `content/world/biome_andora.json`; **der Realm bettet sie per
+  `include_str!` ein** (offline-testbar, versioniert, kein Laufzeit-IO;
+  nach Spec-Änderung: Export kopieren + Realm neu bauen). Der L13-Client
+  liest **dieselbe** Datei — ein Export, zwei Verbraucher.
+* **Testclient (nur Konsum-Beweis, kein Renderer):** `shared/protocol.gd`
+  spiegelt ID 29; `tc_main.gd` nimmt `WORLD` an, `tc_world.gd` setzt die
+  Abschnitte als **Platzhalter-Felder** (je Biome eine Farbe, Randlinien,
+  Beschriftung `biom/art/seed`) auf die bestehende Platzhalterwelt — Sicht-
+  bar ist die Übergabe, gemalt wird sie in L13.
+* **Normativ bleibt das Werkzeug:** die Feld-Generatoren
+  (`karten_generator`/`hoehlen_generator`) wandern **nicht** in den Realm —
+  der Server braucht heute keine Kollisionsfelder, und die
+  Float-Rausch-Bitgenauigkeit über Sprachgrenzen ist bewusst **kein**
+  Übergabe-Vertrag (Integer-Tupel sind es). Ein Goldener-Test fixt die
+  25er-Fenster des Standard-Seeds; Parität Client↔Werkzeug prüft L13.
+* **Grenze:** echter Iso-Renderer (L13), Sonder-Abschnitte aus der DB,
+  Portal/Übergang in Höhlen-Sektionen, Biome-Heißwechsel ohne Neubau.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -592,8 +654,9 @@ Montage aus dem Bestand:
   **Sand** — Sand war vorher nirgends vorhanden), 57 Kacheln: Grundrauten, je
   Spec-Übergang 4 Kanten + 4 Ecken in beiden Richtungen, dazu
   `klippe_w|s|e` + `klippe_front`. Provenienz (Server, Seeds, Nahtwerte,
-  Sand-Nachzug) steht in der `README.md` dort. Der Testclient lädt weiterhin
-  das Set vom 12.11.; der Umstieg ist L12.
+  Sand-Nachzug) steht in der `README.md` dort. Kein Renderer lädt diesen
+  Atlas bisher — seit L12 zeigt der Testclient immerhin die vom Server
+  angesagten Abschnitte (Platzhalterfelder); atlasechtes Zeichnen ist L13.
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
   materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.
@@ -612,7 +675,15 @@ Montage aus dem Bestand:
   Endgroessen-Atlas `iso_objekte_atlas.png` (Raster 64×32, Manifest `.json`) —
   Zielhöhen `end_hoehe` in der Spec, Grundriss marktstand auf 3×3 mit
   NPC-Mitte gesetzt; die Einzel-PNGs bleiben Rohauflösung-Quellmaterial.
-  Kein Client lädt die Sprites; Einstieg ist L12.
+  Kein Client lädt die Sprites; die Übergabe steht seit L12 (Platzhalter),
+  atlasechtes Zeichnen folgt in L13.
+* **Handreichung für Server und Client (L12, 18.12., Iteration 13):**
+  `--build` schreibt zusätzlich `handreichung_andora.json` ins
+  Arbeitsverzeichnis; die installierte Fassung liegt versioniert im Repo als
+  `content/world/biome_andora.json` (der Realm bettet sie per `include_str!`
+  ein, der L13-Client liest dieselbe Datei). Inhalt: Biome-Tabelle der
+  `[biom.*]`-Abschnitte, Raummaß-Vertrag, Ableitungs-Formel, MD5 der
+  Auslieferungen — byte-deterministisch, Details §7 „Schritt H im Detail".
 * **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
   (`Abnahmen_und_Sichtests.md` Abschnitt K). Block 2 = Item-Icons 256×256
   und NPC-Sprites.

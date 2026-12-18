@@ -1,0 +1,162 @@
+{
+ "version": 1,
+ "herkunft": "tilefabrik iteration 13",
+ "vertrag": {
+  "section": {
+   "w": 12,
+   "h": 10
+  },
+  "tile_m": 2.0,
+  "einstieg_radius": 2,
+  "sm64": "z = x + 0x9E3779B97F4A7C15; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) * 0x94D049BB133111EB; sm64 = z ^ (z >> 31)  (u64, wrap-around)",
+  "ableitung": "h = sm64(world_seed + i * 0x9E3779B97F4A7C15 + j * 0xC2B2AE3D27D4EB4F); biom = karten_biome nach Key sortiert [h mod K]; art = biom.arten[(h >> 32) mod len(arten)]; abschnitts_seed = sm64(h ^ 0xD1B54A32D192ED03) & 0x1FFFFFFFFFFFFF (53 Bit, JSON-double-sicher); i, j als u64 (two's complement)",
+  "hinweis": "realm sendet die abgeleiteten Tupel in S2C 29 WORLD; Kachelfelder: karten_generator/hoehlen_generator bleiben normative Referenz im Werkzeug (Client L13)"
+ },
+ "biome": {
+  "andora": {
+   "generator": "karten",
+   "arten": [
+    "seen",
+    "kueste",
+    "fluss"
+   ],
+   "materialien": [
+    "gras",
+    "erde"
+   ],
+   "wasser": "wasser",
+   "strand": "sand",
+   "pegel": 0.3,
+   "strand_breite": 1,
+   "skala": 4.0,
+   "oktaven": 4,
+   "kurve": 1.0,
+   "deko": [
+    "flora.eiche",
+    "flora.kiefer",
+    "flora.birke"
+   ],
+   "deko_dichte": 0.12
+  },
+  "steppe": {
+   "generator": "karten",
+   "arten": [
+    "seen",
+    "kueste",
+    "fluss"
+   ],
+   "materialien": [
+    "erde",
+    "gras"
+   ],
+   "wasser": "wasser",
+   "strand": "",
+   "pegel": 0.28,
+   "strand_breite": 1,
+   "skala": 6.5,
+   "oktaven": 4,
+   "kurve": 0.8,
+   "deko": [
+    "flora.kiefer"
+   ],
+   "deko_dichte": 0.04
+  },
+  "wueste": {
+   "generator": "karten",
+   "arten": [
+    "seen",
+    "kueste",
+    "fluss"
+   ],
+   "materialien": [
+    "sand"
+   ],
+   "wasser": "wasser",
+   "strand": "sand",
+   "pegel": 0.24,
+   "strand_breite": 2,
+   "skala": 8.5,
+   "oktaven": 3,
+   "kurve": 0.7,
+   "deko": [],
+   "deko_dichte": 0.0
+  },
+  "sumpf": {
+   "generator": "karten",
+   "arten": [
+    "seen",
+    "kueste",
+    "fluss"
+   ],
+   "materialien": [
+    "erde",
+    "gras"
+   ],
+   "wasser": "wasser",
+   "strand": "erde",
+   "pegel": 0.5,
+   "strand_breite": 1,
+   "skala": 4.5,
+   "oktaven": 3,
+   "kurve": 1.4,
+   "deko": [
+    "flora.birke"
+   ],
+   "deko_dichte": 0.06
+  },
+  "hoehle": {
+   "generator": "hoehlen",
+   "arten": [
+    "hof"
+   ],
+   "materialien": [
+    "hoehle",
+    "hoehlenwand"
+   ],
+   "wasser": "wasser",
+   "strand": "",
+   "pegel": 0.06,
+   "strand_breite": 1,
+   "skala": 5.0,
+   "oktaven": 3,
+   "kurve": 1.0,
+   "deko": [],
+   "deko_dichte": 0.55,
+   "schritte": 34,
+   "hallen": 0.05,
+   "eigendeko": "stalagmit"
+  },
+  "hoehle_see": {
+   "generator": "hoehlen",
+   "arten": [
+    "hof"
+   ],
+   "materialien": [
+    "hoehle",
+    "hoehlenwand"
+   ],
+   "wasser": "wasser",
+   "strand": "",
+   "pegel": 0.24,
+   "strand_breite": 1,
+   "skala": 5.0,
+   "oktaven": 3,
+   "kurve": 1.0,
+   "deko": [],
+   "deko_dichte": 0.35,
+   "schritte": 30,
+   "hallen": 0.09,
+   "eigendeko": "stalagmit"
+  }
+ },
+ "auslieferung": {
+  "iso_atlas": {
+   "datei": "iso_atlas.png",
+   "md5": "9822cfbb6a654852074559c174cbb93d"
+  },
+  "objekte_atlas": {
+   "datei": "testclient/art/sprites/2026-12-17_objekte/iso_objekte_atlas.json",
+   "md5": "e22dc5bb6e7ccdc1d5e6b057c0e6b268"
+  }
+ }
+}

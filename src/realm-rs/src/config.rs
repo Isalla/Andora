@@ -366,6 +366,49 @@ pub fn death_config(env: &HashMap<String, String>) -> DeathCfg {
     }
 }
 
+/// Startkonfiguration der seedbasierten Welt-Übergabe (L12, docs/Tilefabrik.md
+/// §7 „Schritt H im Detail"): der Realm leitet aus `seed` die
+/// `(biom, seed, art)`-Tupel der Oberflächen-Abschnitte ab und schickt sie beim
+/// Einstieg als S2C 29 WORLD. `radius` ist der Abschnitts-Radius um die
+/// Spielerkachel (2 ⇒ 5×5 = 25 Abschnitte).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorldCfg {
+    /// Welt-Saat für die Abschnitts-Ableitung (`WORLD_SEED`).
+    pub seed: u64,
+    /// Abschnitts-Radius des Einstieg-Fensters (`WORLD_RADIUS`, 0..=10).
+    pub radius: i64,
+}
+
+impl Default for WorldCfg {
+    fn default() -> Self {
+        // Standard-Saat = Referenz des goldenen Fensters (Nr. 44, Doku §7 H):
+        // geänderte Saat => andere Welt, bewusster Eingriff in config.env.
+        Self {
+            seed: 20_261_218,
+            radius: 2,
+        }
+    }
+}
+
+/// Werte aus config.env (`WORLD_SEED`, `WORLD_RADIUS`). Nicht parsebare Radien
+/// fallen auf den Standard zurück; sehr große Radien werden auf 10 begrenzt
+/// (25 · 12×10 Kacheln sind bei Radius 2 schon die volle Client-Grundraute —
+/// ein Riesen-Fenster wäre ein Darstellungs-, kein Übergabe-Thema).
+pub fn world_config(env: &HashMap<String, String>) -> WorldCfg {
+    let def = WorldCfg::default();
+    WorldCfg {
+        seed: env
+            .get("WORLD_SEED")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(def.seed),
+        radius: env
+            .get("WORLD_RADIUS")
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .map(|r| r.clamp(0, 10))
+            .unwrap_or(def.radius),
+    }
+}
+
 /// Die fünf kanonischen Rassenwerte (docs/Charaktererstellung_und_Charakter-
 /// darstellung.md, Abschnitt „Speicherort der Rassen- und Startattributdaten"):
 /// kleingeschrieben, ohne Umlaute. Konfigurationsprüfung und Rassen-Loader
@@ -775,6 +818,9 @@ pub struct Config {
     /// Spielertod V1 (docs/Kampfsystem.md §§13–14): Rückkehrpunkt der
     /// manuellen Wiederbelebung.
     pub death: DeathCfg,
+    /// Startkonfiguration der seedbasierten Welt-Übergabe (L12, world.rs-Modul
+    /// `worldgen`: S2C 29 WORLD beim Einstieg).
+    pub world: WorldCfg,
     /// Realmseitig wählbare Rassen bei der Charaktererstellung
     /// (docs/Charaktererstellung_und_Charakterdarstellung.md, Eintrag 22).
     pub races: RacesCfg,
@@ -924,6 +970,7 @@ pub fn load_config(path: &std::path::Path) -> Result<Config, String> {
         persist: persist_config(&env),
         weather: weather_config(&env),
         death: death_config(&env),
+        world: world_config(&env),
         // Ein unbekannter/nicht kanonischer SELECTABLE_RACES-Wert ist ein
         // Startfehler und kein Default (kein Ignorieren, kein Fallback) —
         // derselbe `Result`-Kanal wie bei `security` oben. Die validierte
@@ -1495,5 +1542,29 @@ mod tests {
         let err = load_config(&p).expect_err("unbekannter Rassenwert muss den Start verhindern");
         assert!(err.contains("SELECTABLE_RACES"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn welt_uebergabe_konfiguration() {
+        // L12 (Nr. 44): Default = goldenes Fenster der Doku §7 H; Uebersteuerung
+        // per config.env; unparsebare Werte fallen zurueck, der Radius klemmt.
+        let empty: HashMap<String, String> = HashMap::new();
+        let w = world_config(&empty);
+        assert_eq!(w, WorldCfg::default());
+        assert_eq!(w.seed, 20_261_218);
+        assert_eq!(w.radius, 2);
+        let mut env = HashMap::new();
+        env.insert("WORLD_SEED".into(), "  4242  ".into());
+        env.insert("WORLD_RADIUS".into(), "3".into());
+        let w = world_config(&env);
+        assert_eq!((w.seed, w.radius), (4242, 3));
+        env.insert("WORLD_SEED".into(), "quatsch".into());
+        env.insert("WORLD_RADIUS".into(), "99".into());
+        let w = world_config(&env);
+        assert_eq!(
+            (w.seed, w.radius),
+            (20_261_218, 10),
+            "Muell faellt zurueck, groesser Radius klemmt bei 10"
+        );
     }
 }
