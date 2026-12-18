@@ -47,6 +47,12 @@ uebergaenge = []
 prompt      = "grey stone flagstone pavement, large square slabs with thin mortar gaps"
 uebergaenge = []
 
+[boden.hoehle]
+# Schritt G (Iteration 11): das einzige neue KI-Bild des Höhlen-Baukastens —
+# Wand und Stalagmiten sind Montage aus dem Fels-Bestand (§7 Detail G).
+prompt      = "dark cave ground, damp grey-brown gravel and small pebbles, sparse glistening wet patches, compact stony floor"
+uebergaenge = ["wasser"]
+
 # ── Biome (§7 Schritt F): Paletten + Regeln aus vorhandenem Bodenmaterial, ──
 # ── kein KI-Bild. Neues Biome = ein Abschnitt; Materialband Flachland→Hochland.
 [biom.andora]
@@ -96,6 +102,32 @@ oktaven       = 3
 kurve         = 1.4
 deko          = ["flora.birke"]
 deko_dichte   = 0.06
+
+# Höhlen (§7 Schritt G): materialien = [Grundfläche, Wand]; Ganglänge
+# "schritte", Hallendichte "hallen", werkzeug-eigene Deko "eigendeko".
+[biom.hoehle]
+materialien   = ["hoehle", "hoehlenwand"]
+wasser        = "wasser"
+strand        = ""
+pegel         = 0.06                          # trocken: einzelne Pfützen
+schritte      = 34
+hallen        = 0.05
+skala         = 5.0
+oktaven       = 3
+eigendeko     = "stalagmit"
+deko_dichte   = 0.55
+
+[biom.hoehle_see]
+materialien   = ["hoehle", "hoehlenwand"]
+wasser        = "wasser"
+strand        = ""
+pegel         = 0.24                          # Seehallen: Wasser in den Senken
+schritte      = 30
+hallen        = 0.09
+skala         = 5.0
+oktaven       = 3
+eigendeko     = "stalagmit"
+deko_dichte   = 0.35
 
 # ── Baukasten-Teile (UO-Modell, Doku §6): KI liefert nur das Material, ──────
 # ── Wand-/Dach-Geometrie baut das Programm affin (2:1) ──────────────────────

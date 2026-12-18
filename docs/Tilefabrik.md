@@ -10,7 +10,10 @@ neue Bauteil-Arten aus demselben Material-Vorrat (kein neues KI-Bild),
 Montage-Demo `vorschau_burg.png`. Iteration 10 (17.12., Schritt F —
 Karten): Biome-Abschnitte in der Spec + prozedurale Generatoren für
 Flüsse, Seen und Küsten (Seed ⇒ Karte, kein neues KI-Bild), Demo
-`vorschau_generatoren.png`.**
+`vorschau_generatoren.png`. Iteration 11 (18.12., Schritt G — Höhlen):
+Höhlen-Generator aus Seed-Rundwanderpfad mit synthetischen Wandmassen,
+Entfernungsdunkelung und Stalagmiten; ein neues KI-Material (Höhlenboden),
+Demo `vorschau_hoehlen.png`.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -367,8 +370,8 @@ werden kleine hütten räume im baum stil und wir haben ein Volk das aus
 Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) **Turm/Zinne/Tor**
 (umgesetzt, Iteration 9 — Burg-Baukasten, Detail unten), F)
 ~~Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
-Küstenlinien)~~ (umgesetzt, Iteration 10 — Detail unten), G) Höhlen-Generator,
-H) Übergabe an Server/Client (Seed
+Küstenlinien)~~ (umgesetzt, Iteration 10 — Detail unten), G) ~~Höhlen-Generator~~
+(umgesetzt, Iteration 11 — Detail unten), H) Übergabe an Server/Client (Seed
 statt Assetliste im Protocol — eigener Auftrag).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
@@ -509,9 +512,45 @@ Materialien (§2) — kein einziges neues KI-Bild, keine neue Kachelart.
   Biome × Generator als **unabhängige Achsen**. Gleiches Seed ⇒ bitgleich
   dieselbe Karte (Server sendet später nur `(biom, seed, art)` — Schritt H).
 * **Grenze:** Die Generatoren laufen im Werkzeug und beweisen die Kacheln;
-  der Server-Generator (Abschnitte, Übergabe ins Protocol) und die Höhlen
-  bleiben Schritt G/H. Die Handmuster-Demo `vorschau_karte.png` bleibt
-  unverändert erhalten (Abnahme-Punkt K referenziert sie).
+  der Server-Generator (Übergabe ins Protocol) bleibt Schritt H. Die
+  Handmuster-Demo `vorschau_karte.png` bleibt unverändert erhalten
+  (Abnahme-Punkt K referenziert sie).
+
+Schritt G im Detail (Höhlen-Generator, Iteration 11, 18.12. — M3):
+Höhlen nutzen **dieselbe Generator-Maschine wie Schritt F** — Biome-Abschnitt,
+Seed ⇒ Karte. Ein einziges **neues KI-Material** kommt dazu (`[boden.hoehle]`,
+nasser dunkler Höhlenschotter — KI liefert Materialien, §2), alles andere ist
+Montage aus dem Bestand:
+
+* **Wand = synthetische Kachel** `hoehlenwand`: die bestehende Fels-Textur
+  von oben, dunkel-blau-grau geschoben, mit Tintenrand — gebaut in
+  `build_boden`, kein KI-Bild. Sie ist **nicht begehbar**; die Decke bleibt
+  später Client (= „Nicht-Begehbar plus dunkle Randabdunkelung", §7 Punkt 5),
+  andoras Vorschau zeigt stattdessen die **Entfernungsdunkelung**: Boden-
+  kacheln werden mit wachsender Wandnähe sanft abgedunkelt.
+* **Gänge aus Seed-Rundwanderpfad** `hoehlen_generator(seed, biom, …)`:
+  ein Wanderer mit Rausch-Lenkung gräbt 1–2 Kachel breite Gänge, in
+  Abständen öffnen sich **Hallen** (Wabbel-Blobs, `hallen`-Dichte im
+  Biome-Abschnitt); nicht gebuddelte Kacheln sind Wand. Der Randgürtel
+  bleibt stehen — die Karte zeigt Höhlen-Innenraum, ein Welt-Portal ist
+  Schritt H.
+* **Wasser** = Pfützen Seen in Hallen: Grundflächen-Kacheln unter
+  Rauschschwelle `pegel` werden zu `wasser` (Ufer = Grundfläche, kein
+  Strand); die Schaum-Randung der Rang-Blendung arbeitet mit.
+* **Stalagmiten** sind eine **werkzeug-eigene Deko-Art** (`stalagmit_part()`:
+  verjüngter Streifen aus der Wandtextur, Tinten-Silhouette, helle
+  Tropfkante — Mechanik wie die Zinnen aus Schritt E), sie stehen per Seed
+  auf Grundfläche direkt an Wänden. Weitere Höhlen-Typen (Moos, Pilzadern,
+  Kristalle) sind je ein neuer Biome-Abschnitt plus `[boden.*]`/`[flora.*]`-
+  Zeile — neue Materialien, kein Code (§7 Punkt 5).
+* **Biome-Abschnitte:** `[biom.hoehle]` (trocken: kaum Wasser) und
+  `[biom.hoehle_see]` (Seenhallen: hoher `pegel`) — zwei Kartentypen aus
+  einem Generator, wieder **eine TOML-Stelle pro Typ**.
+* **Montage-Demo `vorschau_hoehlen.png`**: vier Karten (je 12×10),
+  trockene Gänge (Seed 7), Labyrinth (Seed 31), zwei Seehallen (Seed 12, 44)
+  — mit Wänden, Dunkelung und Stalagmiten.
+* **Grenze:** Welt-Anschluss/Übergabe (Schritt H) und echte Beleuchtung
+  (Client) offen.
 
 ## 8. Lieferstand
 

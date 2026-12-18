@@ -222,6 +222,32 @@ im Realm.
       (Server sendet später nur `(biom, seed, art)`), oder sollen weitere
       Bauarten dazu (Bergkamm mit Klippen/Wasserfall, Wiesenbach, Flussmündung)?
 
+### N — Höhlen-Generator Schritt G (Nr. 42, Tilefabrik-Iteration 11, 18.12.2026)
+
+Dateien: `vorschau_hoehlen.png` im Auftragsverzeichnis
+`.tmp/pimmo/tilefabrik/` (Rohtextur `roh/boden_hoehle.png`, Regel in
+`specs/andora.toml` `[biom.hoehle*]`) — Abnahme vor Server-Anschluss;
+Übergabe ist Schritt H (= L12), beleuchtete Höhlen live gibt es noch nicht.
+
+* [ ] Gesamtblatt: die vier Karten lesen sich als **innen** — helle begehbare
+      Gänge und Hallen, eingefasst von dunklen Wandmassen; Stalagmiten
+      stehen an den Wänden, nicht frei im Gang.
+* [ ] Höhlenboden (das einzige neue KI-Bild): nasser Schotter, passt tonig zu
+      Fels und Erde; kein Muster-Bruch an Kachelrändern, kein „Glitzer" billiger.
+* [ ] Wände: dunkel aber mit sichtbarer Felsstruktur (kein einfarbiges
+      Blau-Feld), helle Oberkante + dunkle Tropfkante zur Gangseite —
+      Grenzen Gang/Wand sind auf einen Blick erkennbar.
+* [ ] Gänge: 1–2 Kachel breit, mit Hallen; kein toter Endlos-Block, keine
+      ausgeschnittene Rechteck-Ecke; der Randgürtel ist überall Wand.
+* [ ] Seehöhlen (unten): Wasser steht in den Senken der Hallen, Schaumring
+      wie an der Teichküste; Ufer = Grundfläche (kein Sand — darf so).
+* [ ] Dunkelung: Gangmitte hell, zur Wand hin schattig — wirkt wie
+      „Decke fehlt noch", nicht wie schmutziger Bildschirm.
+* [ ] Proportionen: Stalagmiten relativ zur begehbaren Gangbreite glaubwürdig
+      (ca. halbe Figurenhöhe).
+* [ ] Bewertungsfrage: reichen trocken + Seehöhle als Typen, oder zuerst
+      Kristall-/Pilzhöhle (neue `[boden.*]`/`[flora.*]`-Zeilen) vor L12?
+
 ---
 
 ## 3. Vorbedingungen, die erst entschieden sein müssen

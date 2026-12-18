@@ -111,6 +111,9 @@ def load_spec(path):
             "kurve": float(e.get("kurve", 1.0)),        # Flussmaender-Ausschlag
             "deko": list(e.get("deko", [])),            # Sprite-Schluessel
             "deko_dichte": float(e.get("deko_dichte", 0.12)),
+            "schritte": int(e.get("schritte", 85)),    # Hoehlen-Rundwanderpfad
+            "hallen": float(e.get("hallen", 0.06)),
+            "eigendeko": e.get("eigendeko", ""),       # werkzeug-eigene Dekoart
         }
     return server, jobs, bioms
 
@@ -891,6 +894,10 @@ def build_boden(rohdir, boden_jobs, outdir):
             t = water_ramp(t)
         if j["name"] == "fels":
             t = t.point(lambda p_: min(255, int(p_ * 1.30 + 14)))
+        if j["name"] == "hoehle":
+            # Höhlenboden ist aus dem Prompt heraus sehr dunkel (Schotter) —
+            # für begbare Gänge auf Spielkachelhelligkeit ziehen (wie fels).
+            t = t.point(lambda p_: min(255, int(p_ * 1.42 + 16)))
         qt[j["name"]] = t
     qf = {m: shear_q(t) for m, t in qt.items()}
     tiles = {m: finish_q(qf[m]) for m in qt}
@@ -1011,6 +1018,22 @@ def build_boden(rohdir, boden_jobs, outdir):
             tiles["wasserfall_schaum"] = Image.fromarray(
                 np.dstack([np.clip(sc, 0, 255).astype(np.uint8),
                            wa[..., 3].astype(np.uint8)]), "RGBA")
+    # Höhlen-Wand (Doku §7 Schritt G): Fels-Textur von oben, dunkel geschoben,
+    # Tintenrand — synthetische Kachel, kein KI-Bild. Nicht begehbar.
+    if "fels" in qt:
+        w = np.asarray(qt["fels"].convert("RGB")).astype(np.float32)
+        w = (w - w.mean()) * 1.55 + w.mean()        # Felsstruktur kontrastieren
+        w = w * np.array((0.30, 0.30, 0.38), np.float32) + 4
+        sq = np.asarray(shear_q(Image.fromarray(
+            np.clip(w, 0, 255).astype(np.uint8), "RGB"))).astype(np.float32)
+        dm = np.asarray(DIAMOND_Q) > 8
+        unt = dm & ~np.roll(dm, -1, axis=0)         # Saum nach unten = Massenkante
+        obe = dm & ~np.roll(dm, 1, axis=0)          # Saum nach oben = Randlicht
+        sq[unt, :3] = 0.55 * np.array(ROCKLINE, np.float32) + 0.45 * sq[unt, :3]
+        sq[obe, :3] *= 1.35
+        qf["hoehlenwand"] = Image.fromarray(
+            np.clip(sq, 0, 255).astype(np.uint8), "RGB")
+        tiles["hoehlenwand"] = finish_q(qf["hoehlenwand"])
     # Seam-Check: Wrap-Differenz ins Verhaeltnis zum ortsueblichen
     # Nachbar-Kontrast setzen — bei Strukturtexturen ist 1px Sprung normal,
     # eine echte Naht waere ein Vielfaches davon.
@@ -1585,18 +1608,86 @@ def karten_generator(seed, biom, art, X0, X1, Y0, Y1):
     return feld
 
 
-def kacheln_malen(canvas, feld, tiles, qf, pos):
+def hoehlen_generator(seed, biom, X0, X1, Y0, Y1):
+    """Höhlen-Feldkarte aus Seed-Rundwanderpfad (Doku §7 Schritt G): ein
+    Wanderer mit Rausch-Lenkung gräbt 1–2 Kachel breite Gänge, in Abständen
+    öffnen sich Hallen (Wabbel-Blobs); nicht gebuddelte Kacheln sind Wand
+    (biom['materialien'][1]). Grundfläche unter Rauschschwelle `pegel` wird
+    Wasser (Pfützen/Seen, Ufer = Grundfläche). Randgürtel bleibt Wand —
+    die Karte zeigt Innenraum, ein Welt-Portal ist Schritt H. Deterministisch."""
+    rng = np.random.default_rng(seed_von(f"hoehle:{seed}"))
+    grund, wand = biom["materialien"][0], biom["materialien"][1]
+    feld = {(x, y): wand for y in range(Y0, Y1 + 1) for x in range(X0, X1 + 1)}
+
+    def graben(cx, cy, r):
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if math.hypot(dx, dy) <= r + 0.35:
+                    c = (cx + dx, cy + dy)
+                    if c in feld and not (cx + dx in (X0, X1) or cy + dy in (Y0, Y1)):
+                        feld[c] = grund
+
+    x = int(rng.integers(X0 + 2, X1 - 1))
+    y = int(rng.integers(Y0 + 2, Y1 - 1))
+    richt = rng.uniform(0, 6.283)
+    richtungen = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
+    graben(x, y, 1)                                   # Startkammer
+    for i in range(int(biom.get("schritte", 85))):
+        richt += rng.uniform(-0.9, 0.9)
+        dx, dy = richtungen[int(round(richt / (math.pi / 4))) % 8]
+        x = int(np.clip(x + dx, X0 + 1, X1 - 1))
+        y = int(np.clip(y + dy, Y0 + 1, Y1 - 1))
+        graben(x, y, 0)
+        if rng.random() < 0.45:                        # Gänge werden 2 breit
+            qx, qy = richtungen[(int(round(richt / (math.pi / 4))) + 4) % 8]
+            graben(x + qx, y + qy, 0)
+        if rng.random() < biom.get("hallen", 0.06):    # Hallen (Wabbel-Blobs)
+            graben(x, y, int(rng.integers(1, 3)))
+    if biom["pegel"] > 0:                              # Wasser nach Rauschschwelle
+        h = fbm_feld(X0, X1, Y0, Y1, seed + 57, 4.5, 3)
+        for iy, yy in enumerate(range(Y0, Y1 + 1)):
+            for ix, xx_ in enumerate(range(X0, X1 + 1)):
+                if feld[(xx_, yy)] == grund and h[iy, ix] < biom["pegel"]:
+                    feld[(xx_, yy)] = biom["wasser"]
+    return feld
+
+
+def stalagmit_part(tex_img, hoehe=26):
+    """Stalagmite als werkzeug-eigene Deko-Art (Doku §7 Schritt G):
+    verjuengter Streifen aus der Wandtextur — Tinten-Silhouette, Licht von
+    links, heller Tropfkopf. Bomechanik wie der Zinnenstreifen, kein KI-Bild."""
+    tf = np.asarray(seam_mirrored(tex_img).resize((TS * 2, TS), Image.LANCZOS)).astype(np.float32)
+    W = int(hoehe * 0.78) + 2
+    xx, yy = np.meshgrid(np.arange(W), np.arange(hoehe))
+    cx = (W - 1) / 2.0
+    t = 1 - yy / (hoehe - 1)                        # 1 Sockel, 0 Spitze
+    halb = 1.2 + (W / 2 - 2.4) * t ** 1.6
+    innen = np.abs(xx - cx) <= halb
+    rgb = sample_tex(tf, xx / max(1, W - 1) * 0.6 + 0.2, yy / max(1, hoehe - 1) * 0.7 + 0.15)
+    rgb = rgb * np.clip(1.12 - 0.5 * xx / max(1, W - 1), 0.6, 1.2)[..., None]
+    rgb[innen & (yy <= 1)] *= 1.25                  # heller Kopf
+    fuss = innen & (yy >= hoehe - 2)
+    rgb[fuss] *= 0.72
+    sil = outline_mask(innen.astype(np.int8))
+    rgb[sil] = 0.55 * np.array(INK, np.float32) + 0.45 * rgb[sil]
+    out = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), (innen * 255).astype(np.uint8)])
+    return Image.fromarray(out, "RGBA")
+
+
+def kacheln_malen(canvas, feld, tiles, qf, pos, mauer=None):
     """Fliesen-Maler (aus vorschau_karte ausgegliedert, Doku §7 Schritt F):
-    malt ein Feld (x, y) -> material mit der Rang-Blendung (Ufer, Sieblinien,
-    Wasser-Schaum) fugenlos auf den Canvas. Handmuster- und Generator-Karten
-    nutzen denselben Code."""
+    malt ein Feld (x, y) -> material fugenlos mit Rang-Blendung (Ufer,
+    Sieblinien, Wasser-Schaum) auf den Canvas. Handmuster- und Generator-
+    Karten nutzen denselben Code. `mauern` = Namen nicht begehbarer
+    Massen (Höhlen-Wand, §7 Schritt G): sie bekommen keine Blendung und
+    blenden selbst nicht ein."""
     kante = {"min_v": (0, -1), "max_v": (0, 1), "min_u": (-1, 0), "max_u": (1, 0)}
     ecke = {"nw": (-1, -1), "ne": (1, -1), "sw": (-1, 1), "se": (1, 1)}
     # Ufer-Regel: das rangniedrigere Material bleibt rein, der ranghoehere
     # Nachbar blendet weich in die Kachel ein — Uebergaende schliessen per
     # Konstruktion fugenlos und ohne Treppel-Fallback.
     RANG = {"wasser": 0, "sand": 1, "erde": 2, "dielen": 2, "fels": 3,
-            "platten": 3, "gras": 4}
+            "platten": 3, "gras": 4, "hoehle": 2}
     PUNKT = {"nw": ("min_u", "min_v"), "ne": ("min_v", "max_u"),
              "sw": ("min_u", "max_v"), "se": ("max_u", "max_v")}
     SPITZE = {"nw": (0.5, 0.0), "ne": (1.0, 0.5), "sw": (0.0, 0.5), "se": (0.5, 1.0)}
@@ -1604,18 +1695,23 @@ def kacheln_malen(canvas, feld, tiles, qf, pos):
     def tiefer(nm, m):
         return RANG.get(nm, 9) < RANG.get(m, 9)
 
+    def istmauer(n):
+        return bool(mauer) and n in mauer
+
     def tile_fuer(x, y):
         m = feld.get((x, y))
         if m is None:
             return None
+        if istmauer(m):
+            return tiles.get(m)
         ein, eck = [], []
         for d, (dx, dy) in kante.items():
             nm = feld.get((x + dx, y + dy))
-            if nm and nm != m and tiefer(nm, m):
+            if nm and nm != m and not istmauer(nm) and tiefer(nm, m):
                 ein.append((d, nm))
         for c, (dx, dy) in ecke.items():
             nm = feld.get((x + dx, y + dy))
-            if not nm or nm == m or not tiefer(nm, m):
+            if not nm or nm == m or istmauer(nm) or not tiefer(nm, m):
                 continue
             if any(feld.get((x + kante[s][0], y + kante[s][1])) == nm for s in PUNKT[c]):
                 continue                     # Seitenband rundet diese Ecke schon
@@ -1786,6 +1882,99 @@ def vorschau_generatoren(tiles, qf, sprites, jobs, bioms, path):
         sheet.alpha_composite(a, (12 + (i % 2) * (pw + 10), 12 + (i // 2) * (ph + 10)))
     sheet.convert("RGB").save(path)
     print(f"OK  {path} (Generatoren)", flush=True)
+
+
+def vorschau_hoehlen(tiles, qf, jobs, bioms, path, rohdir):
+    """Pruefblatt Hoehlen-Generator (Doku §7 Schritt G): vier Karten aus
+    [biom.hoehle]/[biom.hoehle_see] — Gang + Hallen aus dem Seed, Wände als
+    synthetische Massen, Entfernungsdunkelung statt Decke (die ist Client),
+    Stalagmiten als werkzeug-eigene Deko."""
+    grund = bioms.get("biom.hoehle", {}).get("materialien", ["", ""])[0]
+    wand = bioms.get("biom.hoehle", {}).get("materialien", ["", ""])[1]
+    if grund not in tiles or wand not in tiles:
+        print(f"WARN  {path}: hoehle/hoehlenwand fehlt — uebersprungen", flush=True)
+        return
+    X0, X1, Y0, Y1 = -6, 5, -5, 4
+    SP = (X1 - X0 + Y1 - Y0)
+    CW, CH = SP * 32 + TW, SP * 16 + TH + 240
+
+    def pos(sx, sy):
+        return ((sx - X0) * 32 - (sy - Y0) * 32 + (Y1 - Y0) * 32,
+                (sx + sy - X0 - Y0) * 16 + 200)
+
+    felspfad = os.path.join(rohdir, "boden_fels.png")
+    stal = stalagmit_part(Image.open(felspfad)) if os.path.exists(felspfad) else None
+    plane = []
+    for biom, seed, titel in (
+            ("biom.hoehle", 7, "Hoehle · trocken (seed 7)"),
+            ("biom.hoehle", 31, "Hoehle · zweiter Lauf (seed 31)"),
+            ("biom.hoehle_see", 12, "Seehoehle (seed 12)"),
+            ("biom.hoehle_see", 44, "Seehoehle (seed 44)")):
+        b = bioms.get(biom)
+        if b is None:
+            continue
+        feld = hoehlen_generator(seed, b, X0, X1, Y0, Y1)
+        a = Image.new("RGBA", (CW, CH + 24), (0, 0, 0, 0))
+        kacheln_malen(a, feld, tiles, qf, pos, mauer={wand})
+        # Entfernungsdunkelung (Vorbau der Client-Decke): BFS-Distanz zur Wand
+        dist = {}
+        rand = [c for c, m in feld.items() if m == wand]
+        for c in rand:
+            dist[c] = 0
+        frontier, d = rand, 1
+        while frontier and d <= 4:
+            neu = []
+            for (ux, uy) in frontier:
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                               (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                    c = (ux + dx, uy + dy)
+                    if c in feld and c not in dist:
+                        dist[c] = d
+                        neu.append(c)
+            frontier, d = neu, d + 1
+        dun = Image.new("RGBA", a.size, (0, 0, 0, 0))
+        dd = ImageDraw.Draw(dun)
+        for c, m in feld.items():
+            if m == wand:
+                jit = (seed_von(f"w{c[0]}:{c[1]}:{seed}") % 4096) / 4096.0
+                alpha = 0.02 + 0.10 * jit           # Wandmasse gegen Stoff-Look
+            else:
+                alpha = max(0.0, 0.22 - 0.09 * (dist.get(c, 4) - 1))
+            if alpha <= 0:
+                continue
+            px, py = pos(*c)
+            px, py = int(px), int(py)
+            dd.polygon([(px, py + 16), (px + 32, py), (px + 64, py + 16), (px + 32, py + 32)],
+                       fill=(8, 6, 14, int(255 * alpha)))
+        a.alpha_composite(dun)
+        # Stalagmiten: werkzeug-eigene Deko auf Grundfläche direkt an Wand
+        if stal is not None and b.get("eigendeko") == "stalagmit":
+            rng = np.random.default_rng(seed_von(f"stal:{seed}:{biom}"))
+            placed = []
+            for (sx, sy), m in sorted(feld.items()):
+                if m != grund or rng.random() >= b["deko_dichte"]:
+                    continue
+                if not any(feld.get((sx + dx, sy + dy)) == wand
+                           for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    continue
+                sc = float(rng.uniform(0.85, 1.15))
+                t = stal.resize((max(1, round(stal.width * sc)), max(1, round(stal.height * sc))),
+                                Image.LANCZOS)
+                px, py = pos(sx, sy)
+                placed.append((sx + sy, int(px) + 32 - t.width // 2,
+                               int(py) + TH - t.height + 2, t))
+            for _, px, py, cell in sorted(placed):
+                a.alpha_composite(cell, (px, py))
+        ImageDraw.Draw(a).text((8, CH + 2), titel, font=font(14), fill=(70, 54, 40, 255))
+        plane.append(a)
+    if not plane:
+        return
+    pw, ph = CW, CH + 24
+    sheet = Image.new("RGBA", (2 * pw + 34, 2 * ph + 34), (*PARCH, 255))
+    for i, a in enumerate(plane):
+        sheet.alpha_composite(a, (12 + (i % 2) * (pw + 10), 12 + (i // 2) * (ph + 10)))
+    sheet.convert("RGB").save(path)
+    print(f"OK  {path} (Hoehlen-Generator)", flush=True)
 
 
 def vorschau_icons(icons, path):
@@ -2437,6 +2626,8 @@ def main():
     if tiles and bioms:
         vorschau_generatoren(tiles, qf, sprites or {}, jobs, bioms,
                              os.path.join(a.out, "vorschau_generatoren.png"))
+        vorschau_hoehlen(tiles, qf, jobs, bioms,
+                         os.path.join(a.out, "vorschau_hoehlen.png"), rohdir)
     print("TILEFABRIK_FERTIG", flush=True)
     sys.exit(0 if ok else 2)
 
