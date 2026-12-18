@@ -49,7 +49,9 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   Seed — `vorschau_generatoren.png`, Sehabnahme offen (M). Höhlen-Generator
   (Iteration 11, 18.12., M3, Eintrag 42): Gänge aus Seed-Rundwanderpfad +
   Wandmassen + Stalagmiten, ein neues KI-Material — `vorschau_hoehlen.png`,
-  Sehabnahme offen (N).**
+  Sehabnahme offen (N). Kultur-Set-Ausbau (Iteration 12, 18.12., M4, Eintrag 43):
+  Elfenzugang + Speicher als zweiter Hüttentyp, Dörfer/Lager aus Seed-Positionen,
+  zwei neue KI-Bilder — `vorschau_kulturen.png`, Sehabnahme offen (O).**
 - **Client:** Grundgerüst + Stufe-1-Testclient (Godot 3.6, gitignored: Welt,
   Inventar/EQ2-Anordnung, Händler, Spielerhandel-Panel (Eintrag 34), Quest-Panel, Post, Karte, Tod).
 - **Grundgerüste (mehr nicht):** Lua-Content-Scripting Runtime-Basis **und**
@@ -72,7 +74,7 @@ Suite-Maßstab: Realm offline **1224/1224** grün (Stand Eintrag 37).
 | L8 | ~~Spielerhandel: Ausführung/Vollzug nach Dialog+Angebot + Teststand-Aktionen fehlt der End-to-End-Pfad~~ — **umgesetzt** (Eintrag 34, 16.12.): Die Serverseite war mit 15e bereits vollständig eingebaut und geprüft (Commit über `persist::commit_validated_trade`, Inventar-Folgestand an beide Parteien, 18 Modul- + 4 Dispatch-Tests) — die Lücke lag im aktuellen Testscene: neues Panel `testclient/tc_trade.gd` + Verdrahtung in `tc_main.gd` (Kontextmenü „Handel", C2S 21/Absichten, S2C 22/Events, `pending` ≠ Erfolg, Inventar über bestehenden S2C-23-Push) + `selected_for_trade()` in `tc_inventory.gd` + i18n `tc_tr_*`. Kein Server-Code, keine Protokolländerung, keine Migration; Headless 33/33. Live-Zweiverbindungsabnahme bleibt L14 | `Projekt-Status.md` 15d/15e | ✓ |
 | L9 | ~~Lua Content Scripting: nur Runtime-Basis, kein einziges echtes Content-Skript~~ — **umgesetzt** (Eintrag 36, 16.12.): Realm-Anbindung V1 nach `Lua-Scripting-System.md` §24 — eigener Service-Thread „andora-lua" mit Worker-Pool hinter begrenzten Kanälen (Realm wartet **nie** auf Lua, führt Lua **nie** unter dem World-Lock aus), erste Events aus realer produktiver Quelle (`quest_accepted` an der dauerhaften Annahme, `quest_completed` am COMMIT des Abschlusses; beide `Droppable`), Request-Ausführung über **geschlossene Freigabeliste** (einzige ausgeführte Aktion `notice` = Systemzeile an den Spieler des Eventkontexts, keine Protokolländerung, keine Migration), Handler-Auflösung auch als Environment-Funktion → eine Datei trägt Definition **und** Verhalten; `content/quests/tc_q_*.lua` sind die ersten versionierten Content-Skripte. Suite **1210/1210**. Offen bleiben bewusst: `npc_killed` (Kill-Kredit liegt in `combat_tick` unter World-Lock), Watchdog/Telemetrie (Stufen 4/5), Hot-Reload, weitere Domänen, Pi-Sehtest als Nutzerabnahme | `Lua-Scripting-System.md` | ✓ |
 | L10 | ~~Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte~~ — **umgesetzt** (Eintrag 37, 16.12.): serverseitiger **Key-Resolver** nach `i18n/README.md` — der Realm lädt nur den Master `i18n/en.json` als Key-Katalog und ist autoritativ darüber, *welcher* Key in eine Spielermeldung gehört; `notice` hat damit zwei Formen (`{text}` wie bisher, `{key, args}` neu) und sendet Key + Argumente im bestehenden `CHAT`-Frame — **keine Protokollversion, keine übersetzten Inhalte erfunden**. `I18N_ROOT` leer = inaktiv | `i18n/README.md`, `Projekt-Status.md` 11/37 | M |
-| L11 | Weltinhalte: ~~Türme/Zinnen/Torhaus~~ + ~~Biome-Sections + Kartengeneratoren (Flüsse, Seen, Küsten)~~ + ~~Höhlen-Generator~~ — **geliefert 17./18.12.** (Iterationen 9–11, Einträge 40/41/42, M1+M2+M3; Sehabnahmen L, M und N offen), Kultur-Set-Ausbau (Elfenzugang, weitere Hüttentypen) | `Tilefabrik.md` §7 | M je Schritt |
+| L11 | Weltinhalte: ~~Türme/Zinnen/Torhaus~~ + ~~Biome-Sections + Kartengeneratoren (Flüsse, Seen, Küsten)~~ + ~~Höhlen-Generator~~ + ~~Kultur-Set-Ausbau (Elfenzugang, Speicher, Seed-Lager)~~ — **komplett geliefert 17./18.12.** (Iterationen 9–12, Einträge 40/41/42/43, M1–M4; Sehabnahmen L, M, N und O offen) | `Tilefabrik.md` §7 | ✓ (Rest: Übergabe = L12) |
 | L12 | Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol — Bindeglied zwischen Tilefabrik und echtem Client | `Tilefabrik.md` §7 H, `Architektur.md` | M |
 | L13 | Echter Client: Testclient-Ersatz mit Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md` | L |
 | L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a — **Sammelliste steht: `Abnahmen_und_Sichtests.md`** (alle offenen Sichtests, Vorbereitung, Erwartung; Vorbedingungen dort Abschnitt 3) | `Projekt-Status.md`, `Abnahmen_und_Sichtests.md` | S |
@@ -133,8 +135,13 @@ Spec + prozedurale Generatoren für Flüsse, Seen und Küsten (Iteration 10,
 `vorschau_generatoren.png`, Sehabnahme Punkt M offen).
 **Dritter Schritt geliefert (18.12., M3, Eintrag 42):** Höhlen-Generator
 (Iteration 11, Seed-Rundwanderpfad + Wandmassen + Stalagmiten,
-`vorschau_hoehlen.png`, Sehabnahme Punkt N offen); es folgt die Übergabe
-H (= L12, Seed ins Protocol) und der Kultur-Set-Ausbau.
+`vorschau_hoehlen.png`, Sehabnahme Punkt N offen).
+**Vierter Schritt geliefert (18.12., M4, Eintrag 43):** Kultur-Set-Ausbau
+(Iteration 12, Elfen-Zugang `wurzelanstieg` + zweiter Hüttentyp
+`elfenspeicher`, Dörfer und Lager aus Seed-Positionen,
+`vorschau_kulturen.png`, Sehabnahme Punkt O offen) — **L11 ist damit
+werkzeugseitig durch**; es folgt nur noch die Übergabe H (= L12, Seed ins
+Protocol, erster Meilenstein mit Realm-/Client-Code).
 
 **Phase 4 — Client und Betrieb.** L13 echter Client (baut auf L12 auf), L14
 Abnahmefahrten (Test-Pi, grafische Abnahme), L15 Voice/Telemetrie/Wetter.

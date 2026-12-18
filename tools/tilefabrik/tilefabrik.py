@@ -2443,10 +2443,128 @@ def _seilbruecke(a, p, q, yplatte):
                 fill=(92, 62, 36, 255), width=1)
 
 
+def _panel_elfendorf(seed, sprites, tiles, jobs, pw, ph):
+    """Elendorf aus Seed-Positionen (Doku §7 Schritt D, Ausbau Iteration 12):
+    drei Bäume mit Mindestabstand, Huette oder Speicher auf konstanter
+    ELFEN_PLAT_H, Wurzelanstieg als Zugang am Stamm, Seilbruecken zwischen
+    nahen Plattformen. Gleiches Seed => gleiches Dorf. Deterministisch."""
+    a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    x0, y0 = pw // 2 - (6 - 5) * (TW // 4) - TW // 2, 150
+    _kultur_sockel(a, tiles, "gras", 6, 5, x0, y0)
+    rng = np.random.default_rng(seed_von(f"elfendorf:{seed}"))
+    baum = sprites["flora.elfenbaum"]
+    huette = sprites.get("gebaeude.elfenhuette")
+    speicher = sprites.get("gebaeude.elfenspeicher")
+    klettern = sprites.get("gegenstand.wurzelanstieg")
+    kand = [(1, 1), (1, 4), (4, 2), (2, 3), (4, 0), (0, 2), (3, 4), (5, 1), (5, 3)]
+    rng.shuffle(kand)
+    baeume = []
+    for abstand in (3, 2):                    # grosszuegig versuchen, sonst naher
+        baeume = []
+        for z in kand:
+            if len(baeume) == 3:
+                break
+            if all(abs(z[0] - b[0]) + abs(z[1] - b[1]) >= abstand for b in baeume):
+                baeume.append(z)
+        if len(baeume) == 3:
+            break
+    baeume = sorted(baeume)
+    typen = ["huette"]                        # erste Baumstelle bleibt die Wohnhuette
+    for _ in baeume[1:]:
+        typen.append("speicher" if speicher and rng.random() < 0.5 else "huette")
+    ein = []
+    for (sx, sy) in baeume:
+        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], sx, sy, x0, y0,
+                                 hoehe=int(200 * rng.uniform(0.92, 1.08))))
+    for _, px, py, t in sorted(ein):
+        a.alpha_composite(t, (px, py))
+    plat = []                                 # Plattform-Anker fuer die Bruecken
+    for (sx, sy), typ in zip(baeume, typen):
+        ax = x0 + (sx - sy) * (TW // 2) + TW // 2
+        ay = y0 + (sx + sy) * (TH // 2) + TH
+        sp = speicher if typ == "speicher" else huette
+        hh = 76 if typ == "speicher" else 96
+        if sp:
+            sc = hh / sp.height
+            t = sp.resize((max(1, round(sp.width * sc)), hh), Image.LANCZOS)
+            a.alpha_composite(t, (int(ax - t.width / 2), int(ay - ELFEN_PLAT_H - hh + 4)))
+        plat.append((ax, ay - ELFEN_PLAT_H + 4, sx, sy))
+        if klettern:                          # Zugang: Wurzelstufen bis an die Plattform
+            hh = ELFEN_PLAT_H + 14
+            sc = hh / klettern.height
+            t = klettern.resize((max(1, round(klettern.width * sc)), hh), Image.LANCZOS)
+            a.alpha_composite(t, (int(ax - t.width / 2 - 4), int(ay + 12 - hh)))
+    paare = sorted((abs(p[2] - q[2]) + abs(p[3] - q[3]), i, j)
+                   for i, p in enumerate(plat) for j, q in enumerate(plat) if i < j)
+    for d, i, j in paare[:2]:                 # bis zu zwei Bruecken, die naechsten Paare
+        if d > 4:
+            continue
+        p, q = plat[i], plat[j]
+        dx = q[0] - p[0]
+        _seilbruecke(a, (p[0] + dx * 0.16, p[1]), (q[0] - dx * 0.16, q[1]), 0)
+    return a
+
+
+def _panel_nomadenlager(seed, sprites, tiles, jobs, pw, ph):
+    """Nomadenlager aus Seed-Positionen (Doku §7 Schritt D: "das Lager entsteht
+    prozedural aus Seed-Positionen", Ausbau Iteration 12): Lagerfeuer in der
+    Mitte, Zelte in besetzten Ringen darum (Jurte innen, Firstzelte mittlere
+    Ringhaelfte, Kegzelte Rand), Fass dazwischen. Gleiches Seed => gleiches
+    Lager. Deterministisch."""
+    b = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    x0, y0 = pw // 2 - (7 - 5) * (TW // 4) - TW // 2, 180
+    _kultur_sockel(b, tiles, "sand", 7, 5, x0, y0)
+    rng = np.random.default_rng(seed_von(f"nomaden:{seed}"))
+    FX, FY = 7, 5
+    feuer = [(3, 2), (2, 2), (4, 2), (3, 1)][int(rng.integers(4))]
+    innen, mitte, aussen = [], [], []
+    for sy in range(FY):
+        for sx in range(FX):
+            d = max(abs(sx - feuer[0]), abs(sy - feuer[1]))
+            if d == 1:
+                innen.append((sx, sy))
+            elif d == 2:
+                mitte.append((sx, sy))
+            elif d == 3:
+                aussen.append((sx, sy))
+    for lst in (innen, mitte, aussen):
+        rng.shuffle(lst)
+    belegt = {feuer}
+    ein = []
+    if "gegenstand.lagerfeuer" in sprites:
+        ein.append(_kultur_setze(b, sprites["gegenstand.lagerfeuer"],
+                                 jobs["gegenstand.lagerfeuer"], *feuer, x0, y0))
+
+    def setzen(nm, zellen, n):
+        k = 0
+        for z in zellen:
+            if k == n or len(belegt) >= FX * FY - 6:
+                break
+            if z in belegt or nm not in sprites:
+                continue
+            ein.append(_kultur_setze(b, sprites[nm], jobs[nm], z[0], z[1], x0, y0))
+            belegt.add(z)
+            k += 1
+
+    setzen("gegenstand.zelt_gross", innen + mitte, 1)
+    setzen("gegenstand.zelt_mittel", mitte + aussen, 2)
+    setzen("gegenstand.zelt_klein", aussen + mitte, 2)
+    for z in mitte:                           # Fass: erste freie mittlere Stelle
+        if z not in belegt and "gegenstand.fass" in sprites:
+            ein.append(_kultur_setze(b, sprites["gegenstand.fass"],
+                                     jobs["gegenstand.fass"], z[0], z[1], x0, y0))
+            break
+    for _, px, py, t in sorted(ein):
+        b.alpha_composite(t, (px, py))
+    return b
+
+
 def vorschau_kulturen(sprites, tiles, jobs, path):
-    """Kultur-Sets (Doku §7 Schritt D): Elendorf — Baumhuetten auf konstanter
-    Plattformhoehe, prozedurale Seilbruecken; Nomadenlager — Zelte um das
-    Lagerfeuer. Kein neuer Bauteil-Typ, nur Sets aus bestehenden Klassen."""
+    """Kultur-Sets (Doku §7 Schritt D + Ausbau Iteration 12): vier Panels im
+    2x2-Raster — zwei Elendorf (Plattform-Huetten + Speicher + Wurzelanstieg-
+    Zugang + Seilbruecken) und zwei Nomadenlager (Zeltringe ums Feuer) — die
+    Layouts kommen aus dem Seed: gleiches Seed => gleiches Dorf. Kein neuer
+    Bauteil-Typ, nur Sets aus bestehenden Klassen."""
     hat_elfen = "flora.elfenbaum" in sprites and "gebaeude.elfenhuette" in sprites
     zelte = [k for k in ("gegenstand.zelt_klein", "gegenstand.zelt_mittel",
                          "gegenstand.zelt_gross", "gegenstand.lagerfeuer")
@@ -2454,81 +2572,32 @@ def vorschau_kulturen(sprites, tiles, jobs, path):
     if not (hat_elfen or zelte):
         return
     pw, ph = 480, 430
-    sheet = Image.new("RGBA", (pw * 2 + 32, ph + 78), (*PARCH, 255))
+    panels = []
+    if hat_elfen:
+        for s in (3, 8):
+            p = _panel_elfendorf(s, sprites, tiles, jobs, pw, ph)
+            ImageDraw.Draw(p).text((8, ph - 22),
+                                   f"Elendorf · seed {s} — Plattform-Huetten, "
+                                   f"Speicher, Zugang, Bruecken",
+                                   font=font(14), fill=(70, 54, 40, 255))
+            panels.append(p)
+    if zelte:
+        for s in (5, 21):
+            p = _panel_nomadenlager(s, sprites, tiles, jobs, pw, ph)
+            ImageDraw.Draw(p).text((8, ph - 22), f"Nomadenlager · seed {s}",
+                                   font=font(14), fill=(70, 54, 40, 255))
+            panels.append(p)
+    nrow = (len(panels) + 1) // 2
+    sheet = Image.new("RGBA", (pw * 2 + 34, 66 + nrow * (ph + 10) + 12), (*PARCH, 255))
     dr = ImageDraw.Draw(sheet)
     dr.text((20, 10), "Kultur-Sets — Elfen im Wald, Nomaden in der Steppe",
             font=font(21), fill=(60, 44, 30, 255))
-    dr.text((20, 38), "Elfen: Baumhaeusen auf Plattformhoehe, prozedurale Seilbruecken · "
-                      "Nomaden: Zelte und Lagerfeuer als Einzelteile (Doku §7 D)",
+    dr.text((20, 38), "Layouts aus dem Seed: gleiches Seed => gleiches Dorf (Doku §7 D, Ausbau)",
             font=font(14), fill=(110, 90, 70, 255))
-
-    if hat_elfen:
-        a = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-        x0, y0 = pw // 2 - (6 - 5) * (TW // 4) - TW // 2, 150
-        _kultur_sockel(a, tiles, "gras", 6, 5, x0, y0)
-        baum, huette = sprites["flora.elfenbaum"], sprites["gebaeude.elfenhuette"]
-        def baum_h(s):
-            return int((90 + 55 * 2) * s)
-        ein = []
-        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], 1, 1, x0, y0,
-                                 hoehe=baum_h(1.0)))          # A
-        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], 1, 4, x0, y0,
-                                 hoehe=baum_h(0.92)))         # C
-        ein.append(_kultur_setze(a, baum, jobs["flora.elfenbaum"], 4, 2, x0, y0,
-                                 hoehe=baum_h(1.04)))         # B
-        for _, px, py, t in sorted(ein):
-            a.alpha_composite(t, (px, py))
-        # Huetten auf Plattformhoehe ueber den Ankerpunkten der Baeume
-        huetten = {}
-        for (nm, (sx, sy)) in (("A", (1, 1)), ("C", (1, 4)), ("B", (4, 2))):
-            ax = x0 + (sx - sy) * (TW // 2) + TW // 2
-            ay = y0 + (sx + sy) * (TH // 2) + TH
-            hh = 96
-            sc = hh / huette.height
-            t = huette.resize((max(1, round(huette.width * sc)), hh), Image.LANCZOS)
-            a.alpha_composite(t, (int(ax - t.width / 2), int(ay - ELFEN_PLAT_H - hh + 4)))
-            huetten[nm] = (ax, ay - ELFEN_PLAT_H + 4, t.width)
-        _seilbruecke(a, (huetten["A"][0], huetten["A"][1]),
-                     (huetten["B"][0], huetten["B"][1]), -6)
-        _seilbruecke(a, (huetten["A"][0] - huetten["A"][2] * 0.20, huetten["A"][1]),
-                     (huetten["C"][0] + huetten["C"][2] * 0.10, huetten["C"][1]), -4)
-        ImageDraw.Draw(a).text((8, ph - 22),
-                               "Elendorf · baumhueten auf 84 px Plattform + Seilbruecken",
-                               font=font(14), fill=(70, 54, 40, 255))
-        sheet.alpha_composite(a, (12, 66))
-
-    if zelte:
-        b = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-        x0, y0 = pw // 2 - (7 - 5) * (TW // 4) - TW // 2, 180
-        _kultur_sockel(b, tiles, "sand", 7, 5, x0, y0)
-        ein = []
-        if "gegenstand.zelt_gross" in sprites:
-            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_gross"],
-                                     jobs["gegenstand.zelt_gross"], 3, 0, x0, y0))
-        if "gegenstand.zelt_mittel" in sprites:
-            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_mittel"],
-                                     jobs["gegenstand.zelt_mittel"], 0, 2, x0, y0))
-            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_mittel"],
-                                     jobs["gegenstand.zelt_mittel"], 6, 2, x0, y0))
-        if "gegenstand.lagerfeuer" in sprites:
-            ein.append(_kultur_setze(b, sprites["gegenstand.lagerfeuer"],
-                                     jobs["gegenstand.lagerfeuer"], 3, 3, x0, y0))
-        if "gegenstand.zelt_klein" in sprites:
-            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_klein"],
-                                     jobs["gegenstand.zelt_klein"], 1, 4, x0, y0))
-            ein.append(_kultur_setze(b, sprites["gegenstand.zelt_klein"],
-                                     jobs["gegenstand.zelt_klein"], 5, 4, x0, y0))
-        if "gegenstand.fass" in sprites:
-            ein.append(_kultur_setze(b, sprites["gegenstand.fass"],
-                                     jobs["gegenstand.fass"], 4, 4, x0, y0))
-        for _, px, py, t in sorted(ein):
-            b.alpha_composite(t, (px, py))
-        ImageDraw.Draw(b).text((8, ph - 22),
-                               "Nomadenlager · Jurte + Firstzelt + Kegzelt um das Feuer",
-                               font=font(14), fill=(70, 54, 40, 255))
-        sheet.alpha_composite(b, (pw + 20, 66))
+    for i, p in enumerate(panels):
+        sheet.alpha_composite(p, (12 + (i % 2) * (pw + 10), 66 + (i // 2) * (ph + 10)))
     sheet.convert("RGB").save(path)
-    print(f"OK  {path}", flush=True)
+    print(f"OK  {path} (Kultur-Sets)", flush=True)
 
 
 # ── Haupteingang ─────────────────────────────────────────────────────────────

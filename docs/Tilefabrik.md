@@ -13,7 +13,11 @@ Flüsse, Seen und Küsten (Seed ⇒ Karte, kein neues KI-Bild), Demo
 `vorschau_generatoren.png`. Iteration 11 (18.12., Schritt G — Höhlen):
 Höhlen-Generator aus Seed-Rundwanderpfad mit synthetischen Wandmassen,
 Entfernungsdunkelung und Stalagmiten; ein neues KI-Material (Höhlenboden),
-Demo `vorschau_hoehlen.png`.**
+Demo `vorschau_hoehlen.png`. Iteration 12 (18.12., Schritt D, Ausbau —
+Kultur-Sets): Elfenzugang `wurzelanstieg` + zweiter Hüttentyp
+`elfenspeicher`, Dörfer und Lager aus Seed-Positionen
+(`_panel_elfendorf`/`_panel_nomadenlager`); zwei neue KI-Bilder,
+Vier-Panels-Demo `vorschau_kulturen.png`.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -371,7 +375,9 @@ Nomaden besteht die haben nur Zelte“, umgesetzt, Iteration 8), E) **Turm/Zinne
 (umgesetzt, Iteration 9 — Burg-Baukasten, Detail unten), F)
 ~~Biome-Sections + prozedurale Karten-Generatoren (Flüsse, Seen,
 Küstenlinien)~~ (umgesetzt, Iteration 10 — Detail unten), G) ~~Höhlen-Generator~~
-(umgesetzt, Iteration 11 — Detail unten), H) Übergabe an Server/Client (Seed
+(umgesetzt, Iteration 11 — Detail unten), ~~Kultur-Set-Ausbau~~ (umgesetzt,
+Iteration 12 — Ausbau-Block unter „Schritt D im Detail"), H) Übergabe an
+Server/Client (Seed
 statt Assetliste im Protocol — eigener Auftrag).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
@@ -384,7 +390,7 @@ sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
   Seilen, verlegt zwischen zwei Plattform-Ankern im Raster (Länge =
   Kachelachse, Richtungen NE/NW); Höhe immer exakt `ELFEN_PLAT_H`, damit
   jede Kombination bündig schließt. Am Boden stehen Leiter/Wurzelanstieg
-  als Zugang (später). Sichtbarkeits-Vertrag wie beim Haus: beim Betreten
+  als Zugang ~~(später)~~ (Iteration 12: `gegenstand.wurzelanstieg`). Sichtbarkeits-Vertrag wie beim Haus: beim Betreten
   blendet der Client Kuppel + vordere Wande.
 * **Nomaden:** Zelte als Boden-Einzelteile (Anker unten-Mitte, wie
   Gegenstände): `zelt_klein` (Kegel), `zelt_mittel` (Firstzelt),
@@ -399,6 +405,33 @@ sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
   Kegzelten, Lagerfeuer und Fass. Die Hütten sitzen in der Laubkuppel
   (KI-Rohling bringt Stammfuß und Balkonring selbst mit), die Brücken
   schließen an den Balkonanlegern an.
+
+Schritt D, Ausbau (Iteration 12, 18.12. — M4): die zwei offenen Zusagen des
+Schritts — **Elfenzugang** und **prozedurale Seed-Positionen** — sind jetzt
+drin, dazu ein zweiter Elfen-Hüttentyp:
+
+* **Zugang `gegenstand.wurzelanstieg`** (ein neues KI-Bild): Wurzelfolie mit
+  Trittstufen, Boden-Anker unten-Mitte wie die Zelte. Im Demo auf
+  `ELFEN_PLAT_H + 14` px skaliert, damit die oberste Wurzel bündig an der
+  Plattformkante endet; steht vor dem Stammfuß des Baums, den die Hütte
+  bewohnt. Eine prozedurale SeilLeiter bleibt möglich, ist aber nicht nötig.
+* **Zweiter Hüttentyp `gebaeude.elfenspeicher`** (ein neues KI-Bild):
+  kompakter Speicher-Kolben auf derselben `ELFEN_PLAT_H` — weil Höhe eine
+  Konstante ist, schließen Brücken an ihm genauso bündig an wie an der
+  Hütte (kein neuer Anker-Mechanismus). Weitere Hüttentypen je Kultur =
+  je eine `[gebaeude.*]`-/`[gegenstand.*]`-Zeile in der Spec.
+* **Lager und Dörfer aus Seed-Positionen**: `_panel_elfendorf(seed, …)` setzt drei
+  Bäume (Mindestabstand im Raster, Baumhöhen-Skalen 0,92–1,08), weist jedem per
+  Seed Hütte oder Speicher zu und verlegt Brücken zwischen allen Plattformen
+  in Kachelnähe; `_panel_nomadenlager(seed, …)` stellt das Lagerfeuer in die Mitte
+  und die Zelte in einer besetzten Ring-Zuteilung darum (Jurte innen,
+  Firstzelte mittlere Ringhälfte, Kegzelte Rand, Fass dazu). Gleiches Seed ⇒
+  gleiches Lager — dieselbe Determinismus-Regel wie die Karten aus F/G.
+* **Prüfblatt**: `vorschau_kulturen.png` zeigt jetzt **vier Panels**
+  (2×2): je zwei Elendorfer und zwei Nomadenlager mit verschiedenen Seeds.
+* **Grenze:** Begehbares Zelt-Innere und Elfen-Sichtbarkeits-Vertrag bleiben
+  Client-Themen (Schritt H); die Dörfer sind Werkzeuge-Demos, kein Server-
+  Generator.
 
 Schritt B im Detail: Die Dachform ist ein Parameter von `dach_kappe`
 (`form = "walm" | "giebel"`). Beim **Giebel** läuft der First parallel zu

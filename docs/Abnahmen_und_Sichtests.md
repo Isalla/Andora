@@ -7,7 +7,8 @@ Verbindungen brauchen. Jede Aufgabennummer hält ihre Grenze ausdrücklich fest
 Abnahmetag** alle offenen Punkte abarbeitet und danach die Dokus nachgezogen
 werden können.
 
-**Stand:** 16.12.2026, `main` = Eintrag 37, Realm-Suite **1224/1224** offline grün.
+**Stand:** 18.12.2026, `main` = Eintrag 43, Realm-Suite **1224/1224** offline grün;
+offene Sehabnahmen K, L, M, N, O (Tilefabrik) plus die Abschnitt-3-Entscheidungen.
 Diese Datei ist Arbeitsliste, keine Spezifikation — die Maßregel bleibt die
 jeweils zitierte Nummer.
 
@@ -247,6 +248,37 @@ Dateien: `vorschau_hoehlen.png` im Auftragsverzeichnis
       (ca. halbe Figurenhöhe).
 * [ ] Bewertungsfrage: reichen trocken + Seehöhle als Typen, oder zuerst
       Kristall-/Pilzhöhle (neue `[boden.*]`/`[flora.*]`-Zeilen) vor L12?
+
+### O — Kultur-Set-Ausbau Schritt D (Nr. 43, Tilefabrik-Iteration 12, 18.12.2026)
+
+Dateien: `vorschau_kulturen.png` im Auftragsverzeichnis
+`.tmp/pimmo/tilefabrik/` (Rohteile `roh/gebaeude_elfenspeicher.png`,
+`roh/gegenstand_wurzelanstieg.png`) — Abnahme vor Server-Anschluss;
+begehbares Zelt-Inneres und Elfen-Sichtbarkeit sind Client-Themen (H).
+
+* [ ] Wurzelanstieg (neues KI-Bild): liest sich als Begehweg (Stufen
+      erkennbar, Geländer plausibel), passt stilistisch zu Elfenbaum und
+      -hütte; endet im Demo bündig an der Plattformkante, ohne diese zu
+      überdecken.
+* [ ] Elfenspeicher (neues KI-Bild): deutlich kleiner als die Wohnhütte,
+      aber derselbe Wuchs (Stammfuß, Balkon, Tor) — auf einen Blick
+      „zweiter Hüttentyp“, nicht „halbfertige Hütte“.
+* [ ] Elendorf-Layouts (Seed 3 vs. 8): verschiedene Baumstellen und
+      Huette/Speicher-Zuteilung, aber beide lesbar — Wohnhütte immer da,
+      Brücken schließen an den Balkonen an, keine Brücke ins Leere.
+* [ ] Nomadenlager (Seed 5 vs. 21): Feuer mittig, Jurte innen, First- und
+      Kegzelte nach außen — Lager wirken gewachsen, nicht aufgereiht; keine
+      überlappenden Zelte.
+* [ ] Determinismus-Zusage: gleiche Seeds ⇒ gleiche Dörfer (stichprobenhaft
+      nachvollziehbar, wenn du denselben Build nochmal läufst).
+* [ ] Bewertungsfrage: Sind Zugang + Speicher als L11-Ausbau genug, oder
+      soll vor L12 noch ein dritter Kulturtyp (z. B. Fischer/Weber-Set am
+      Wasser) — je ein `[gebaeude.*]`-Abschnitt plus ein KI-Bild?
+* [ ] Hinweis: `vorschau_karte.png` hat einen neuen MD5 — die beiden neuen
+      Sprite erscheinen im Teile-Schauraum der Handmuster-Karte
+      (bewusste Inhalts-Erweiterung, Kacheln unverändert). Ist das so
+      gewollt, oder soll die Schauraum-Karte auf einen festen
+      Bestands-Satz eingefroren werden?
 
 ---
 

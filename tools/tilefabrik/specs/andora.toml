@@ -327,6 +327,13 @@ seed   = 732
 prompt = "one single elegant elven treehouse pod, smooth pale curved wood grown around a thick tree trunk stub at its base, round glowing windows with soft teal light, leaf-shaped wooden shingle roof curling like a closed bud, wraparound wooden balcony platform with thin rope railing, seen from a 3/4 isometric angle"
 feld   = [2, 2]
 
+[gebaeude.elfenspeicher]
+# Schritt D Ausbau (Iteration 12): zweiter Elfen-Hüttentyp — kompakter
+# Speicher auf derselben Plattformhoehe, schließt damit an Brücken bündig an.
+seed   = 737
+prompt = "one single compact elven storehouse pod, smooth pale curved wood grown around a short thick trunk stub at its base, small round hatch door with soft amber light, tiered wooden shingle roof shaped like a closed seed cup, narrow front loading balcony with a tiny rope pulley, seen from a 3/4 isometric angle"
+feld   = [2, 2]
+
 # ── Kultur-Set Nomaden: Zelte + Lagerfeuer, Lager prozedural ─────────────────
 [gegenstand.zelt_klein]
 seed   = 733
@@ -346,6 +353,13 @@ feld   = [2, 2]
 [gegenstand.lagerfeuer]
 seed   = 736
 prompt = "one single campfire ring of grey stones with burning logs, warm orange flames and faint smoke, a little charred wood, seen from a 3/4 isometric angle"
+feld   = [1, 1]
+
+[gegenstand.wurzelanstieg]
+# Schritt D Ausbau (Iteration 12): Elfenzugang — Wurzelfolie mit Trittstufen,
+# im Demo auf ELFEN_PLAT_H + 14 px skaliert (bündig an der Plattformkante).
+seed   = 738
+prompt = "one single natural root staircase, broad flat interlocking silver-grey tree roots curling upward forming worn stone-like steps, soft green moss on the root edges, a handrail of woven thin branches along one side, standalone piece, seen from a 3/4 isometric angle"
 feld   = [1, 1]
 
 # ── Icons: 256er Zielkante ───────────────────────────────────────────────────
