@@ -31,7 +31,9 @@ Schnitt II zu Schritt I (Iteration 15, 19.12. — M7): derselbe Renderer
 erhält seinen Bewuchs — Flora-Deko der Biome-Listen aus dem
 ausgelieferten Objekt-Atlas (MD5-geprüft, prozedural aus dem
 Abschnitts-Seed, fensterunabhängig); Handreichung zusätzlich mit Block
-`objekte_atlas`.**
+`objekte_atlas`. Schnitt III zu Schritt I (Iteration 16, 19.12. — M8):
+Klippen- und Wasserfall-Fronts nach neuer Fallkanten-Regel aus denselben
+Atlas-Kacheln (rein darstellend, Parität unverändert 3000/3000).**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -396,8 +398,9 @@ statt Assetliste im Protocol — eigener Auftrag)~~ (umgesetzt, Iteration 13 —
 Detail unten). Der eigentliche Client-Renderer wird in L13-Teilschnitten
 geliefert: ~~Terrain-Grundrenderer~~ (umgesetzt, Iteration 14 — Schritt I,
 Detail unten), ~~Deko-Ebene Flora aus dem Objekt-Atlas~~ (umgesetzt,
-Iteration 15 — Schritt I Schnitt II, Detail unten); Rest:
-Klippen-/Wasserfall-Ebenen, gebäude-/gegenstand-Motive mit
+Iteration 15 — Schritt I Schnitt II, Detail unten), ~~Klippen-/
+Wasserfall-Ebene~~ (umgesetzt, Iteration 16 — Schritt I Schnitt III,
+Detail unten); Rest: gebäude-/gegenstand-Motive mit
 Server-Inhaltsübergabe, Entity-Sprites, Kampf-/Quest-UI).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
@@ -778,6 +781,60 @@ kein Eingriff in `testclient/art/`).
   eigene Festlegung), Dörfer/Lager, Entity-Sprites und Kampf-UI bleiben
   Folgeschnitte.
 
+Schnitt III zu Schritt I (Klippen- und Wasserfall-Ebene, Iteration 16,
+19.12. — M8): die Fels- und Wasser-Kacheln des Terrain-Atlanten bekommen
+ihre **eigene Festlegung** — im Werkzeug existiert keine Regel dafür
+(die Kacheln stehen dort nur im Atlas und auf dem Prüfblatt). Die Ebene
+ist rein **darstellend**: sie ändert kein Materialfeld, keine Kachelwahl
+und keinen Raummaß-Vertrag; die Paritätszusage aus Schnitt I bleibt
+unberührt bestehen.
+
+* **Klippen-Regel (Fallkante):** eine Zelle trägt eine Felswand, wenn ihr
+  Materialrang **≥ 3** (`fels`, `platten`, `gras` — Rangtafel der
+  Handreichung) ist und ihr **vorderer** Nachbar (SW = `max_v`-Seite
+  `(x, y+1)`, SE = `max_u`-Seite `(x+1, y)`) Rang **≤ 1** hat (`wasser`,
+  `sand`): die Wiese fällt dort sichtbar ins Wasser oder auf den Strand
+  ab (Steilküste). Rückwärtige Kanten bekommen nie eine Wand — sie sind
+  im 2.5D-Standbild verdeckt. Am Fensteraußenrand (Nachbar fehlt) gilt
+  wie in Schnitt I: keine Wand, kein Raten.
+* **Kacheln:** gemalt wird das **unverändert ausgelieferte**
+  `klippe_front` (64 px, reine Felsfront ohne Oberfläche — deshalb zu
+  jedem Grundwerkstoff passend und paritätssicher: die Oberfläche der
+  Kappe bleibt ihre Autoshape-Kachel aus Schnitt I). Die Front sitzt
+  **unter** der Raute der Kappe; eigener Mal-Durchsatz mit Anker
+  „Kacheloberkante = Rautenoberkante" (Geometrie pixelweise am
+  ausgelieferten Atlas verifiziert: undurchsichtig ab Zeile 16 an den
+  Rautenschenkeln, ab 32 an der Spitze). Fällt nur **eine** Vorderkante,
+  wird die Atlas-Region auf die betroffene **Halbseite** beschnitten
+  (SW = linke 32 px, SE = rechte 32 px). Die gebackenen `klippe_w|s|e`
+  (Oberfläche `gras` eingebrannt) und die `wasserfall_lippe` (setzt
+  erhöhtes Wasser voraus) bleiben in diesem Schnitt unbenutzt — sie
+  gehören einem echten Höhen-Renderer.
+* **Wasserfall-Regel:** fallen **beide** Vorderkanten einer Kappe ins
+  `wasser` (Nachbarn links wie rechts Rang 0), ersetzt der animierte
+  Fall die reine Wand: `wasserfall_front` in den drei ausgelieferten
+  Phasen (`_f1`/`_f2`; Phase = `TICKS / 250 ms mod 3`, § 5 1b), und die
+  beiden Wasser-Nachbarzellen bekommen das Becken `wasserfall_schaum`
+  (64×32, volle Raute über die Wassergrundkachel gemalt). Einzelsturz
+  ins Wasser bleibt reine Wand (das mittige Fallsband verträgt keinen
+  Halbseiten-Schnitt).
+* **Malreihenfolge:** Boden wie bisher (sortiert `fx+fy`, bei Gleichheit
+  `fx`), danach die **Wand-Ebene**, sortiert nach der Tiefe des
+  **besetzten Nachbarfelds** (`x+y` des Tropfziels, dann `x`, dann Art:
+  Fall-Band vor Schaum-Becken), zuletzt die Deko-Ebene aus Schnitt II.
+  Effekt: eine Wand überdeckt Boden und Bäume des Nachbaranliegers, ein
+  Baum **auf** der Klippe steht vor ihr, und Wände südlicher Kappen
+  schieben sich korrekt vor die ihrer Nachbarn.
+* **Nachweis statt Parität** (wie Schnitt II): die Regel ist determiniert
+  aus dem Materialfeld — nachgewiesen werden Determinismus (zwei
+  Dump-Läufe der Wandliste bytegleich) und ein Beweisbild mit echten
+  Abbruchkanten; die Material-/Kachel-Parität aus Schnitt I wird
+  unverändert erneut gemessen (muss 3000/3000 bleiben).
+* **Grenze dieses Schnitts:** nur Fallkanten Rang ≥ 3 auf Rang ≤ 1 mit
+  den Front-Kacheln; `klippe_w|s|e`, `wasserfall_lippe`, echte
+  Höhenstufen (angehobene Plateaus), Dörfer/Lager, Entity-Sprites und
+  Kampf-UI bleiben Folgeschnitte.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -787,7 +844,9 @@ kein Eingriff in `testclient/art/`).
   `klippe_w|s|e` + `klippe_front`. Provenienz (Server, Seeds, Nahtwerte,
   Sand-Nachzug) steht in der `README.md` dort. Seit Iteration 14 lädt der
   Testclient diesen Atlas und zeichnet daraus den Iso-Boden (L13-Schnitt I,
-  § 7 Schritt I; MD5-geprüft, F9).
+  § 7 Schritt I; MD5-geprüft, F9); seit Iteration 16 nutzt er darin auch
+  die `klippe_front`- und `wasserfall_*`-Kacheln für die Klippen-/
+  Wasserfall-Ebene (§ 7 Schritt I, Schnitt III).
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
   materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.

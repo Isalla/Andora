@@ -397,6 +397,55 @@ Andora-Mix auf Wiese).
 * [ ] Richtungsfrage danach: Klippen-/Wasserfall-Ebenen (Regel wäre neue
       Festlegung, Kacheln liegen im Terrain-Atlas) oder erst die
       Gebäude-/Gegenstands-Motive samt Server-Inhaltsübergabe?
+      *(Stand: die Klippen-/Wasserfall-Ebene kam sofort als Schnitt III
+      nach — Punkt S; die Gebäude-/Gegenstands-Motive warten auf die
+      Server-Inhaltsübergabe.)*
+
+---
+
+### S — Klippen-/Wasserfall-Ebene L13-Schnitt III (Nr. 47, Tilefabrik-Iteration 16, 19.12.2026)
+
+Dateien: nur `testclient/tc_terrain.gd` (Wand-Ebene, lokale Arbeitskopie) —
+Werkzeug, Handreichung und Realm bleiben **unverändert**: die Regel ist
+rein darstellend und baut auf dem Terrain-Atlas-Block aus Version 2 auf
+(`klippe_front`, `wasserfall_front` + `_f1`/`_f2`, `wasserfall_schaum`;
+Rasterhöhen stehen im Block, die Rang-Tabelle entscheidet über Fallkanten).
+Festlegung § 7 „Schritt I, Schnitt III": Fallkante = Kappe Rang ≥ 3
+(`gras`/`fels`/`platten`) vor Nachbar Rang ≤ 1 (`wasser`/`sand`), die Wand
+hängt **unter** der Rautenoberkante der Kappe herab (Anker am ausgelieferten
+Atlas pixelweise verifiziert); fallen beide Vorderkanten ins Wasser, malt
+der animierte Fall (3 Phasen, 250 ms) und beide Nachbarzellen schäumen.
+Die Material-/Kachel-Parität aus Schnitt I bleibt Messlatte — unverändert
+3000/3000 nachgerechnet. Offline-Beweise (`.tmp/pimmo/tilefabrik/
+m6_renderer/`): Wandlisten zweier Läufe **bytegleich**, das 3×3-Fenster
+setzt in den gemeinsamen, randfreien Kappen **dieselben Wände**
+(Fensterunabhängigkeit; Kappen der äußeren Süd-/Ost-Zeile sind von der
+Randregel ausgenommen), Beweisbilder `iso_ansicht_klippe.png` +
+`ausschnitt_fall.png` (125 Wand-Einträge im goldenen Fenster, darunter
+7 Fälle;
+sichtbarer Fall bei Kappe (−7, 2)).
+
+* [ ] Realm bauen und starten, Testclient dieser Arbeitskopie, F9: an
+      Küste und Seenrand stehen Felswände genau dort, wo Wiese direkt an
+      Wasser oder Sand grenzt — **nicht** an sanften Wiese↔Erd-Übergängen;
+      die Oberfläche der Kappen bleibt ihre normale Autoshape-Kachel.
+* [ ] Wasserfall: eine Klippe, die beidseitig ins Wasser fällt, zeigt das
+      hellblaue Fallsband in drei Phasen (250 ms-Bildwechsel), darunter
+      schäumen die zwei Becken; Vergleichsbild `ausschnitt_fall.png`.
+* [ ] Tiefenprobe: Bäume **auf** der Klippe stehen vor der Wand, Bäume im
+      Tal **unter** ihr werden von ihr verdeckt; Marker/Beschriftungen
+      bleiben über allem lesbar.
+* [ ] Fensterprobe: zwei Schritte fahren ⇒ dieselben Wände an derselben
+      Küste (keine Neu-Auslosung); am äußeren Fensterrand steht keine
+      halbe Wand ins Unbekannte hinaus.
+* [ ] Bewertungsfragen: wirkt die Steilküste zu oft (sie sitzt an jeder
+      Wiese-am-Strand-Kante) oder passend? Hilft das Steinband beim Lesen
+      von Höhenkanten, oder stört es die Fläche? Falls seltener gewünscht:
+      Regelverschärfung „nur bei Rang-Abstand ≥ 3 zur Kappe" wäre eine
+      neue Festlegung (dann entfällt Wiese↔Sand).
+* [ ] Auslassung zur Kenntnis: `klippe_w|s|e` und `wasserfall_lippe`
+      bleiben unbenutzt (eingebrannte Oberfläche bzw. erhöhtes Wasser —
+      gehört einem echten Höhen-Renderer); ist das für Block-1-Optik ok?
 
 ---
 
