@@ -504,6 +504,55 @@ Verschiebe-Radius liegt immer Wasser oder Sand).
       wieder da.
 * [ ] Richtungsfrage danach: Entity-Sprites (Spieler/N/Monster im
       Iso-Bild) oder Kampf-/Quest-UI in finaler Form?
+      *(Stand: die Tiefen-Einbettung der Platzhalter-Figuren kam sofort als
+      Schnitt V nach — Punkt U; die echten Entity-Spritmotive aus Block 2
+      ersetzen die Scheiben an genau dieser Durchsatzstelle.)*
+
+---
+
+### U — Tiefen-Einbettung der Figuren L13-Schnitt V (Nr. 49, Tilefabrik-Iteration 18, 19.12.2026)
+
+Dateien: `testclient/tc_terrain.gd` (Figuren-Pull + Zeichnung im
+Sprite-Durchsatz) und `testclient/tc_world.gd` (`figuren_iso()`,
+Vektorpfad nur noch ohne F9) — **beides lokale Arbeitskopien (gitignored)**;
+Realm, Protokoll, Werkzeug, Handreichung und beide Atlanten bleiben
+**unverändert**: Es ist dieselbe Darstellung derselben Entities
+(SPAWN/MOVE), nur tiefenrichtig. Festlegung § 7 „Schnitt V zu Schritt I\":
+der Renderer holt sich die Figurenliste pro Draw über den Elternknoten
+(Pull, wie die Kamerakopplung), Figurentiefe = Zelle der Kachelkoordinaten,
+Einfädelung in den vereinheitlichten Sprite-Durchsatz (Gebäude → Deko →
+Figur); Wände des Schnitts III bleiben **über** den Figuren (eine Figur in
+einer Wandzelle steht vor der Felsfront). Nicht eingebettet, weil
+Lesbarkeit über Verdeckung geht: Loot, Briefkästen, Schilder,
+Schadenszahlen, Effekte, Wetter. Erscheinung unverändert: Scheiben in den
+Serverfarben (eigen Blau, andere Rot, Monster rot, friedlich gelb mit
+hellem Rand), HP-Balken 30×4, gelber Zielring. Offline-Nachweise
+(`.tmp/pimmo/tilefabrik/m6_renderer/`): Standbild
+`iso_ansicht_entitaeten.png` (MD5 `35fe0107…`) mit vier gestellten Figuren —
+die hinterste liegt pixelgenau unter dem Kiefernstamm (0 rote Pixel im
+Figurenfeld, nur Stamm-Braun), die eigene Figur steht mit Balken und
+Zielring sichtbar **vor** dem Cottage, die friedliche gelbe frei auf der
+Wiese, die blaue mit 30-%-Balken vor der Felsrandzelle; Regressionslauf:
+Dumps zweier Läufe weiterhin bytegleich, Fenster probe fensterunabhängig,
+Strukturwachen wahr, Deko 52 / Wände 125 / Siedlungen 3 Gruppen 9 Motive
+unverändert, Parität **3000/3000**; Kompilierhärtung grün (fails=0).
+
+* [ ] Realm starten, Testclient dieser Arbeitskopie, F9, über Wiese/Wald/
+      Dorf laufen: Figuren werden von Bäumen, Häusern und Felswänden im
+      Süden **verdeckt**, wenn sie dahinter stehen — und schieben sich
+      vornüber, wenn man darunter tritt (kein Abreißen, kein Flackern).
+* [ ] Balken und Zielring bleiben an der Figur, auch tiefenrichtig
+      verdeckt der Balken mit (gehört zur Figur); Namen, Schadenszahlen,
+      Loot- und Briefkasten-Marker bleiben **über allem** lesbar —
+      absichtlich, ist das so in Ordnung?
+* [ ] Bewegung: bei WASD-Lauf ziehen Körper + Balken rahmenrichtig mit
+      (kein Nachlaufen, kein Stehenbleiben der Scheibe).
+* [ ] Ausstieg: F9 zurück ⇒ Vektoransicht unverändert wie vor Schnitt V
+      (Figuren, Balken, Ringe wie immer); zweites F9 ⇒ wieder iso.
+* [ ] Maßstabs-Eindruck: 10/11-px-Scheiben zu Häusern, Bäumen und der
+      28-px-Kachel — wirken Figuren und Dörfer zusammen stimmig, oder
+      brauchen die Scheiben bis zu den Block-2-Sprites einen größeren
+      Standfuß/Schatten?
 
 ---
 

@@ -38,7 +38,12 @@ Schnitt IV zu Schritt I (Iteration 17, 19.12. — M9): Server-Inhaltsübergabe
 Siedlungen — der Realm sagt je Abschnitt deterministisch ein Dorf an
 (additives WORLD-Feld `siedlungen`), der Client passt die Gebäude-/
 Gegenstands-Motive des Objekt-Atlanten einpassend ein (Spirale, Rang ≥ 2,
-keine Wandziele); Parität weiterhin 3000/3000.**
+keine Wandziele); Parität weiterhin 3000/3000.
+Schnitt V zu Schritt I (Tiefen-Einbettung der Figuren, Iteration 18,
+19.12. — M10): die Spieler-/NPC-Figuren zeichnen im selben
+Sprite-Durchsatz des Renderers mit (Pull über `figuren_iso()`) — Bäume,
+Häuser und Felsfronts verdecken sie tiefenrichtig; reine Darstellung,
+Realm und Weltmodell unberührt.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -406,8 +411,10 @@ Detail unten), ~~Deko-Ebene Flora aus dem Objekt-Atlas~~ (umgesetzt,
 Iteration 15 — Schritt I Schnitt II, Detail unten), ~~Klippen-/
 Wasserfall-Ebene~~ (umgesetzt, Iteration 16 — Schritt I Schnitt III,
 Detail unten), ~~gebäude-/gegenstand-Motive mit Server-Inhaltsübergabe~~
-(umgesetzt, Iteration 17 — Schritt I Schnitt IV, Detail unten); Rest:
-Entity-Sprites, Kampf-/Quest-UI).
+(umgesetzt, Iteration 17 — Schritt I Schnitt IV, Detail unten),
+~~Tiefen-Einbettung der Platzhalter-Figuren~~ (umgesetzt, Iteration 18 —
+Schritt I Schnitt V, Detail unten); Rest: Entity-Sprites (Block 2, ersetzt
+die Scheiben an derselben Durchsatzstelle), Kampf-/Quest-UI).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
 sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
@@ -898,6 +905,51 @@ rätselt nichts).
   lager als eigenständige Pläne) und Entity-Sprites bleiben Folge-
   schnitte — die Ansage `siedlungen` ist dafür bereits offen.
 
+Schnitt V zu Schritt I (Tiefen-Einbettung der Entitäten, Iteration 18,
+19.12. — M10): die Iso-Ansicht bekommt ihre **bewohnte Tiefe** — die
+Spieler- und NPC-Figuren (Platzhalter-Scheiben, bis Block-2-Sprites
+kommen) zeichnen **im vereinheitlichten Sprite-Durchsatz des
+Terrain-Renderers mit**, nicht mehr darüber. Kein neues Bild, kein
+Realm-Eingriff: es ist reine Darstellung derselben Entities, die der
+Realm ohnehin ansagt (SPAWN/MOVE).
+
+* **Bezugsregel (Pull, Muster `camera_world`):** der Terrain-Renderer
+  fragt in jedem Draw-Aufruf die Figurenliste beim Elternknoten über
+  `figuren_iso()` ab (derselbe Kopplungsweg, über den er schon die
+  Kameraposition bezieht) — die Welt weiß, **wer** wo steht, der
+  Renderer entscheidet **wann in der Tiefe**. Ohne diesen Knoten
+  (Offline-Harness, F9 aus) bleibt alles beim Alten.
+* **Figurenbestand:** eigene Figur und andere Spieler (Scheibe r 10,
+  eigen Blau, andere Rot), NPCs (Scheibe r 11, Farbe nach Serverflag
+  `attackable`, friedlich mit hellem Rand) samt HP-Balken und
+  Ziel-Markierung (gelber Ring r 15) — dieselbe Erscheinung wie im
+  Vektor-Modus, nur eben tiefenrichtig. Balken/Regel bleiben wie gehabt
+  (Spieler immer, NPCs bei Ziel oder Schaden).
+* **Nicht eingebettet (Lesbarkeitsregel):** Loot-Punkte, Briefkästen,
+  Abschnitts-/Briefkasten-Schilder, Schadenszahlen, Kampf-Effekte und
+  Wetter bleiben als Marker und Overlays **über allem** — eingebettet
+  wird die Figur mit ihrem Balken, nicht die Beschriftung.
+* **Tiefe:** Figurentiefe = Zelle der Kachelkoordinaten
+  (`floor(x/tile_m) + floor(y/tile_m)`), Einfädelung in die
+  Bestandskette des Sprite-Durchsatzes (Tiefe, dann Ziel-x, dann Art
+  Gebäude 0 / Deko 1 / **Figur 2**, dann y, dann Key) — die Figur steht
+  vor dem Sprite **ihrer** Zelle, wird von Südrückern (Haus/Baum mit
+  größerer Tiefe) verdeckt und zeichnet nach den Wänden des Schnitts III
+  (sie steht vor einer Felsfront, die in ihre Zelle hängt).
+* **Betrieb:** im Iso-Modus zieht `tc_world` den Renderer pro Frame
+  nach (bestehende Kamerakopplung) — Körper und Balken laufen rahmenrichtig
+  mit, kein Nachziehen eigener Art.
+* **Nachweise:** Kompilierhärtung; Standbild mit vier gestellten Figuren
+  (hinter einer Kiefer verdeckt, vor dem Cottage sichtbar, vor der
+  Felsfront sichtbar, eigene Figur mittig mit Balken und Zielring);
+  Parität/Dumps unberührt (Figuren sind Live-Zustand, nicht Weltmodell —
+  an `dump_felder` und `deko_check` ändert sich nichts, beide laufen als
+  Regression erneut grün).
+* **Grenze dieses Schnitts:** nur die Platzhalter-Figuren; echte
+  Entity-Sprites (Block 2: NPC-/Monster-Motive) ersetzen sie später an
+  genau dieser Durchsatzstelle, Begehbarkeit/Interiors und Kampf-UI
+  bleiben Folgeschnitte.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -910,8 +962,10 @@ rätselt nichts).
   § 7 Schritt I; MD5-geprüft, F9); seit Iteration 16 nutzt er darin auch
   die `klippe_front`- und `wasserfall_*`-Kacheln für die Klippen-/
   Wasserfall-Ebene (§ 7 Schritt I, Schnitt III); seit Iteration 17 sagt der
-  Realm zusätzlich Siedlungen an (WORLD-Feld `siedlungen`, § 7 Schnitt IV)
-  — Werkzeug und Terrain-Atlas dafür unverändert.
+  Realm zusätzlich Siedlungen an (WORLD-Feld `siedlungen`, § 7 Schnitt IV);
+  seit Iteration 18 bettet der Renderer in denselben Durchsatz auch die
+  Figuren der Welt tiefenrichtig ein (§ 7 Schnitt V) — Werkzeug und
+  Terrain-Atlas dafür unverändert.
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
   materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.
