@@ -26,7 +26,12 @@ L13. Iteration 14 (19.12., Schritt I — Terrain-Renderer, L13-Schnitt I):
 der Testclient malt die WORLD-Abschnitte als echte Iso-Kacheln aus dem
 ausgelieferten Block-1-Atlas (F9-Umschaltung, Autoshape, portierter
 Karten-Generator; Parität Client↔Werkzeug zellgenau); Handreichung
-Version 2 mit `rang`-Tabelle und eingefrorenem `terrain_atlas`-Block.**
+Version 2 mit `rang`-Tabelle und eingefrorenem `terrain_atlas`-Block.
+Schnitt II zu Schritt I (Iteration 15, 19.12. — M7): derselbe Renderer
+erhält seinen Bewuchs — Flora-Deko der Biome-Listen aus dem
+ausgelieferten Objekt-Atlas (MD5-geprüft, prozedural aus dem
+Abschnitts-Seed, fensterunabhängig); Handreichung zusätzlich mit Block
+`objekte_atlas`.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -390,8 +395,10 @@ Server/Client (Seed
 statt Assetliste im Protocol — eigener Auftrag)~~ (umgesetzt, Iteration 13 —
 Detail unten). Der eigentliche Client-Renderer wird in L13-Teilschnitten
 geliefert: ~~Terrain-Grundrenderer~~ (umgesetzt, Iteration 14 — Schritt I,
-Detail unten); Rest: Dekor-/Entity-Sprites, Klippen-/Wasserfall-Ebenen,
-Kampf-/Quest-UI).
+Detail unten), ~~Deko-Ebene Flora aus dem Objekt-Atlas~~ (umgesetzt,
+Iteration 15 — Schritt I Schnitt II, Detail unten); Rest:
+Klippen-/Wasserfall-Ebenen, gebäude-/gegenstand-Motive mit
+Server-Inhaltsübergabe, Entity-Sprites, Kampf-/Quest-UI).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
 sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
@@ -724,6 +731,53 @@ Abnahme Punkt P).
   und Performance-Optimierung (Chunk-Batching, `RENDER_CAP`) folgen in
   den L13-Folgeschnitten.
 
+Schnitt II zu Schritt I (Deko-Ebene, Iteration 15, 19.12. — M7): der
+Iso-Boden bekommt seinen Bewuchs. Gemalt werden die **flora-Dekos der
+Biome-Listen** (`deko` + `deko_dichte` je Biom, bereits in der
+Handreichung) aus dem **unverändert ausgelieferten Objekt-Atlas**
+(`testclient/art/sprites/2026-12-17_objekte/iso_objekte_atlas.png` +
+Manifest `.json`, 8 Motive, Auslieferung 17.12. — kein neues KI-Bild,
+kein Eingriff in `testclient/art/`).
+
+* **Atlas-Vertrag im Client (Handreichung-Version 2, Zusatzblock):**
+  `export_handreichung` schreibt zusätzlich den Block `objekte_atlas` —
+  Pfad + MD5 von PNG **und** Manifest, Rasterzelle, Ankerwort und die
+  je Motiv relevanten Manifestfelder (`zeichnung` = Endgröße in
+  Spiel-Pixeln, `feld` = Grundriss, `klasse`). Der Client prüft beide
+  MD5 vor dem ersten Deko-Strich; fehlt der Block oder weicht eine MD5
+  ab, bleibt die Deko-Ebene aus (Boden und Platzhalter unverändert).
+* **Montage-Regel (clientseitig, kein Werkzeug-Paritätsvertrag):** das
+  Werkzeug-Demo stellt Deko mit einem **globalen Zufallsstrom pro
+  Karte** (`default_rng(seed_von("karte:…"))` — numpy-intern, über
+  Sprachgrenzen nicht portierbar, und bei Fensteränderung würde sich
+  die ganze Deko eines Abschnitts verschieben). Der Client ersetzt die
+  Strom-Folge durch eine **zellige Hash-Regel** mit demselben Kern wie
+  die Abschnitts-Ableitung (splitmix64, wie `worldgen.rs`): Standplatz
+  ist jede Kachel, deren Material gleich `materialien[0]` (Flachland)
+  ist — wie im Werkzeug-Prüfblatt; gesetzt wird, wenn
+  `sm64(seed, x, y) mod 10000 < deko_dichte·10000`, Typ = Motiv
+  `sm64(…) mod len(deko)` aus der Biome-Liste. Die Regel ist
+  abschnittslokal und **fensterunabhängig**: dasselbe Seed ergibt
+  dieselben Bäume, egal wie groß das Ansichtsfenster ist. Nachgewiesen
+  wird **Determinismus** (zwei Dump-Läufe bytegleich) und
+  **Fensterunabhängigkeit**: ein Fenster-Test (25 ↔ 9 Abschnitte) setzt
+  in den gemeinsamen Abschnitten dieselben Dekos (der Kachelrand am
+  Außenrand bleibt davon laut Randregel aus Schnitt I unberührt).
+* **Verankerung und Reihenfolge:** Motivnamen = letzter Punkt-Abschnitt
+  des Deko-Schlüssels (`flora.eiche` → `eiche`); nur Grundriss 1×1 in
+  diesem Schnitt (alle drei Flora-Motive; gebäude-/gegenstand-Motive
+  kommen mit der Server-Inhaltsübergabe). Anker wie im Manifest
+  (`unten-mitte-block`) auf die Standkachel: Sprite mittig über der
+  Raute, Unterkante 4 px unter deren unterer Ecke (werkzeuggleich:
+  `pos.y + TH + 4 − h`); gezeichnet **nach** dem Boden, sortiert
+  `fx + fy` aufsteigend, bei Gleichheit nach `fx` — dieselbe
+  Überlagerungsregel wie im Werkzeug-Prüfblatt.
+* **Grenze dieses Schnitts:** nur Biome-Deko aus den `deko`-Listen;
+  Klippen-/Wasserfall-Ebenen (deren Kacheln liegen im Terrain-Atlas,
+  aber eine Regel dafür existiert im Werkzeug **nicht** — sie wäre
+  eigene Festlegung), Dörfer/Lager, Entity-Sprites und Kampf-UI bleiben
+  Folgeschnitte.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -770,7 +824,11 @@ Abnahme Punkt P).
   zusätzlichen Schlüssel ignorant (Value-Parsing, Suite unverändert).
 * **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
   (`Abnahmen_und_Sichtests.md` Abschnitt K). Block 2 = Item-Icons 256×256
-  und NPC-Sprites.
+  und NPC-Sprites. **Deko-Ebene (Iteration 15, M7):** der
+  Terrain-Renderer des Testclients malt die Flora-Dekos der Biome aus
+  diesem Atlas (MD5-geprüft, Grundriss 1×1, prozedural aus dem
+  Abschnitts-Seed — § 7 „Schritt I, Schnitt II"); größere Motive
+  bleiben bis zur Server-Inhaltsübergabe unbeteiligt.
 
 ## 9. Abgrenzung
 

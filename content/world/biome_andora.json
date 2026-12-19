@@ -1,6 +1,6 @@
 {
  "version": 2,
- "herkunft": "tilefabrik iteration 14",
+ "herkunft": "tilefabrik iteration 15",
  "vertrag": {
   "section": {
    "w": 12,
@@ -597,6 +597,166 @@
      64,
      32
     ]
+   }
+  ]
+ },
+ "objekte_atlas": {
+  "datei": "testclient/art/sprites/2026-12-17_objekte/iso_objekte_atlas.png",
+  "md5": "7001abcfa8e5a3d37614211dac7750fe",
+  "manifest": {
+   "datei": "testclient/art/sprites/2026-12-17_objekte/iso_objekte_atlas.json",
+   "md5": "e22dc5bb6e7ccdc1d5e6b057c0e6b268"
+  },
+  "zelle": [
+   64,
+   32
+  ],
+  "anker": "unten-mitte-block",
+  "hinweis": "Endgroessen-Atlas der Objekt-Auslieferung 17.12. (Doku §7 Schritt I, Schnitt II); Region je Motiv = block [x, y, breite, hoehe], Zeichenroehe = zeichnung, Anker unten-mitte auf der Standkachel. Der Client prueft beide MD5 und laesst die Ebene bei Abweichung weg; eine neue Auslieferung ersetzt den Block (Uebergabe-Protokoll, Abnahme Punkt P).",
+  "objekte": [
+   {
+    "name": "taverne",
+    "block": [
+     0,
+     0,
+     256,
+     224
+    ],
+    "zeichnung": [
+     229,
+     208
+    ],
+    "feld": [
+     3,
+     3
+    ],
+    "klasse": "gebaeude"
+   },
+   {
+    "name": "cottage",
+    "block": [
+     256,
+     32,
+     192,
+     192
+    ],
+    "zeichnung": [
+     161,
+     176
+    ],
+    "feld": [
+     3,
+     2
+    ],
+    "klasse": "gebaeude"
+   },
+   {
+    "name": "eiche",
+    "block": [
+     448,
+     64,
+     128,
+     160
+    ],
+    "zeichnung": [
+     108,
+     130
+    ],
+    "feld": [
+     1,
+     1
+    ],
+    "klasse": "flora"
+   },
+   {
+    "name": "kiefer",
+    "block": [
+     576,
+     64,
+     128,
+     160
+    ],
+    "zeichnung": [
+     74,
+     150
+    ],
+    "feld": [
+     1,
+     1
+    ],
+    "klasse": "flora"
+   },
+   {
+    "name": "marktstand",
+    "block": [
+     704,
+     64,
+     192,
+     160
+    ],
+    "zeichnung": [
+     151,
+     150
+    ],
+    "feld": [
+     3,
+     3
+    ],
+    "klasse": "gegenstand"
+   },
+   {
+    "name": "birke",
+    "block": [
+     896,
+     96,
+     64,
+     128
+    ],
+    "zeichnung": [
+     57,
+     120
+    ],
+    "feld": [
+     1,
+     1
+    ],
+    "klasse": "flora"
+   },
+   {
+    "name": "brunnen",
+    "block": [
+     0,
+     224,
+     128,
+     128
+    ],
+    "zeichnung": [
+     127,
+     120
+    ],
+    "feld": [
+     2,
+     2
+    ],
+    "klasse": "gegenstand"
+   },
+   {
+    "name": "fass",
+    "block": [
+     128,
+     288,
+     64,
+     64
+    ],
+    "zeichnung": [
+     43,
+     52
+    ],
+    "feld": [
+     1,
+     1
+    ],
+    "klasse": "gegenstand"
    }
   ]
  },

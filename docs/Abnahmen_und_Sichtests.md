@@ -355,6 +355,48 @@ des goldenen Fensters).
       Linien), und sollen als nächster L13-Schnitt die 64-px-Ebenen
       (Klippen + Wasserfall-Animation) zuerst kommen oder die
       Dekorations-Sprites (Bäume/Gebäude aus dem Objekt-Atlas)?
+      *(Stand: die Dekorations-Sprites kamen sofort als Schnitt II
+      nach — Punkt R; die 64-px-Ebenen bleiben als Option offen.)*
+
+---
+
+### R — Deko-Ebene L13-Schnitt II (Nr. 46, Tilefabrik-Iteration 15, 19.12.2026)
+
+Dateien: `testclient/tc_terrain.gd` (Deko-Pfad, lokale Arbeitskopie) und
+das Werkzeug (`export_handreichung` schreibt den neuen Block
+`objekte_atlas` — Handreichung `content/world/biome_andora.json` enthält
+jetzt PNG- und Manifest-MD5 des Objekt-Atlanten; Realm-Code unverändert,
+nur die eingebettete JSON hat einen Zusatzschlüssel ⇒ Realm **neu bauen**
+für den identischen Stand). Der Objekt-Atlas ist die **unverändert
+ausgelieferte** Fassung vom 17.12. (`iso_objekte_atlas.png`, MD5
+`7001abcf…`, Manifest `e22dc5bb…`) — kein Eingriff in `testclient/art/`.
+Offline-Beweise (`.tmp/pimmo/tilefabrik/m6_renderer/`): Deko-Dumps zweier
+unabhängiger Läufe **bytegleich** (Determinismus), 3×3-Fenster setzt in
+den gemeinsamen Abschnitten **dieselben Bäume** wie das 25er-Fenster
+(Fensterunabhängigkeit), Beweisbild `iso_ansicht_deko.png` (52 Setzungen
+im goldenen Fenster: Birken im Sumpf, Kiefern in der Steppe,
+Andora-Mix auf Wiese).
+
+* [ ] Realm neu bauen und starten, Testclient dieser Arbeitskopie, F9:
+      auf dem Flachland der Biome stehen Bäume — Andora mischt
+      Eiche/Kiefer/Birke, Steppe nur Kiefern, Sumpf nur Birken, Wüste
+      bleibt kahl; auf Wasser, Sand und Hochland steht nichts.
+* [ ] Determinismus im Betrieb: zweiter Einstieg an derselben Stelle ⇒
+      derselbe Bewuchs; zwei Abschnitte weiter ⇒ der Rand des neuen
+      Fensters zeigt dieselben Bäume, die vorher am Rand standen
+      (keine Neu-Auslosung beim Verschieben).
+* [ ] Überlagerung: Bäume im Vordergrund verdecken korrekt welche
+      dahinter; Marker/Beschriftungen bleiben über der Deko sichtbar.
+* [ ] Ausfallprüfung: `iso_objekte_atlas.png` kurz umbenennen, neu
+      einsteigen, F9 ⇒ **Boden ohne Bäume**, Konsole meldet die
+      MD5-Abweichung; Rückbenennen ⇒ Deko wieder da.
+* [ ] Bewertungsfragen: Dichte sichtbar genug? (Andora 12 %, Steppe 4 %,
+      Sumpf 6 % der Flachlandkacheln — Werte stehen in der Spec und
+      wandern über den Export in den Client.) Größenverhältnis Baum zu
+      28-px-Figur passend, oder wirken die Flora-Motive zu hoch/klein?
+* [ ] Richtungsfrage danach: Klippen-/Wasserfall-Ebenen (Regel wäre neue
+      Festlegung, Kacheln liegen im Terrain-Atlas) oder erst die
+      Gebäude-/Gegenstands-Motive samt Server-Inhaltsübergabe?
 
 ---
 

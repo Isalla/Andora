@@ -2683,6 +2683,48 @@ def vorschau_kulturen(sprites, tiles, jobs, path):
     print(f"OK  {path} (Kultur-Sets)", flush=True)
 
 
+def _objekte_atlas_block(repo):
+    """Objekt-Atlas-Block der Handreichung (§7 Schritt I, Schnitt II,
+    Iteration 15): Pfad + MD5 von PNG und Manifest plus die Motive, die
+    der Client braucht (Blockregion, Endgroesse, Grundriss, Klasse).
+    Fehlt die Auslieferung, antwortet ein Hinweis-Block — der Client
+    laesst dann die Deko-Ebene weg. Byte-deterministisch: die
+    Manifest-Reihenfolge bleibt, wie die Datei sie fuehrt."""
+    def md5(p):
+        return (hashlib.md5(open(p, "rb").read()).hexdigest()
+                if os.path.exists(p) else "")
+    jsonp = os.path.join(repo, "testclient", "art", "sprites",
+                         "2026-12-17_objekte", "iso_objekte_atlas.json")
+    pngp = os.path.join(os.path.dirname(jsonp), "iso_objekte_atlas.png")
+    rel = "testclient/art/sprites/2026-12-17_objekte/"
+    if not os.path.exists(jsonp):
+        return OrderedDict([("hinweis", "Auslieferung fehlt — keine Deko-Ebene")])
+    with open(jsonp, encoding="utf-8") as f:
+        man = json.load(f)
+    return OrderedDict([
+        ("datei", rel + "iso_objekte_atlas.png"),
+        ("md5", md5(pngp)),
+        ("manifest", OrderedDict([("datei", rel + "iso_objekte_atlas.json"),
+                                  ("md5", md5(jsonp))])),
+        ("zelle", list(man["zelle"])),
+        ("anker", man["anker"]),
+        ("hinweis", "Endgroessen-Atlas der Objekt-Auslieferung 17.12. "
+                    "(Doku §7 Schritt I, Schnitt II); Region je Motiv = "
+                    "block [x, y, breite, hoehe], Zeichenroehe = "
+                    "zeichnung, Anker unten-mitte auf der Standkachel. "
+                    "Der Client prueft beide MD5 und laesst die Ebene bei "
+                    "Abweichung weg; eine neue Auslieferung ersetzt den "
+                    "Block (Uebergabe-Protokoll, Abnahme Punkt P)."),
+        ("objekte", [OrderedDict([
+            ("name", n),
+            ("block", [m["x"], m["y"], m["breite"], m["hoehe"]]),
+            ("zeichnung", list(m["zeichnung"])),
+            ("feld", list(m["feld"])),
+            ("klasse", m["klasse"]),
+        ]) for n, m in man["objekte"].items()]),
+    ])
+
+
 def export_handreichung(bioms, a_out, path):
     """Server-/Client-Handreichung (§7 Schritt H, Iteration 13): Biome-Tabelle
     aus den [biom.*]-Abschnitten + Raummaß-Vertrag + Ableitungs-Formel +
@@ -2724,7 +2766,7 @@ def export_handreichung(bioms, a_out, path):
                            "2026-12-17_objekte", "iso_objekte_atlas.json")
     doc = OrderedDict([
         ("version", 2),
-        ("herkunft", "tilefabrik iteration 14"),
+        ("herkunft", "tilefabrik iteration 15"),
         ("vertrag", OrderedDict([
             ("section", OrderedDict([("w", 12), ("h", 10)])),
             ("tile_m", 2.0),
@@ -2761,6 +2803,7 @@ def export_handreichung(bioms, a_out, path):
             ("kacheln", [OrderedDict([("name", n), ("raster", [64, h])])
                          for n, h in TERRAIN_ATLAS_B1]),
         ])),
+        ("objekte_atlas", _objekte_atlas_block(repo)),
         ("auslieferung", OrderedDict([
             ("iso_atlas", OrderedDict([("datei", "iso_atlas.png"),
                                        ("md5", md5(atlas))])),
