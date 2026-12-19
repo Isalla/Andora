@@ -43,7 +43,12 @@ Schnitt V zu Schritt I (Tiefen-Einbettung der Figuren, Iteration 18,
 19.12. — M10): die Spieler-/NPC-Figuren zeichnen im selben
 Sprite-Durchsatz des Renderers mit (Pull über `figuren_iso()`) — Bäume,
 Häuser und Felsfronts verdecken sie tiefenrichtig; reine Darstellung,
-Realm und Weltmodell unberührt.**
+Realm und Weltmodell unberührt.
+Schnitt VI zu Schritt I (Renderlast-Fundament, Iteration 19, 19.12. —
+M11): Weglass-Regel (unsichtbare Stücke werden nicht gezeichnet) und
+Nachzeichnungs-Bremsung (neu nur bei Kamera-/Figuren-/Phasen-Änderung) —
+bildgleich nachgewiesen (Alt- und Neu-Render bytegleiche PNGs), Pi4-Vorarbeit
+nach `Clientdarstellung_und_Performance.md` § 5.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -413,8 +418,11 @@ Wasserfall-Ebene~~ (umgesetzt, Iteration 16 — Schritt I Schnitt III,
 Detail unten), ~~gebäude-/gegenstand-Motive mit Server-Inhaltsübergabe~~
 (umgesetzt, Iteration 17 — Schritt I Schnitt IV, Detail unten),
 ~~Tiefen-Einbettung der Platzhalter-Figuren~~ (umgesetzt, Iteration 18 —
-Schritt I Schnitt V, Detail unten); Rest: Entity-Sprites (Block 2, ersetzt
-die Scheiben an derselben Durchsatzstelle), Kampf-/Quest-UI).
+Schritt I Schnitt V, Detail unten), ~~Renderlast-Fundament: Weglass-Regel
+und Nachzeichnungs-Bremsung~~ (umgesetzt, Iteration 19 — Schritt I
+Schnitt VI, Detail unten); Rest: Entity-Sprites (Block 2, ersetzt
+die Scheiben an derselben Durchsatzstelle), Chunk-Texture-Batching
+(Zielplattform-Test), Kampf-/Quest-UI).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
 sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
@@ -950,6 +958,60 @@ Realm ohnehin ansagt (SPAWN/MOVE).
   genau dieser Durchsatzstelle, Begehbarkeit/Interiors und Kampf-UI
   bleiben Folgeschnitte.
 
+Schnitt VI zu Schritt I (Renderlast-Fundament, Iteration 19, 19.12. —
+M11): die Iso-Ansicht ist jetzt voll bewohnt — Grund genug, sie für den
+Pi4 bezahlbar zu machen. Zwei Regeln ( verbindliche Vorgabe
+`Clientdarstellung_und_Performance.md` § 5: 60/30-FPS-Ziel,
+Schutzmechanismus „Chunk-Texture-Batching“; Code-Kommentar seit
+Iteration 14: „Pi4-Optimierung … später“): **Weglass-Regel** und
+**Nachzeichnungs-Bremsung**. Kein Realm-, Protokoll-, Werkzeug-,
+Atlas- oder Weltmodell-Eingriff — geändert wird nur, *wie* gezeichnet.
+
+* **Weglass-Regel (Schirmtrennung):** jeder Durchsatz prüft sein
+  Rechteck vor dem Zeichnen gegen den Viewport — **nur völlig
+  unsichtbare** Objekte entfallen (exakte Rechteckprobe ohne Toleranz:
+  das Bild bleibt bitgleich, was im Bild liegt, liegt im Bild).
+  Boden-Rauten scheiden schon bei der Zellen-Sammlung aus (konservativer
+  Rand: x ±64, y ±96 px, denn der Atlas kennt nur Höhen 32/64 px) — das
+  spart Sortierarbeit und Kachelnamenssuche gleich mit.
+* **Nachzeichnungs-Bremsung (Änderungs-Zug statt 60-Hz-Drück):**
+  bisher drückte `tc_world` den Renderer in der Iso-Ansicht jeden Frame
+  neu — auch im Stand. Jetzt entscheidet der Renderer selbst
+  (`_process`): er zieht Kameraposition und Fingerabdruck der Figuren
+  beim Elternknoten und zeichnet neu, **wenn der sich bewegt hat** —
+  oder wenn die Wasserfall-Phase weitergerückt ist (4 Hz, und nur,
+  solange ein Fall sichtbar ist; ein weggecullter Fall animiert nicht
+  weiter). `set_world` und der F9-Umschalter behalten ihren direkten
+  Auslöser. Vektor-Modus (Elternknoten meldet `_view_iso()` falsch):
+  der Renderer zeichnet und fragt nichts ab.
+* **Lastenzähler (Messgrundlage, Pi4):** der Renderer zählt die
+  tatsächlich gezeichneten Stücke je Durchsatz in vier Zählern und gibt
+  sie mit `zeichen_lasten()` heraus — Messgrundlage für das spätere
+  Chunk-Texture-Batching und die `perf_mode`-Stufen, deren Werte hier
+  nicht festgelegt werden (§ 5: testbasiert, Zielplattform).
+* **Phasen-Anker für Nachweise:** `_fall_name()` akzeptiert die
+  Harness-Überschreibung `phasen_takt` (Standard −1 = Betrieb nach
+  Wanduhr) — die einzige Zeichnungs-Änderung aus Verifizierbarkeit; ohne
+  feste Phase wäre kein Pixelvergleich zweier Stände möglich.
+* **Nachweise:** Kompilierhärtung; **Pixelgleichheit**: Alt-Kopie
+  (Iteration 18, nur Phasen-Anker und Zähler nachgezogen) und Neu-Zeichner
+  rendern dieselbe Szene (goldenes Fenster, vier gestellte Figuren,
+  feste Phase) im selben Godot-Prozess — Rohpuffer bytegleich
+  (`weglass_check.gd`; Bilder `iso_weglass_alt.png` und
+  `iso_weglass_neu.png`, beide MD5 `35fe0107…` — deckungsgleich mit dem
+  M10-Beweisbild `iso_ansicht_entitaeten.png`); Lastenbericht:
+  gezeichnet vs. vorhanden je Ebene (im Standbild-Fenster: Boden
+  674/3000 Rauten, Wände 38/125, Sprites 10/61, Figuren 4/4);
+  Bremsungsbericht: 90 Rahmen im Stand mit fester Phase — alt 90
+  Nachläufe (60-Hz-Drück), neu **0**, und ein Kamerawechsel löst
+  sofort wieder genau einen aus; Regression: Deko-/Wand-/
+  Siedlungs-Dumps zweier Läufe weiterhin bytegleich, Fensterproben und
+  Strukturwachen wahr, Parität **3000/3000** unberührt.
+* **Grenze dieses Schnitts:** kein Chunk-Texture-Caching (das eigentliche
+  Chunk-Texture-Batching gehört auf die Zielplattform gemessen — hier
+  entsteht nur die Messgrundlage), keine `perf_mode`-Werte (offen, § 5),
+  keine Änderung an der Vektorwelt außerhalb der Iso-Ansicht.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -964,7 +1026,9 @@ Realm ohnehin ansagt (SPAWN/MOVE).
   Wasserfall-Ebene (§ 7 Schritt I, Schnitt III); seit Iteration 17 sagt der
   Realm zusätzlich Siedlungen an (WORLD-Feld `siedlungen`, § 7 Schnitt IV);
   seit Iteration 18 bettet der Renderer in denselben Durchsatz auch die
-  Figuren der Welt tiefenrichtig ein (§ 7 Schnitt V) — Werkzeug und
+  Figuren der Welt tiefenrichtig ein (§ 7 Schnitt V); seit Iteration 19
+  zeichnet er entlastet — nur Sichtbares und nur bei Änderung
+  (§ 7 Schnitt VI, Bildgleichheit bytegenau nachgewiesen) — Werkzeug und
   Terrain-Atlas dafür unverändert.
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,

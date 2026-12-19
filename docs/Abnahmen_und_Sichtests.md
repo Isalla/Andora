@@ -505,7 +505,7 @@ Verschiebe-Radius liegt immer Wasser oder Sand).
 * [ ] Richtungsfrage danach: Entity-Sprites (Spieler/N/Monster im
       Iso-Bild) oder Kampf-/Quest-UI in finaler Form?
       *(Stand: die Tiefen-Einbettung der Platzhalter-Figuren kam sofort als
-      Schnitt V nach — Punkt U; die echten Entity-Spritmotive aus Block 2
+      Schnitt V nach — Punkt U; die echten Entity-Sprites aus Block 2
       ersetzen die Scheiben an genau dieser Durchsatzstelle.)*
 
 ---
@@ -553,6 +553,56 @@ unverändert, Parität **3000/3000**; Kompilierhärtung grün (fails=0).
       28-px-Kachel — wirken Figuren und Dörfer zusammen stimmig, oder
       brauchen die Scheiben bis zu den Block-2-Sprites einen größeren
       Standfuß/Schatten?
+
+---
+
+### V — Renderlast-Fundament L13-Schnitt VI (Nr. 50, Tilefabrik-Iteration 19, 19.12.2026)
+
+Dateien: `testclient/tc_terrain.gd` (Weglass-Regel, Nachzeichnungs-
+Bremsung, Lastenzähler, Phasen-Anker) und `testclient/tc_world.gd`
+(kein 60-Hz-Nachdrücken mehr) — **beides lokale Arbeitskopien
+(gitignored)**; Realm, Protokoll, Werkzeug, Handreichung und Atlanten
+bleiben **unverändert**, und auch das **Bild selbst ändert sich nicht**:
+Die Entlastung ist nachgewiesen **bildgleich**. Festlegung § 7
+„Schnitt VI zu Schritt I“ (Pi4-Vorgabe `Clientdarstellung_und_
+Performance.md` § 5: 60/30-FPS-Ziel, Schutzmechanismus
+„Chunk-Texture-Batching“): jeder Durchsatz prüft sein Rechteck exakt
+gegen den Schirm — **nur völlig unsichtbare** Stücke entfallen; der
+Renderer zeichnet nur noch, wenn Kamera, Figurenbestand, Fall-Phase
+(4 Hz, nur bei sichtbarem Fall) oder Fenstergröße sich ändern.
+Offline-Nachweise (`.tmp/pimmo/tilefabrik/m6_renderer/weglass_check.gd`):
+Alt-Kopie (Iteration 18) und Neu-Zeichner rendern dieselbe Szene
+(goldenes Fenster, vier gestellte Figuren, feste Phase) im selben
+Prozess — **Rohpuffer bytegleich**, beide PNGs MD5 `35fe0107…`
+(deckungsgleich mit dem M10-Beweisbild); Lastenbericht im Beweisfenster:
+Boden **674/3000** Rauten, Wände 38/125, Sprites 10/61, Figuren 4/4 —
+rund vier Fünftel der Boden-Zeichenarbeit entfallen; Bremsungsbericht:
+90 Rahmen im Stand — **alt 90 Nachläufe, neu 0**, ein Kamerawechsel
+löst sofort wieder einen aus; Regression: Deko-/Wand-/Siedlungs-Dumps
+zweier Läufe weiterhin bytegleich, Fensterproben und Strukturwachen
+wahr, Parität **3000/3000** unberührt; Kompilierhärtung grün.
+
+* [ ] Realm starten, Testclient dieser Arbeitskopie, F9: die Welt sieht
+      **aus wie vor Schnitt VI** (Beweis: die Bilder sind bytegleich) —
+      trotzdem: beim Herumlaufen flüssiger? An den Kartenrändern dürfen
+      **keine Löcher** im Boden erscheinen, wenn der Schirm größer wird
+      oder die Kamera sich bewegt.
+* [ ] Randprobe: bis an den Fensterrand scrollen/laufen — Kacheln,
+      Bäume, Häuser und Wände wachsen **nahtlos** nach, kein Ruckeln,
+      kein Flackern beim Wiedereintritt ins Bild.
+* [ ] Wasserfallprobe: der animierte Fall im Bild wechselt weiter alle
+      250 ms die Phase; steht er **außerhalb** des Bildes (weggelaufen),
+      darf er stillstehen — und muss sofort weiterlaufen, sobald er
+      wieder sichtbar wird.
+* [ ] Standprobe: im Stand (kein Fall sichtbar) sollte der
+      Terrain-Bildinhalt vollständig ruhig stehen — FPS rauf? Auf dem
+      Entwicklerrechner per Anzeige, auf dem Pi4 später per Messung.
+* [ ] Figurenprobe: andere Spieler bewegen sich, während **man selbst**
+      steht — die Scheiben ziehen nach (Figuren-Fingerabdruck löst das
+      Nachzeichnen aus), die eigene Welt bleibt dabei korrekt.
+* [ ] Nach der Messung auf dem Pi4 (L14): reichen Weglassung + Bremsung,
+      oder braucht es das eigentliche Chunk-Texture-Caching (dann:
+      eigener Schnitt mit Zielplattform-Werten)?
 
 ---
 
