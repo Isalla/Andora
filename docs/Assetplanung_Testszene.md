@@ -63,7 +63,7 @@ Die Auslage definiert drei getrennte Ebenen – sie sind **nicht** austauschbar:
 | Iso-Kacheln | alt: `art/tileset/iso/andora_anime_iso_tiles.png` (12.11.); **neu: `art/tileset/iso/2026-12-16_terrain/`** — Gras/Erde/Wasser/Fels/**Sand**, 4 Kanten + 4 Ecken je Übergang, Klippen + Front, Atlas 62 Kacheln | Terrain **vollständig** inkl. Wasserfall (Lippe/Front in 3 Phasen/Becken, §5 1b der Tilefabrik); der Testclient lädt seit Iteration 14 diesen Atlas und malt daraus den Iso-Boden (L13-Schnitt I, Nr. 45) |
 | Iso-Objekte | alt: `art/tileset/iso/houses/` (Cottage, Taverna, Steinhaus, Marktstand, …); **neu: `art/sprites/2026-12-17_objekte/iso_objekte_atlas.png`** — acht Motive (Eiche/Kiefer/Birke, Cottage/Taverne, Brunnen/Marktstand/Fass) im **Endgroessen-Atlas** (Raster 64×32 + Manifest) | neuer Satz (17.12.), Maßstab 28-px-Figur: Fass 1 Kachel, Marktstand 3×3 mit NPC-Mitte; freigestellt ohne Bodenplatte, Anker unten-Mitte; Sehabnahme offen (`Abnahmen_und_Sichtests.md` K); der Testclient nutzt das Atlas seit den L13-Schnitten II/IV (Flora-Deko, Siedlungen; Nr. 46/48) |
 | Blob-47-Wege/Teiche | `autotile47/`, `iso/blob47_*_iso.png` | vorhanden (32er + 64er) |
-| Figuren/KI-Proben | Proben 1–3 (14.12., arc-orchestrator) | siehe §3 |
+| Figuren/KI-Proben | Proben 1–3 (14.12., arc-orchestrator); **neu: `art/figuren/2026-12-19_haendler/`** — Händler als Iso-Figur (Stand + 4 Gehrichtungen, Endgroessen-Blatt 32×48, 30 px) | siehe §3; In-Game-Sprite seit 19.12. geliefert (Sehabnahme X) |
 | Item-Icons | keine | **neu: `art/icons/2026-12-19_icons/icon_atlas.png`** — 16 Icons im 256er-Endgroessen-Blatt (Raster 4×4 à 256 + Manifest), Stil nach §1.3; Sehabnahme offen (`Abnahmen_und_Sichtests.md` W) |
 
 ## 3. Einordnung der drei Proben vom 14.12.
@@ -93,7 +93,7 @@ Asset-Produktion läuft über die Klassen in §4.
 | Ufer zu Wasser, Klippen/Wasserfall | Iso-Terrain | 64×32 + Seitenwand | wie Terrain | Sand + Übergänge + Wasserfall **seit 16.12.** (`2026-12-16_terrain/`) |
 | Häuser, Marktstand, Taverna | Iso-Objekt-Sprite | 128–192 px Feld, Anker unten-Mitte, transparente PNG | AI-Einzelbild + Freisteller (arc-orchestrator-Pipeline) | teilw. |
 | Brunnen, Zaun, Wegweiser, Büsche, Bäume | Iso-Objekt-Sprite | wie oben | wie oben | teilw. |
-| Händler (NPC) — In-Game | Iso-Figuren-Sprite | Stand + 4 Gehrichtungen, 32–48 px hoch | eigener Sprite-Durchgang | offen |
+| Händler (NPC) — In-Game | Iso-Figuren-Sprite | Stand + 4 Gehrichtungen, 32–48 px hoch | eigener Sprite-Durchgang | **geliefert 19.12.** (Händler nach Probe 3, Endhöhe 30 px — Maß 28-px-Figur —, Endgroessen-Blatt `art/figuren/2026-12-19_haendler/`; Sehabnahme X) |
 | Händler/Eber — Portrait/Cutscene | Anime-Illustration | 1024 px+, freigestellt | arc-orchestrator-Prompt-Pipeline (läuft) | Probe 3 |
 | Item-Icons (Schwert, Axt, Leder, Schild, Heiltrank, Beute: Wolfsfell/-zahn/Eberzahn …) | Icon | **256×256**, transparent, einheitlicher Lichteinfall | ComfyUI-Einzelbilder, Freisteller, 1 Raster | **geliefert 19.12.** (16 Icons, Endgroessen-Blatt `art/icons/2026-12-19_icons/`; Sehabnahme W) |
 | UI-Rahmen/Buttons | UI-Grafik | 9-Slice | eigene Runde, nicht Teil dieser Freigabe | offen |
@@ -135,9 +135,11 @@ in `item_definitions`, Icon-Pfad folgt späterem `item_properties`-Beschluss.
   und acht Objekt-Sprites (`art/sprites/2026-12-17_objekte/`, seit 17.12. als
   Endgroessen-Atlas 64×32 mit Proportions-Lineal-Vorschau, Eintrag 39); offen
   ist nur noch die Sehabnahme (Abschnitt K dort). **Stand 19.12.: Block 2
-  teils geliefert** — Item-Icons als 256er-Endgroessen-Blatt mit 16 Motiven
-  (`art/icons/2026-12-19_icons/`, Eintrag 51, Sehabnahme Abschnitt W); offen
-  bleiben die NPC-Sprites (Händler-In-Game, §4).
+  geliefert** — Item-Icons als 256er-Endgroessen-Blatt mit 16 Motiven
+  (`art/icons/2026-12-19_icons/`, Eintrag 51, Sehabnahme Abschnitt W) und
+  NPC-Figur Händler (Stand + 4 Gehrichtungen,
+  `art/figuren/2026-12-19_haendler/`, Eintrag 52, Sehabnahme Abschnitt X).
+  Client-Einbau der beiden Blätter folgt mit L12.
 * **D — Ablage: die Artefakte kommen ins Repo.** `testclient/` war bisher als
   Ganzes ignoriert, deshalb ist die Ausnahme in `.gitignore` jetzt
   `/testclient/*` + `!/testclient/art` (Git kann kein Kind wieder aufnehmen,

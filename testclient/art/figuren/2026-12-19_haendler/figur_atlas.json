@@ -1,0 +1,86 @@
+{
+ "zelle": [
+  32,
+  48
+ ],
+ "spalten": 5,
+ "anker": "unten_mitte",
+ "schatten": "fabrik",
+ "figuren": {
+  "figur.haendler_stand": {
+   "zelle": [
+    0,
+    0
+   ],
+   "x": 7,
+   "y": 18,
+   "zeichnung": [
+    17,
+    30
+   ],
+   "haltung": "stand",
+   "blick": "s",
+   "reihe": 0
+  },
+  "figur.haendler_geh_s": {
+   "zelle": [
+    1,
+    0
+   ],
+   "x": 39,
+   "y": 18,
+   "zeichnung": [
+    17,
+    30
+   ],
+   "haltung": "geh",
+   "blick": "s",
+   "reihe": 1
+  },
+  "figur.haendler_geh_w": {
+   "zelle": [
+    2,
+    0
+   ],
+   "x": 72,
+   "y": 18,
+   "zeichnung": [
+    16,
+    30
+   ],
+   "haltung": "geh",
+   "blick": "w",
+   "reihe": 2
+  },
+  "figur.haendler_geh_e": {
+   "zelle": [
+    3,
+    0
+   ],
+   "x": 104,
+   "y": 18,
+   "zeichnung": [
+    16,
+    30
+   ],
+   "haltung": "geh",
+   "blick": "e",
+   "reihe": 3
+  },
+  "figur.haendler_geh_n": {
+   "zelle": [
+    4,
+    0
+   ],
+   "x": 138,
+   "y": 18,
+   "zeichnung": [
+    12,
+    30
+   ],
+   "haltung": "geh",
+   "blick": "n",
+   "reihe": 4
+  }
+ }
+}

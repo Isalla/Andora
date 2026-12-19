@@ -114,7 +114,7 @@ TERRAIN_ATLAS_B1 = [
     ("wasserfall_schaum", 32),
 ]
 
-KLASSEN = ("boden", "flora", "gebaeude", "gegenstand", "icon", "bauteil", "moebel")
+KLASSEN = ("boden", "flora", "gebaeude", "gegenstand", "icon", "bauteil", "moebel", "figur")
 TEXTUR_PREFIX = "seamless tileable repeating texture, straight top-down view, "
 TEXTUR_END = ", filling entire frame, even soft daylight, no border, no objects, no text"
 SPRITE_END_EXTRA = ""
@@ -142,6 +142,9 @@ def load_spec(path):
             elif klasse == "icon":
                 full = prompt + ", " + vorgaben.get("stil_icon", "")
                 w0, h0 = 768, 768
+            elif klasse == "figur":
+                full = prompt + ", " + vorgaben.get("stil_figur", "")
+                w0, h0 = 768, 1024
             elif klasse == "bauteil":
                 if e.get("typ") == "tuerblatt":
                     full = (prompt + ", straight on front view, " + vorgaben.get("stil_wand", "")
@@ -1454,10 +1457,11 @@ def build_sprites(rohdir, outdir, jobs, ordner, endkante, sockel=False):
         sp = freisteller(Image.open(p))
         # Bodenplatten-Nacharbeit (§5 Schritt 2): Objekt-Sprites spaltenweise,
         # Moebel wie bisher ueber den Sockel-Test, Icons unberuehrt (Gruen ist
-        # dort Bildinhalt).
+        # dort Bildinhalt), Figuren ebenso — Fuesse sind Bildinhalt, das
+        # Schattenoval zeichnet erst das Figuren-Blatt (§5 Schritt 9) dazu.
         if sockel:
             sp = randbereinigung(sp, max_weg=0.7)
-        elif ordner != "icons":
+        elif ordner not in ("icons", "figuren"):
             # teller zuerst: die Flut braucht den unbeschnittenen Randverlauf —
             # vorangegangenes Bescheiden verschob die Startband-Relativhoehen.
             if j.get("teller"):
@@ -1619,6 +1623,54 @@ def icon_sheet(icons, path, manifest_path, zelle=256, spalten=4):
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     print(f"OK  {path} ({sheet.size[0]}x{sheet.size[1]}, {n} Icons) "
           f"+ Manifest {len(manifest['icons'])} Eintraege", flush=True)
+    return manifest
+
+
+def figur_sheet(figures, jobs, path, manifest_path, zelle=(32, 48)):
+    """NPC-Figuren auf EINEM Endgroessen-Blatt (Assetplanung §4: „Stand +
+    4 Gehrichtungen“, Schattenoval wie in den Referenztafeln). Je Figur:
+    Skalierung auf `end_hoehe` (wie im Objekt-Atlas), unten-Mitte-Anker in
+    der Zelle; das Schattenoval malt die Fabrik einheitlich unter die Fuesse
+    — die Bildlaeufe laufen neutral ohne eigenen Schatten. Einsatzgroesse ist
+    das Blatt: der Client schneidet Zellen und skaliert die Assets nicht nach.
+    Das Manifest traegt zusaendlich `haltung` (stand|geh) und `blick`
+    (s|w|e|n) — die Blick-Zuordnung des Clients haengt an diesen Schluesseln,
+    nicht an Zellnummern."""
+    keys = list(figures)
+    if not keys:
+        return None
+    zw, zh = zelle
+    sheet = Image.new("RGBA", (zw * len(keys), zh), (0, 0, 0, 0))
+    manifest = {"zelle": [zw, zh], "spalten": len(keys), "anker": "unten_mitte",
+                "schatten": "fabrik", "figuren": {}}
+    for i, key in enumerate(keys):
+        j = jobs[key]
+        sp = figures[key]
+        endh = j.get("end_hoehe")
+        if not endh:
+            raise SystemExit(f"Figuren-Blatt: {key} ohne end_hoehe")
+        sp = sp.resize((max(1, round(sp.width * endh / sp.height)), endh),
+                       Image.LANCZOS)
+        if sp.width > zw - 2 or sp.height > zh:
+            raise SystemExit(f"Figuren-Blatt: {key} ist {sp.size} > Zelle {zelle}")
+        x, y = i * zw + (zw - sp.width) // 2, zh - sp.height
+        sw = max(4, min(zw - 2, round(sp.width * 1.1)))
+        sh = max(2, sw // 5)
+        sch = Image.new("RGBA", (sw, 2 * sh), (0, 0, 0, 0))
+        ImageDraw.Draw(sch).ellipse([0, 0, sw - 1, 2 * sh - 1], fill=(30, 20, 16, 110))
+        sheet.alpha_composite(sch, (i * zw + (zw - sw) // 2, zh - sh))
+        sheet.alpha_composite(sp, (x, y))
+        name = j["name"]
+        haltung = "geh" if "_geh_" in name else "stand"
+        blick = name.rsplit("_", 1)[-1] if haltung == "geh" else "s"
+        manifest["figuren"][key] = {"zelle": [i, 0], "x": x, "y": y,
+                                    "zeichnung": [sp.width, sp.height],
+                                    "haltung": haltung, "blick": blick, "reihe": i}
+    sheet.save(path)
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    print(f"OK  {path} ({sheet.size[0]}x{sheet.size[1]}, {len(keys)} Figuren) "
+          f"+ Manifest {len(manifest['figuren'])} Eintraege", flush=True)
     return manifest
 
 
@@ -2100,6 +2152,48 @@ def vorschau_icons(icons, path):
                                 (i // 4) * cell + (cell - sp.height) // 2))
     bg.convert("RGB").save(path)
     print(f"OK  {path}", flush=True)
+
+
+def vorschau_figuren(figuren, jobs, path, zelle=(32, 48)):
+    """Blick auf je eine Figur: 4x-Lupe mit Schattenoval (so, wie das Blatt
+    sie zeigt), darunter Namenszeile und das 1:1-Original — die Groessenfrage
+    (Maßstab 28-px-Spielfigur) ist damit auf einem Bild beantwortbar."""
+    keys = list(figuren)
+    if not keys:
+        return
+    zw, zh = zelle
+    z = 4
+    f = font(14)
+    bw = max(zw * z + 10, 150)
+    hh = zh * z + 66 + zh
+    sheet = Image.new("RGBA", (bw * len(keys), hh), (*PARCH, 255))
+    dr = ImageDraw.Draw(sheet)
+
+    def schatten(breite, hoehe):
+        sch = Image.new("RGBA", (breite, 2 * hoehe), (0, 0, 0, 0))
+        ImageDraw.Draw(sch).ellipse([0, 0, breite - 1, 2 * hoehe - 1],
+                                    fill=(30, 20, 16, 110))
+        return sch
+    for i, key in enumerate(keys):
+        j = jobs[key]
+        endh = j.get("end_hoehe") or figuren[key].height
+        sp = figuren[key].resize(
+            (max(1, round(figuren[key].width * endh / figuren[key].height)), endh),
+            Image.LANCZOS)
+        sw = max(4, min(zw - 2, round(sp.width * 1.1)))
+        sh = max(2, sw // 5)
+        cx = i * bw
+        sch = schatten(sw * z, sh * z)
+        sheet.alpha_composite(sch, (cx + (bw - sch.width) // 2, zh * z - sh * z))
+        lupe = sp.resize((sp.width * z, sp.height * z), Image.NEAREST)
+        sheet.alpha_composite(lupe, (cx + (bw - lupe.width) // 2, zh * z - lupe.height))
+        dr.text((cx + 6, zh * z + 8), j["name"], fill=(20, 20, 20, 235), font=f)
+        dr.text((cx + 6, zh * z + 26), f"1:1 — {endh} px", fill=(20, 20, 20, 200), font=f)
+        sch1 = schatten(sw, sh)
+        sheet.alpha_composite(sch1, (cx + (bw - sw) // 2, hh - sh - 4))
+        sheet.alpha_composite(sp, (cx + (bw - sp.width) // 2, hh - sp.height - sh - 2))
+    sheet.convert("RGB").save(path)
+    print(f"OK  {path} ({len(keys)} Figuren)", flush=True)
 
 
 # ── Haus-Demo: außen/begehbar (Doku §6) ──────────────────────────────────────
@@ -2907,6 +3001,30 @@ def main():
     icons = build_sprites(rohdir, a.out,
                           OrderedDict((k, j) for k, j in jobs.items() if j["klasse"] == "icon"),
                           "icons", 256)
+    figuren = build_sprites(rohdir, a.out,
+                            OrderedDict((k, j) for k, j in jobs.items()
+                                        if j["klasse"] == "figur"),
+                            "figuren", None)
+    for key, j in jobs.items():            # Figuren-Spiegelbilder (§5 Schritt 9)
+        if j["klasse"] != "figur" or j.get("zustand_bau") != "spiegel":
+            continue
+        bf = figuren.get(j.get("zustand_von", ""))
+        if bf is None:
+            bp = os.path.join(a.out, "figuren",
+                              j.get("zustand_von", "").split(".", 1)[-1] + ".png")
+            bf = Image.open(bp).convert("RGBA") if os.path.exists(bp) else None
+        if bf is None:
+            print(f"WARN  {key}: Basis-Figur fehlt — Spiegelbild uebersprungen",
+                  flush=True)
+            continue
+        sp = bf.transpose(Image.FLIP_LEFT_RIGHT)
+        od = os.path.join(a.out, "figuren")
+        os.makedirs(od, exist_ok=True)
+        sp.save(os.path.join(od, j["name"] + ".png"))
+        figuren[key] = sp
+        print(f"OK  figuren/{j['name']}.png (gespiegeltes Bild von "
+              f"{j['zustand_von']})", flush=True)
+    figuren = OrderedDict((k, v) for k, v in figuren.items() if k in jobs)
     moebel = build_sprites(rohdir, a.out,
                            OrderedDict((k, j) for k, j in jobs.items()
                                        if j["klasse"] == "moebel" and not j.get("zustand_bau")),
@@ -2933,6 +3051,10 @@ def main():
         icon_sheet(icons, os.path.join(a.out, "icon_atlas.png"),
                    os.path.join(a.out, "icon_atlas.json"))
         vorschau_icons(icons, os.path.join(a.out, "vorschau_icons.png"))
+    if figuren:
+        figur_sheet(figuren, jobs, os.path.join(a.out, "figur_atlas.png"),
+                    os.path.join(a.out, "figur_atlas.json"))
+        vorschau_figuren(figuren, jobs, os.path.join(a.out, "vorschau_figuren.png"))
     if stuecke and tiles:
         vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten,
                           os.path.join(a.out, "vorschau_bauwerke.png"))

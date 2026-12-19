@@ -42,9 +42,10 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   (`art/tileset/iso/2026-12-16_terrain/`) und acht Objekt-Sprites
   (`art/sprites/2026-12-17_objekte/`, Eintrag 38; Endgroessen-Atlas 64×32
   nach Nutzerkritik, Eintrag 39); Sehabnahme offen (K),
-  Block 2 teils geliefert (19.12., Eintrag 51: 16 Item-Icons als
-  256er-Endgroessen-Blatt `art/icons/2026-12-19_icons/`, Iteration 20,
-  Sehabnahme offen (W); NPC-Sprites offen). **Burg-Baukasten (Iteration 9, 17.12., M1,
+  Block 2 geliefert (19.12., Einträge 51/52: 16 Item-Icons als
+  256er-Endgroessen-Blatt `art/icons/2026-12-19_icons/` und Händler-Figur
+  Stand + 4 Gehrichtungen `art/figuren/2026-12-19_haendler/`, Iterationen
+  20/21; Sehabnahmen W und X offen). **Burg-Baukasten (Iteration 9, 17.12., M1,
   Eintrag 40): Turm/Zinne/Tor prozedural aus dem bestehenden Quadermauer-Werk —
   `vorschau_burg.png`, Sehabnahme offen (L). Karten-Generatoren (Iteration 10,
   17.12., M2, Eintrag 41): Biome-TOML-Abschnitte + Flüsse/Seen/Küsten aus dem
@@ -78,7 +79,7 @@ Suite-Maßstab: Realm offline **1224/1224** grün (Stand Eintrag 37).
 | L10 | ~~Protokoll-/i18n-Module: Grundgerüst, keine übersetzten Inhalte~~ — **umgesetzt** (Eintrag 37, 16.12.): serverseitiger **Key-Resolver** nach `i18n/README.md` — der Realm lädt nur den Master `i18n/en.json` als Key-Katalog und ist autoritativ darüber, *welcher* Key in eine Spielermeldung gehört; `notice` hat damit zwei Formen (`{text}` wie bisher, `{key, args}` neu) und sendet Key + Argumente im bestehenden `CHAT`-Frame — **keine Protokollversion, keine übersetzten Inhalte erfunden**. `I18N_ROOT` leer = inaktiv | `i18n/README.md`, `Projekt-Status.md` 11/37 | M |
 | L11 | Weltinhalte: ~~Türme/Zinnen/Torhaus~~ + ~~Biome-Sections + Kartengeneratoren (Flüsse, Seen, Küsten)~~ + ~~Höhlen-Generator~~ + ~~Kultur-Set-Ausbau (Elfenzugang, Speicher, Seed-Lager)~~ — **komplett geliefert 17./18.12.** (Iterationen 9–12, Einträge 40/41/42/43, M1–M4; Sehabnahmen L, M, N und O offen) | `Tilefabrik.md` §7 | ✓ (Rest: Übergabe = L12, geliefert 18.12., Eintrag 44) |
 | L12 | ~~Asset-Übergabe an Server/Client: Seed statt Assetliste im Protocol~~ — **geliefert 18.12.** (Iteration 13, Eintrag 44, M5): Realm pusht beim Einstieg S2C 29 `WORLD` als `(biom, seed, art)`-Tupel, Integer-Ableitung, Handreichung `content/world/biome_andora.json`, Testclient zeigt Platzhalterfelder | `Tilefabrik.md` §7 H, `architecture.md` | ✓ (echter Client = L13) |
-| L13 | Echter Client: ~~Terrain-Grundrenderer (Iso-Boden aus Handreichung v2 + ausgeliefertem Atlas, Autoshape, F9)~~ + ~~Deko-Ebene Flora (Objekt-Atlas, prozedural, fensterunabhängig)~~ + ~~Klippen-/Wasserfall-Ebene (Fallkanten-Regel, animierte Fälle, rein darstellend)~~ + ~~Gebäude-/Gegenstands-Motive mit Server-Inhaltsübergabe (WORLD-Feld `siedlungen`, Realm-Ableitung, Einpass-Regel)~~ + ~~Tiefen-Einbettung der Platzhalter-Figuren (Pull über `figuren_iso()`, ein Durchsatz mit Flora/Siedlungen)~~ + ~~Renderlast-Fundament (Weglass-Regel + Nachzeichnungs-Bremsung, bildgleich nachgewiesen; Pi4 nach `Clientdarstellung_und_Performance.md` § 5)~~ — **Teilschnitte I–VI geliefert 19.12.** (Iterationen 14/15/16/17/18/19, Einträge 45/46/47/48/49/50, M6/M7/M8/M9/M10/M11; Sehabnahmen Punkte Q, R, S, T, U und V; Parität Client↔Werkzeug 3000/3000 Zellen, Deko/Wände/Siedlungen deterministisch + fensterunabhängig, Figuren tiefenrichtig, Bildgleichheit der Entlastung bytegleich; Suite 1237); Rest: Entity-Sprites (Block 2), Chunk-Texture-Batching (Zielplattform), Dekor-Feinschliff, Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md`, `Tilefabrik.md` §7 I | L (Schnitte I–VI: Q, R, S, T, U, V offen) |
+| L13 | Echter Client: ~~Terrain-Grundrenderer (Iso-Boden aus Handreichung v2 + ausgeliefertem Atlas, Autoshape, F9)~~ + ~~Deko-Ebene Flora (Objekt-Atlas, prozedural, fensterunabhängig)~~ + ~~Klippen-/Wasserfall-Ebene (Fallkanten-Regel, animierte Fälle, rein darstellend)~~ + ~~Gebäude-/Gegenstands-Motive mit Server-Inhaltsübergabe (WORLD-Feld `siedlungen`, Realm-Ableitung, Einpass-Regel)~~ + ~~Tiefen-Einbettung der Platzhalter-Figuren (Pull über `figuren_iso()`, ein Durchsatz mit Flora/Siedlungen)~~ + ~~Renderlast-Fundament (Weglass-Regel + Nachzeichnungs-Bremsung, bildgleich nachgewiesen; Pi4 nach `Clientdarstellung_und_Performance.md` § 5)~~ — **Teilschnitte I–VI geliefert 19.12.** (Iterationen 14/15/16/17/18/19, Einträge 45/46/47/48/49/50, M6/M7/M8/M9/M10/M11; Sehabnahmen Punkte Q, R, S, T, U und V; Parität Client↔Werkzeug 3000/3000 Zellen, Deko/Wände/Siedlungen deterministisch + fensterunabhängig, Figuren tiefenrichtig, Bildgleichheit der Entlastung bytegleich; Suite 1237); Rest: Entity-Sprite-Einbau (Icon-/Figuren-Blätter geliefert, Einträge 51/52), Chunk-Texture-Batching (Zielplattform), Dekor-Feinschliff, Kampfdarstellung, Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form | `Clientdarstellung_und_Performance.md`, `Tilefabrik.md` §7 I | L (Schnitte I–VI: Q, R, S, T, U, V offen) |
 | L14 | Abnahme-Läufe: Test-Pi-Prüfungen (8b/8c), grafische Abnahme 4a — **Sammelliste steht: `Abnahmen_und_Sichtests.md`** (alle offenen Sichtests, Vorbereitung, Erwartung; Vorbedingungen dort Abschnitt 3) | `Projekt-Status.md`, `Abnahmen_und_Sichtests.md` | S |
 | L15 | Voice, Telemetrie-Implementierung, Wetter V1.1-Offene-Punkte | `Projekt-Status.md` 7, `Telemetrie_und_Analyse.md`, `ANDORA-WEATHER_V1.md` | später |
 
@@ -88,11 +89,11 @@ ist die Iso-Tafel `demo_scr.jpg`), B Icons selbst über den eigenen ComfyUI,
 C Reihenfolge (Block 1 Iso-Terrain + Objekt-Sprites, Block 2 Icons + NPC),
 D Artefakte ins Repo (`testclient/art/` per `.gitignore`-Ausnahme versioniert).
 **Block 1 ist geliefert (16./17.12., Eintrag 38)** — es fehlt die Sehabnahme
-(Abschnitt K dort); vom Block 2 sind die Item-Icons geliefert (19.12.,
-Eintrag 51, Sehabnahme W), die NPC-Sprites bleiben offen. Die Serverseite von L11/L12 ist
+(Abschnitt K dort); **Block 2 ist geliefert (19.12., Einträge 51/52 —
+Item-Icons und Händler-Figur; Sehabnahmen W und X). Die Serverseite von L11/L12 ist
 geliefert (L12, Eintrag 44 — S2C 29 WORLD); der echte Client-Renderer steht
 in den L13-Schnitten I–VI (Einträge 45–50); offen sind die Sehabnahmen
-K–W und der Block-2-Rest (NPC-Sprites);
+K–X und der Client-Einbau der Icon-/Figuren-Blätter (L12);
 die Pi- und Sichtest-Punkte stehen gebündelt in `Abnahmen_und_Sichtests.md` (L14).
 
 ## 3. Die Reihenfolge

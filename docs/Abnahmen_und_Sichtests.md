@@ -628,6 +628,27 @@ Grundlage: `testclient/art/icons/2026-12-19_icons/` (Atlas 1024×1024,
       skaliert nur beim Zeichnen auf die Slotkante — Icons im
       Inventar-/Laden-UI ohne Randflimmern oder Weichzeichnung sehen.
 
+### X — NPC-Figur Block 2 (Nr. 52, Tilefabrik-Iteration 21, 19.12.2026)
+
+Grundlage: `testclient/art/figuren/2026-12-19_haendler/` (Blatt 160×48,
+Händler mit Stand + 4 Gehrichtungen, `vorschau_figuren.png`,
+`vorschau_proportion.png`, README mit Provenienz dreier Runden).
+
+* [ ] Wiedererkennung: Ist der Händler auf dem 30-px-Sprite als dieselbe
+      Figur wie `probe3_figuren.png` lesbar (weißer Bart, kastanienrotes
+      Halstuch, Lederschürze)?
+* [ ] Proportion: `vorschau_proportion.png` — 30 px Händler neben 28-px-
+      Spielfigur; passt das Größenverhältnis, oder lieber exakt 28 px?
+* [ ] Richtungs-Set: Seiten-/Rückansicht wirken konsistent (gleiche
+      Kleidung), aber der Bart ist seitlich als „weiße Niere" etwas
+      klumpig — für eine Testscene in Ordnung oder Nachzug mit mehr Runden
+      wert?
+* [ ] Schattenoval: einheitlich unter allen Zellen (Fabrik) — beim
+      Drüberscrollen über Terrain wirkt der Fußpunkt sauber? (erst mit
+      L12-Einbau im Livebild sichtbar, Vorab-Blick aufs Blatt genügt)
+* [ ] Umfang: §4 verlangt genau Stand + 4 Gehrichtungen; reicht für die
+      Testscene, oder zweiter NPC (z. B. Wirt/Klient) erwünscht?
+
 ---
 
 ## 3. Vorbedingungen, die erst entschieden sein müssen

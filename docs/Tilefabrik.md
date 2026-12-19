@@ -52,8 +52,14 @@ nach `Clientdarstellung_und_Performance.md` § 5.**
 **Block 2 Icon-Teil geliefert (Iteration 20, 19.12.): 16 Item-Icons 256×256
 aus dem `[icon.*]`-Zweig — `icon_sheet()` legt sie als Endgroessen-Blatt
 (`icon_atlas.png` + Manifest) ab (§ 5 Schritt 8), Lieferung
-`testclient/art/icons/2026-12-19_icons/`; NPC-Sprites bleiben offen
-(Sehabnahme Abschnitt W).**
+`testclient/art/icons/2026-12-19_icons/`; Sehabnahme Abschnitt W).**
+**Block 2-Rest geliefert (Iteration 21, 19.12.): NPC-Figur Haendler nach
+`probe3_figuren.png` — Stand + 4 Gehrichtungen als Endgroessen-Blatt 32×48
+mit Fabrik-Schattenoval und Richtungs-Schluesseln im Manifest
+(§ 5 Schritt 9; Seiten-/Rueckansicht als Textbilder, Gegenseite gespiegelt),
+Lieferung `testclient/art/figuren/2026-12-19_haendler/`; Sehabnahme
+Abschnitt X. Block 2 ist als Asset umfanglich fertig; der Client-Einbau
+der Blätter folgt mit L12.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -263,6 +269,24 @@ Schritte in `--build`:
    Blatt, der Client schneidet Zellen und skaliert die Assets nicht nach.
    Das Manifest trägt Zellindex, Pixel-Offset (absolut im Blatt) und
    Zeichengröße je Namen; eine Größenwache weist Icons > 256 px zurück.
+9. **Figuren-Blatt in Endgroesse** (`figur_sheet()`, Iteration 21, 19.12.,
+   Block 2-Rest): NPC-Figuren (Spec-Klasse `figur`, Stil-Endung `stil_figur`,
+   Hochformat 768×1024) liegen wie das Icon-Blatt auf **einem**
+   Endgroessen-Blatt — Zelle 32×48, Skalierung auf `end_hoehe` (Maßstab ist
+   wieder die 28-px-Spielfigur; der Haendler traegt 30 px), unten-Mitte-Anker.
+   Das **Schattenoval malt die Fabrik** einheitlich in die Zelle (die
+   Bildlaeufe laufen schattenlos — `stil_figur`); Einsatzgroesse ist wieder
+   das Blatt. Das Manifest traegt je Ansicht `haltung` (stand|geh) und
+   `blick` (s|w|e|n), damit die Client-Richtungszuordnung nicht an
+   Zellnummern haengt. **Richtungs-Pipeline:** Geh-Varianten derselben
+   Blickrichtung sind milde Bild-zu-Bild-Paare des Standbilds
+   (`zustand_von`, Denoise ~0.5); andere Blickrichtungen dreht Bild-zu-Bild
+   bei 4 Schritten nicht um (Denoise bis 0.7 laesst die Frontalpose stehen —
+   Befund 19.12.), also laufen Seiten- und Rueckansicht als eigene
+   Textbilder mit wiederholtem Identitaetsblock; die **Gegenseite ist ein
+   Spiegelpaar** (`zustand_bau = "spiegel"`): gespiegeltes Bild der
+   generierten Seite — fuer denselben Charakter spiegelbild-konsistent und
+   ein Bildlauf weniger.
 
 Ablieferung: Rohbestand und fertige Blätter bleiben bis zur Abnahme im
 Auftragsverzeichnis (`.tmp/pimmo/tilefabrik/…`); nach Freigabe wandern
@@ -1089,9 +1113,20 @@ Atlas- oder Weltmodell-Eingriff — geändert wird nur, *wie* gezeichnet.
   KI-Rohbilder 768 (`roh/`) als Quelmaterial; Provenienz zweier Runden
   (Schwert in Runde 2 neu: Hintergrundast, Prompt geschärft, nachgeschnitten)
   im README dort. Sehabnahme offen (`Abnahmen_und_Sichtests.md` Abschnitt W).
+* **NPC-Figur, Endgroessen-Blatt: `testclient/art/figuren/2026-12-19_haendler/`**
+  (19.12., Iteration 21 — Block 2-Rest). Händler nach Probe-3-Design
+  (`probe3_figuren.png`): Stand + 4 Gehrichtungen (§4-Umfang; mehr ist in §6
+  ausgeschlossen), Endhöhe 30 px neben der 28-px-Spielfigur, Blatt 160×48
+  (Zelle 32×48) mit Fabrik-Schattenoval und `haltung`/`blick` im Manifest
+  (§ 5 Schritt 9). Drei Produktionsrunden: Bild-zu-Bild dreht den Körper bei
+  4 Schritten nicht (Runden 1/2 frontal — Befund dokumentiert), deshalb
+  Seiten-/Rückansicht als Textbilder mit Identitätsblock, Ost-Ansicht als
+  Spiegelpaar der West-Ansicht. README dort mit Provenienz und
+  Einsatzregeln. Sehabnahme offen (`Abnahmen_und_Sichtests.md` Abschnitt X).
 * **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
-  (`Abnahmen_und_Sichtests.md` Abschnitt K). **Block 2:** Item-Icons
-  geliefert (vorheriger Punkt), NPC-Sprites noch offen.
+  (`Abnahmen_und_Sichtests.md` Abschnitt K). **Block 2:** Item-Icons und
+  NPC-Figur geliefert (vorherige zwei Punkte); Client-Einbau der Blätter
+  folgt mit L12.
   **Deko-Ebene (Iteration 15, M7):** der
   Terrain-Renderer des Testclients malt die Flora-Dekos der Biome aus
   diesem Atlas (MD5-geprüft, Grundriss 1×1, prozedural aus dem

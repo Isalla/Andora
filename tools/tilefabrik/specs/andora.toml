@@ -15,6 +15,7 @@ guidance = 3.5
 stil_boden  = "modern anime game world art, 2020s Japanese RPG tile texture, clean cel shading with soft painterly detail, crisp linework, vibrant saturated colors, high detail, sharp focus"
 stil_sprite = "modern anime game sprite, 2020s cel-shaded style with clean ink outline, vibrant saturated colors, crisp details, centered composition, isolated on solid pure white background, the object stands directly on the bottom border of the image, its feet roots and lowest walls touch the image border and are cut by it, no ground, no floor, no tile, no paving, no grass patch, no plate, no pedestal, no cast shadow, no drop shadow, nothing else in the image, no text, no watermark"
 stil_icon   = "modern anime game item icon, 2020s cel-shaded style, clean ink outline, vibrant saturated colors, glossy highlight, soft light from upper left, centered, isolated on pure white background, no text, no watermark"
+stil_figur  = "modern anime game character sprite, 2020s cel-shaded style with clean ink outline, vibrant saturated colors, compact sprite proportions with short legs, soft light from upper left, whole body from head to shoes with clear margin all around, nothing cropped, isolated on solid pure white background, no ground, no floor, no paving, no grass patch, no cast shadow, no drop shadow, no text, no watermark"
 stil_wand   = "modern anime game environment art, 2020s cel-shaded style, clean linework, vibrant colors, even soft daylight, high detail"
 
 # ── Boden: 1024²-Basis-Texturen -> 64x32-Rauten + Uebergange ────────────────
@@ -438,3 +439,50 @@ prompt = "one single bundle of golden wheat stalks tied together in the middle, 
 [icon.keramik]
 seed   = 815
 prompt = "one single terracotta clay amphora pot, narrow neck two small handles, dark painted band around the belly"
+
+# ── Figuren: NPC-Sprite Block 2 (19.12.) — Haendler nach Probe-3-Design ─────
+# Vorgabe `Assetplanung_Testszene.md` §4: Stand + 4 Gehrichtungen (mehr ist
+# dort in §6 ausdruecklich ausgeschlossen). Endgroesse 30 px — Maßstab ist die
+# 28-px-Spielfigur, der alte §4-Wert „32–48 px" stammt von vor dem Iso-Maß.
+# Das Schattenoval zeichnet die Fabrik im Figuren-Blatt (§5 Schritt 9) einheitlich
+# dazu, daher laufen die Bilder selbst ohne eigenen Schatten.
+# Richtungs-Pipeline (Runde 2, 19.12.): i2i-Paare auf dem Standbild drehen den
+# Koerper bei 4 Steps nicht um (auch bei Denoise 0.7 bleibt die Frontalpose
+# stehen — Protokolle lauf1/lauf2). Deshalb: Geh vorne als mildes i2i-Paar
+# (0.5, Richtung passt, nur die Schrittbewegung), Geh links und Geh hinten als
+# eigene Text-Bilder mit Identitaetsblock, Geh rechts als gespiegeltes
+# Spiegelbild von Geh links (`zustand_bau = "spiegel"`, spiegelbild-konsistent fuer
+# denselben Charakter, kein dritter Bildlauf). Frisur/Bart/Halstuch/Schuerze
+# bleiben ueber den wiederholten Identitaetsblock zusammen.
+# Identitaetsblock (aus `probe3_figuren.png`): alter Haendler, weisses Haar und
+# voller weisser Bart, kastanienrotes Halstuch, cremefarbenes Hemd,
+# gerb-lederne hellbraune Schuerze mit braunen Schulterriemen, Guerteltasche,
+# gruene Kniehosen, braune Schuhe.
+[figur.haendler_stand]
+seed      = 851
+end_hoehe = 30
+prompt    = "one single old merchant with white hair and a full white beard, calm friendly smile, maroon neck scarf, loose cream shirt with rolled sleeves, light brown leather apron with dark brown shoulder straps, small belt pouch at the hip, green cropped trousers, brown shoes, standing upright facing the viewer, both hands holding a rolled parchment scroll in front of his belly"
+
+[figur.haendler_geh_s]
+seed        = 852
+zustand_von = "figur.haendler_stand"
+starke      = 0.5
+end_hoehe   = 30
+prompt      = "one single old merchant with white hair and a full white beard, maroon neck scarf, loose cream shirt, light brown leather apron with dark brown shoulder straps, green cropped trousers, brown shoes, seen from the front walking towards the viewer, mid stride with one foot forward, arms swinging at his sides"
+
+[figur.haendler_geh_w]
+seed        = 853
+end_hoehe   = 30
+prompt      = "one single old merchant with white hair and a full white beard, maroon neck scarf, loose cream shirt, light brown leather apron, green cropped trousers, brown shoes, viewed exactly from the left side in side profile, body and nose pointing to the left, walking mid stride with legs clearly apart, arms swinging"
+
+[figur.haendler_geh_e]
+seed        = 854
+zustand_von = "figur.haendler_geh_w"
+zustand_bau = "spiegel"
+end_hoehe   = 30
+prompt      = "one single old merchant with white hair and a full white beard, maroon neck scarf, loose cream shirt, light brown leather apron, green cropped trousers, brown shoes, viewed exactly from the right side in side profile, body and nose pointing to the right, walking mid stride with legs clearly apart, arms swinging"
+
+[figur.haendler_geh_n]
+seed        = 855
+end_hoehe   = 30
+prompt      = "one single old merchant with white hair and a full white beard viewed exactly from behind, back of head and white beard edge visible, maroon neck scarf knot visible, loose cream shirt, light brown leather apron straps crossing his back, green cropped trousers, brown shoes, walking away from the viewer, mid stride"
