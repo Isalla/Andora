@@ -398,8 +398,8 @@ Andora-Mix auf Wiese).
       Festlegung, Kacheln liegen im Terrain-Atlas) oder erst die
       Gebäude-/Gegenstands-Motive samt Server-Inhaltsübergabe?
       *(Stand: die Klippen-/Wasserfall-Ebene kam sofort als Schnitt III
-      nach — Punkt S; die Gebäude-/Gegenstands-Motive warten auf die
-      Server-Inhaltsübergabe.)*
+      nach — Punkt S; die Gebäude-/Gegenstands-Motive kamen mit der
+      Server-Inhaltsübergabe als Schnitt IV nach — Punkt T.)*
 
 ---
 
@@ -446,6 +446,64 @@ sichtbarer Fall bei Kappe (−7, 2)).
 * [ ] Auslassung zur Kenntnis: `klippe_w|s|e` und `wasserfall_lippe`
       bleiben unbenutzt (eingebrannte Oberfläche bzw. erhöhtes Wasser —
       gehört einem echten Höhen-Renderer); ist das für Block-1-Optik ok?
+
+---
+
+### T — Siedlungen L13-Schnitt IV (Nr. 48, Tilefabrik-Iteration 17, 19.12.2026)
+
+Dateien: `src/realm-rs/src/worldgen.rs` (Realm-Ableitung + WORLD-Feld,
+drei neue Tests), `shared/protocol.gd` (Kommentar zum additiven Feld),
+`testclient/tc_terrain.gd` (Einpass-Regel + vereinheitlichter
+Sprite-Durchsatz, lokale Arbeitskopie) — Werkzeug, Handreichung,
+Terrain-Atlas und Objekt-Atlas bleiben **unverändert**: die Siedlungen
+nutzen ausschließlich Motive des ausgelieferten `objekte_atlas`-Blocks
+(`cottage`, `taverne`, `marktstand`, `brunnen`, `fass`), kein neues
+KI-Bild. Festlegung § 7 „Schritt I, Schnitt IV": der **Realm** sagt je
+Abschnitt deterministisch an (Dichte `h % 7`, Wüste nie, drei
+Montage-Pläne weiler/hof/marktflecken mit globalen Kacheln je Motiv) —
+der Client rät nichts, er **passt ein**: Spiral-Suche (Erstpass (0,0),
+Umkreis bis Radius 3), alle Grundriss-Zellen müssen Rang ≥ 2 haben und
+frei von Wand-/Schaum-Zielen (Schnitt III) und fremden Grundrissen sein;
+findet die Spirale nichts, entfällt die Gruppe komplett. Flora weicht
+eingeplanten Grundrissen. Parität Material/Kachel bleibt Messlatte
+(unverändert 3000/3000 nachgerechnet). Realm-Suite **1237/1237**
+(neu: Überlappungsfreiheit der Pläne, Determinismus/Dichte/Bereich im
+120×120-Fenster, goldenes Fenster mit 5 angesagten Gruppen — erste auf
+Abschnitt (0,−2) „hof" und Kacheln (5,−18)/(8,−18)/(8,−17) festgepinnt).
+Offline-Client-Nachweise (`.tmp/pimmo/tilefabrik/m6_renderer/`): Dumps
+zweier Läufe **bytegleich** (inkl. Einpassung), randfreie Gruppe im
+3×3-Fenster trägt dieselbe Schiebe, keine Flora auf einem Grundriss,
+jede Grundrisszelle festes Land ohne Wandziel; Beweisbild
+`iso_ansicht_siedlung.png` (Kamera auf dem Weiler bei Kachel (12, 12):
+Cottage, Brunnen, Fass, umstellte Flora, rechts Rand mit Klippenwand
+und Wasserfall). Im goldenen Fenster: **5 angesagt, 3 eingeplant** —
+weiler (1,−1) und marktflecken (−1,1) fallen regelkonform aus (im
+Verschiebe-Radius liegt immer Wasser oder Sand).
+
+* [ ] Realm bauen und starten, Testclient dieser Arbeitskopie, F9:
+      Dörfer stehen im Land — Cottage/Haus mit Fachwerk-Dach, Brunnen
+      mit Holzgerüst, Fässer; Motive stehen **auf** ihrem Geländeraster
+      (Unterkante auf der Südseite des Grundrisses), nicht schwimmend
+      oder schwankend.
+* [ ] Tiefenprobe: Bäume hinter dem Haus werden vom Haus verdeckt,
+      Bäume davor stehen davor; an Klippenwänden bleibt die Wand sichtbar,
+      kein Haus klebt auf einer herabhängenden Felsfront.
+* [ ] Determinismus: zweiter Einstieg an derselben Stelle ⇒ dieselben
+      Dörfer an derselben Stelle; kein Baum auf einem Grundriss.
+* [ ] Dichte-Eindruck: im goldenen Fenster 5 Ansagen / 3 Orte — passt
+      die Verteilung (≈ 14 % der Abschnitte), oder zu luftig/zu voll?
+      Zwei Ansagen fielen dem Gelände zum Opfer: ist die Einpassung
+      (starr, Radius 3, ganze Gruppe oder gar nichts) so in Ordnung,
+      oder lieber Plan-Varianten mit kleinerem Grundriss?
+* [ ] Größenvergleich: Haus und Brunnen zur 28-px-Figur und zu den
+      Bäumen — wirken die Gebäude als Maßstab richtig, oder dominieren
+      sie die 24×20-m-Abschnitte?
+* [ ] Ausfallprüfung: `iso_objekte_atlas.png` umbenennen, neu einsteigen,
+      F9 ⇒ Boden ohne Bäume **und** ohne Dörfer (beide Ebenen hängen am
+     selben MD5-Block), Realm-Konsole unverändert; Rückbenennen ⇒ alles
+      wieder da.
+* [ ] Richtungsfrage danach: Entity-Sprites (Spieler/N/Monster im
+      Iso-Bild) oder Kampf-/Quest-UI in finaler Form?
 
 ---
 

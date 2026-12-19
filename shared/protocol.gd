@@ -46,6 +46,13 @@ const S2C = {
 # {world_seed, tile_m, section:{w,h}, origin:{i,j}, cols, rows,
 # sections:[{i,j,biom,seed,art},...]} row-major ab origin — Tupel statt
 # Assetliste, Push beim Einstieg nach WEATHER, kein C2S-Gegenstueck.
+# ADDITIV seit L13-Schnitt IV (Doku §7 „Schritt I, Schnitt IV"): Feld
+# `siedlungen:[{id,i,j,motive:[{motiv,x,y}]}]` — Bestand und Lage der
+# Gebaeude/Gegenstaende je Abschnitt (realm-seitige Ableitung, keine
+# Gelaendefreiheit: der Client passt ein oder laesst weg). `x,y` sind
+# globale Kacheln, `motiv` ein Name aus dem `objekte_atlas`-Block der
+# Handreichung, `id` fortlaufend in Fenster-Reihenfolge (nur Gruppen-Key).
+# Fehlendes Feld = keine Siedlungen (Decoder-Zwang besteht nicht).
 # LOAD_RESULT (28) Antwort auf C2S 24 (docs/Ausruestungsfuehrung.md §10.3):
 # {ok, load?, reason?, ready_in_ms?}; stabile reasons invalid_load /
 # load_unavailable / already_handled. seq ist Korrelation.

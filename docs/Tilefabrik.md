@@ -33,7 +33,12 @@ ausgelieferten Objekt-Atlas (MD5-geprüft, prozedural aus dem
 Abschnitts-Seed, fensterunabhängig); Handreichung zusätzlich mit Block
 `objekte_atlas`. Schnitt III zu Schritt I (Iteration 16, 19.12. — M8):
 Klippen- und Wasserfall-Fronts nach neuer Fallkanten-Regel aus denselben
-Atlas-Kacheln (rein darstellend, Parität unverändert 3000/3000).**
+Atlas-Kacheln (rein darstellend, Parität unverändert 3000/3000).
+Schnitt IV zu Schritt I (Iteration 17, 19.12. — M9): Server-Inhaltsübergabe
+Siedlungen — der Realm sagt je Abschnitt deterministisch ein Dorf an
+(additives WORLD-Feld `siedlungen`), der Client passt die Gebäude-/
+Gegenstands-Motive des Objekt-Atlanten einpassend ein (Spirale, Rang ≥ 2,
+keine Wandziele); Parität weiterhin 3000/3000.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -400,8 +405,9 @@ geliefert: ~~Terrain-Grundrenderer~~ (umgesetzt, Iteration 14 — Schritt I,
 Detail unten), ~~Deko-Ebene Flora aus dem Objekt-Atlas~~ (umgesetzt,
 Iteration 15 — Schritt I Schnitt II, Detail unten), ~~Klippen-/
 Wasserfall-Ebene~~ (umgesetzt, Iteration 16 — Schritt I Schnitt III,
-Detail unten); Rest: gebäude-/gegenstand-Motive mit
-Server-Inhaltsübergabe, Entity-Sprites, Kampf-/Quest-UI).
+Detail unten), ~~gebäude-/gegenstand-Motive mit Server-Inhaltsübergabe~~
+(umgesetzt, Iteration 17 — Schritt I Schnitt IV, Detail unten); Rest:
+Entity-Sprites, Kampf-/Quest-UI).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
 sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
@@ -835,6 +841,63 @@ unberührt bestehen.
   Höhenstufen (angehobene Plateaus), Dörfer/Lager, Entity-Sprites und
   Kampf-UI bleiben Folgeschnitte.
 
+Schnitt IV zu Schritt I (Server-Inhaltsübergabe Siedlungen, Iteration 17,
+19.12. — M9): die **Gebäude-/Gegenstands-Motive** des Objekt-Atlanten
+bekommen ihren Inhalt vom **Server** — der Realm sagt je Abschnitt
+deterministisch eine Siedlung an (Motiv + Kachel), der Client malt sie
+aus dem bereits exportierten `objekte_atlas`-Block. Anders als Deko und
+Wände ist das keine reine Darstellungsregel des Renderers, sondern ein
+**zusätzliches WORLD-Feld**: der Server ist die Autorität darüber, was
+steht (ein künftiger Begehungs-/NPC-Schnitt knüpft daran an, der Client
+rätselt nichts).
+
+* **Realm-Ableitung (`worldgen.rs`, neu):** `siedlung(abschnitts_seed, x0, y0,
+  sw, sh, biom)` — zweistufiger splitmix64 über den Abschnitts-Seed der
+  Tupel-Ableitung: Dichte `h % 7 == 0` (jede siebte Stelle, ≈ 14 % der
+  Nicht-Wüsten-Abschnitte), Wüste fällt immer raus (im Werkzeug-Demo steht
+  dort nichts); Typ aus `h >> 8 mod 3`. Drei fest verdrahtete Montage-Pläne (serverseitige
+  Konstante, Motive + cell-Offsets **ohne Überlappung** per Konstruktion):
+  `weiler` = cottage(0,0)+brunnen(4,0)+fass(0,3); `hof` =
+  cottage(0,0)+fass(3,0)+fass(3,1); `marktflecken` = taverne(0,0)+
+  marktstand(4,0)+brunnen(1,4). Ursprungszelle der Siedlung wieder aus
+  dem Hash, so dass der größte Grundriss (7×6 Zellen) immer **im
+  Abschnitt** bleibt (Rand 1 Zelle). Der Realm kennt das Relief nicht und
+  prüft **kein** Gelände — er sagt nur Lage und Bestand an.
+* **Protokoll (additiv, Muster `mailboxes`):** WORLD (29) bekommt das
+  neue Feld `siedlungen: [{id, i, j, motive: [{motiv, x, y}]}]` (x, y =
+  globale Kacheln des Motivs; `id` = fortlaufend in Fenster-Reihenfolge,
+  nur Client-Gruppenkey). Kein neuer Frame, keine neue ID, kein
+  Decoder-Zwang: fehlendes Feld = keine Siedlungen (alter Client-Stand
+  unverändert).
+* **Client (Einpass-Regel, darstellend):** der Renderer schiebt eine
+  angelieferte Siedlung als **Gruppe** über dasselbe Spiral-Suchmuster
+  (Erstpass (0,0), dann Umkreis aufsteigend), bis **alle**
+  Grundriss-Zellen (aus `objekte_atlas.feld`) baubar sind: Materialrang
+  ≥ 2 und die Zelle ist **kein** Wand-/Schaum-Ziel aus Schnitt III (eine
+  herabhängende Felsfront oder ein Fallschaum-Becken überdeckt sonst das
+  Haus). Radius 3; findet die Spirale nichts, entfällt die Siedlung
+  komplett (kein halbfertiger Ort). Die Einpassung ist **determiniert**:
+  gleiche WORLD-Daten ⇒ gleiche Verschiebung, offline nachgewiesen
+  (zwei Dump-Läufe bytegleich).
+* **Verankerung/Tiefe:** Motiv-Anker wie im Manifest
+  (`unten-mitte-block`): Sprite-Unterkante unten-mittig auf der **Süd-
+  raute** des Grundrisses (Zelle `(x+b−1, y+t−1)`, Unterkante 4 px unter
+  deren unterer Ecke — deko-gleich); gezeichnet im **vereinheitlichten
+  Sprite-Durchsatz** mit der Flora-Deko: Tiefe = Süd-Ecke des
+  Grundrisses (`x+y+b+t−2`), bei Gleichheit `x`, bei Gleichheit zuerst
+  das Gebäude, dann die Deko. Flora **auf** Grundrisszellen der
+  Siedlung unterdrückt (der Brunnen steht nicht im Baum).
+* **Nachweise:** Realm-Unit-Tests (Determinismus, Dichte im Großfenster,
+  Grundrisse im Abschnitt, Typverteilung), goldenes Fenster gepinnt;
+  Client-Dumps zweier Läufe bytegleich; Fensterunabhängigkeit der
+  Einpassung für Gruppen mit ≥ 3 Zellen Sicherheitsabstand zum
+  Fensterrand; Beweisbild mit Siedlungen.
+* **Grenze dieses Schnitts:** nur diese drei Montage-Pläne aus den fünf
+  Gebäude-/Gegenstands-Motiven; **Begehbarkeit** (Türen, Interiors, NPC-
+  Besetzung), Dörfer aus der Werkzeug-Kultur-Demo (Elfendorf/Nomaden-
+  lager als eigenständige Pläne) und Entity-Sprites bleiben Folge-
+  schnitte — die Ansage `siedlungen` ist dafür bereits offen.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -846,7 +909,9 @@ unberührt bestehen.
   Testclient diesen Atlas und zeichnet daraus den Iso-Boden (L13-Schnitt I,
   § 7 Schritt I; MD5-geprüft, F9); seit Iteration 16 nutzt er darin auch
   die `klippe_front`- und `wasserfall_*`-Kacheln für die Klippen-/
-  Wasserfall-Ebene (§ 7 Schritt I, Schnitt III).
+  Wasserfall-Ebene (§ 7 Schritt I, Schnitt III); seit Iteration 17 sagt der
+  Realm zusätzlich Siedlungen an (WORLD-Feld `siedlungen`, § 7 Schnitt IV)
+  — Werkzeug und Terrain-Atlas dafür unverändert.
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
   materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.
@@ -865,8 +930,10 @@ unberührt bestehen.
   Endgroessen-Atlas `iso_objekte_atlas.png` (Raster 64×32, Manifest `.json`) —
   Zielhöhen `end_hoehe` in der Spec, Grundriss marktstand auf 3×3 mit
   NPC-Mitte gesetzt; die Einzel-PNGs bleiben Rohauflösung-Quellmaterial.
-  Kein Client lädt die Sprites; die Übergabe steht seit L12 (Platzhalter),
-  atlasechtes Zeichnen folgt in L13.
+  Seit Iteration 15 lädt der Testclient dieses Atlas für die Flora-Deko
+  (§ 7 Schnitt II); seit Iteration 17 malt er daraus auch die vom Server im
+  WORLD-Feld `siedlungen` angesagten Gebäude-/Gegenstands-Motive
+  (§ 7 Schnitt IV) — die Platzhalter-Vektorwelt bleibt ohne F9 unverändert.
 * **Handreichung für Server und Client (L12, 18.12., Iteration 13):**
   `--build` schreibt zusätzlich `handreichung_andora.json` ins
   Arbeitsverzeichnis; die installierte Fassung liegt versioniert im Repo als
