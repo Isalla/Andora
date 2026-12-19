@@ -30,6 +30,90 @@ INK = (74, 54, 38)
 FOAM = (240, 247, 242)
 ROCKLINE = (58, 46, 36)
 PARCH = (250, 246, 232)
+
+# Ufer-Rangordnung der Blendung und des Client-Autoshapes (§7 Schritt F/I):
+# je niedriger der Rang, desto "flacher" das Material — Uebergangskacheln
+# heissen kante_<flach>_auf_<steil>_<richtung>. Seit Iteration 14 steht die
+# Tabelle auch in der Handreichung (`rang`), damit Client und Werkzeug
+# dieselbe Regel benutzen (kein Auseinanderdriften zweier Kopien).
+RANG = {"wasser": 0, "sand": 1, "erde": 2, "dielen": 2, "fels": 3,
+        "platten": 3, "gras": 4, "hoehle": 2}
+
+# Terrain-Atlas Block 1 — Auslieferung 16.12. an den Testclient
+# (testclient/art/tileset/iso/2026-12-16_terrain/iso_atlas.png, 62 Kacheln
+# in einer Zeile: je 64 px + 2 px Steg, Zeilenhoehe 72). Name -> Rasterhoehe,
+# in Atlas-Reihenfolge (alphabetisch sortiert, so speichert build_atlas).
+# Eingefrorener Ist-Zustand der Auslieferung: Namensbestand des Stands
+# 6990744 ohne dielen/platten — deren Roh-Texturen gab es am 16.12. noch
+# nicht, build_boden uebersprang sie. Nachweis der Reihenfolge: Deckung mit
+# den beschrifteten Zellen des mitausgelieferten vorschau_kacheln.png
+# (Doku §7 Schritt I). Eine neue Atlas-Auslieferung ersetzt diesen Block
+# (Uebergabe-Protokoll, Abnahme Punkt P).
+TERRAIN_ATLAS_B1 = [
+    ("ecke_erde_auf_gras_ne", 32),
+    ("ecke_erde_auf_gras_nw", 32),
+    ("ecke_erde_auf_gras_se", 32),
+    ("ecke_erde_auf_gras_sw", 32),
+    ("ecke_erde_auf_sand_ne", 32),
+    ("ecke_erde_auf_sand_nw", 32),
+    ("ecke_erde_auf_sand_se", 32),
+    ("ecke_erde_auf_sand_sw", 32),
+    ("ecke_sand_auf_gras_ne", 32),
+    ("ecke_sand_auf_gras_nw", 32),
+    ("ecke_sand_auf_gras_se", 32),
+    ("ecke_sand_auf_gras_sw", 32),
+    ("ecke_wasser_auf_erde_ne", 32),
+    ("ecke_wasser_auf_erde_nw", 32),
+    ("ecke_wasser_auf_erde_se", 32),
+    ("ecke_wasser_auf_erde_sw", 32),
+    ("ecke_wasser_auf_gras_ne", 32),
+    ("ecke_wasser_auf_gras_nw", 32),
+    ("ecke_wasser_auf_gras_se", 32),
+    ("ecke_wasser_auf_gras_sw", 32),
+    ("ecke_wasser_auf_sand_ne", 32),
+    ("ecke_wasser_auf_sand_nw", 32),
+    ("ecke_wasser_auf_sand_se", 32),
+    ("ecke_wasser_auf_sand_sw", 32),
+    ("erde", 32),
+    ("fels", 32),
+    ("gras", 32),
+    ("kante_erde_auf_gras_max_u", 32),
+    ("kante_erde_auf_gras_max_v", 32),
+    ("kante_erde_auf_gras_min_u", 32),
+    ("kante_erde_auf_gras_min_v", 32),
+    ("kante_erde_auf_sand_max_u", 32),
+    ("kante_erde_auf_sand_max_v", 32),
+    ("kante_erde_auf_sand_min_u", 32),
+    ("kante_erde_auf_sand_min_v", 32),
+    ("kante_sand_auf_gras_max_u", 32),
+    ("kante_sand_auf_gras_max_v", 32),
+    ("kante_sand_auf_gras_min_u", 32),
+    ("kante_sand_auf_gras_min_v", 32),
+    ("kante_wasser_auf_erde_max_u", 32),
+    ("kante_wasser_auf_erde_max_v", 32),
+    ("kante_wasser_auf_erde_min_u", 32),
+    ("kante_wasser_auf_erde_min_v", 32),
+    ("kante_wasser_auf_gras_max_u", 32),
+    ("kante_wasser_auf_gras_max_v", 32),
+    ("kante_wasser_auf_gras_min_u", 32),
+    ("kante_wasser_auf_gras_min_v", 32),
+    ("kante_wasser_auf_sand_max_u", 32),
+    ("kante_wasser_auf_sand_max_v", 32),
+    ("kante_wasser_auf_sand_min_u", 32),
+    ("kante_wasser_auf_sand_min_v", 32),
+    ("klippe_e", 64),
+    ("klippe_front", 64),
+    ("klippe_s", 64),
+    ("klippe_w", 64),
+    ("sand", 32),
+    ("wasser", 32),
+    ("wasserfall_front", 64),
+    ("wasserfall_front_f1", 64),
+    ("wasserfall_front_f2", 64),
+    ("wasserfall_lippe", 32),
+    ("wasserfall_schaum", 32),
+]
+
 KLASSEN = ("boden", "flora", "gebaeude", "gegenstand", "icon", "bauteil", "moebel")
 TEXTUR_PREFIX = "seamless tileable repeating texture, straight top-down view, "
 TEXTUR_END = ", filling entire frame, even soft daylight, no border, no objects, no text"
@@ -1687,8 +1771,6 @@ def kacheln_malen(canvas, feld, tiles, qf, pos, mauer=None):
     # Ufer-Regel: das rangniedrigere Material bleibt rein, der ranghoehere
     # Nachbar blendet weich in die Kachel ein — Uebergaende schliessen per
     # Konstruktion fugenlos und ohne Treppel-Fallback.
-    RANG = {"wasser": 0, "sand": 1, "erde": 2, "dielen": 2, "fels": 3,
-            "platten": 3, "gras": 4, "hoehle": 2}
     PUNKT = {"nw": ("min_u", "min_v"), "ne": ("min_v", "max_u"),
              "sw": ("min_u", "max_v"), "se": ("max_u", "max_v")}
     SPITZE = {"nw": (0.5, 0.0), "ne": (1.0, 0.5), "sw": (0.0, 0.5), "se": (0.5, 1.0)}
@@ -2641,8 +2723,8 @@ def export_handreichung(bioms, a_out, path):
     objektp = os.path.join(repo, "testclient", "art", "sprites",
                            "2026-12-17_objekte", "iso_objekte_atlas.json")
     doc = OrderedDict([
-        ("version", 1),
-        ("herkunft", "tilefabrik iteration 13"),
+        ("version", 2),
+        ("herkunft", "tilefabrik iteration 14"),
         ("vertrag", OrderedDict([
             ("section", OrderedDict([("w", 12), ("h", 10)])),
             ("tile_m", 2.0),
@@ -2663,6 +2745,22 @@ def export_handreichung(bioms, a_out, path):
                         "bleiben normative Referenz im Werkzeug (Client L13)"),
         ])),
         ("biome", bi),
+        ("rang", OrderedDict(sorted(RANG.items()))),
+        ("terrain_atlas", OrderedDict([
+            ("datei", "testclient/art/tileset/iso/2026-12-16_terrain/"
+                      "iso_atlas.png"),
+            ("md5", md5(os.path.join(repo, "testclient", "art", "tileset",
+                                     "iso", "2026-12-16_terrain",
+                                     "iso_atlas.png"))),
+            ("hinweis", "Block-1-Auslieferung 16.12. (Doku §7 Schritt I); "
+                        "Atlas = Kachelnamen alphabetisch sortiert, je 64 px "
+                        "+ 2 px Steg, Zeilenhoehe 72; Region y = 8 bei "
+                        "Rasterhoehe 32, sonst 4. Client prueft die MD5 und "
+                        "faellt bei Abweichung auf Platzhalter zurueck; eine "
+                        "neue Auslieferung ersetzt diesen Block (Punkt P)."),
+            ("kacheln", [OrderedDict([("name", n), ("raster", [64, h])])
+                         for n, h in TERRAIN_ATLAS_B1]),
+        ])),
         ("auslieferung", OrderedDict([
             ("iso_atlas", OrderedDict([("datei", "iso_atlas.png"),
                                        ("md5", md5(atlas))])),

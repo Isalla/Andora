@@ -309,6 +309,52 @@ per `include_str!` ein) und den Testclient dieser Arbeitskopie.
       direkt aus `iso_atlas.png` + Manifest (wie exportiert) — oder
       möchtest du vorher noch eine Zwischenvorschau (Standbild einer
       Generator-Karte als Godot-Szene)?
+      *(Stand 19.12.: Der L13-Teilschnitt Nr. 45 beantwortet die Frage
+      praktisch — der Client liest den ausgelieferten Atlas direkt und
+      prüft vorher seine MD5; das Standbild liegt als `iso_ansicht.png`
+      in `.tmp/pimmo/tilefabrik/m6_renderer/` bei Punkt Q.)*
+
+---
+
+### Q — Terrain-Renderer L13-Schnitt I (Nr. 45, Tilefabrik-Iteration 14, 19.12.2026)
+
+Dateien: `testclient/tc_terrain.gd` (neu) und `tc_world.gd` (F9, Projektion,
+Iso-Umschaltung) — beides lokale Arbeitskopie (`.gd` gitignored);
+Handreichung `content/world/biome_andora.json` jetzt **Version 2**
+(Rang-Tabelle + `terrain_atlas`-Block), Realm bettet sie neu ein
+(`cargo build -j 1`). Der Atlas ist der **unverändert ausgelieferte**
+Block-1-Atlas vom 16.12. (`testclient/art/tileset/iso/2026-12-16_terrain/`,
+62 Kacheln, MD5 `44ac638d…`) — es wurde nichts an `testclient/art/`
+geschrieben. Offline-Beweise (liegen bis zur Abnahme in
+`.tmp/pimmo/tilefabrik/m6_renderer/`): Paritätslauf **3000/3000 Zellen
+deckungsgleich** zwischen Client-Port und normativem Werkzeug-Generator
+(Material und Kachel), Beweisbild `iso_ansicht.png` (echtes Godot-Rendering
+des goldenen Fensters).
+
+* [ ] Realm neu bauen und starten, Testclient dieser Arbeitskopie:
+      Einstieg wie bisher (Vektorsicht mit Platzhalterfeldern unverändert).
+* [ ] **F9** drücken: der Boden erscheint als zusammenhängende Iso-Fläche —
+      Wasser bläulich, Strand sandig, Wiese grün; an den Ufern sitzen die
+      Übergangskacheln **ohne Fugen und ohne versetzte Rauten**.
+* [ ] Bewegung (WASD): Spieler bleibt Bildschirmmitte, Boden rollt unter ihm
+      weg, Marker/Beschriftungen/Effekte sitzen weiter korrekt (Klick auf
+      einen NPC trifft denselben, auch im Iso-Modus).
+* [ ] Nochmal **F9**: zurück zur Vektorsicht (Raster, Platzhalterfelder,
+      Abschnittsschilder sichtbar) — beide Ansichten wechselbar, ohne
+      Neustart.
+* [ ] Ausfallprüfung: Atlas-Datei kurz unlesbar machen (z. B. umbenennen),
+      neu einsteigen, F9 probieren — der Client **bleibt sichtbar auf den
+      Platzhalterfeldern** und meldet die MD5-Abweichung in der Konsole;
+      Rückbenennen + erneuter Einstieg ⇒ Iso geht wieder.
+* [ ] Vergleich mit dem Werkzeug: derselbe Abschnitt (z. B. das goldene
+      Fenster, `WORLD_SEED` 20261218) — Wasser-/Landverteilung stimmt mit
+      `vorschau_generatoren.png`-Charakter derselben Bauart überein
+      (kein Pixelbild-Vergleich, dieselbe *Kartenform*).
+* [ ] Bewertungsfrage: gefällt die Kachelästhetik so (die Rasterlinien
+      gehören in die Atlas-Kacheln — bei Bedarf neue Atlas-Lieferung ohne
+      Linien), und sollen als nächster L13-Schnitt die 64-px-Ebenen
+      (Klippen + Wasserfall-Animation) zuerst kommen oder die
+      Dekorations-Sprites (Bäume/Gebäude aus dem Objekt-Atlas)?
 
 ---
 

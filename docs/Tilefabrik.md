@@ -22,7 +22,11 @@ Vier-Panels-Demo `vorschau_kulturen.png`. Iteration 13 (18.12., Schritt H —
 `(biom, seed, art)`-Tupel statt Assetliste, Integer-Ableitung,
 Handreichungs-Export `content/world/biome_andora.json` (Werkzeug ⇒ Realm +
 L13-Client), Testclient zeigt Platzhalterfelder; Real-Renderer folgt als
-L13.**
+L13. Iteration 14 (19.12., Schritt I — Terrain-Renderer, L13-Schnitt I):
+der Testclient malt die WORLD-Abschnitte als echte Iso-Kacheln aus dem
+ausgelieferten Block-1-Atlas (F9-Umschaltung, Autoshape, portierter
+Karten-Generator; Parität Client↔Werkzeug zellgenau); Handreichung
+Version 2 mit `rang`-Tabelle und eingefrorenem `terrain_atlas`-Block.**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -384,7 +388,10 @@ Küstenlinien)~~ (umgesetzt, Iteration 10 — Detail unten), G) ~~Höhlen-Genera
 Iteration 12 — Ausbau-Block unter „Schritt D im Detail"), H) ~~Übergabe an
 Server/Client (Seed
 statt Assetliste im Protocol — eigener Auftrag)~~ (umgesetzt, Iteration 13 —
-Detail unten; der eigentliche Client-Renderer folgt als L13).
+Detail unten). Der eigentliche Client-Renderer wird in L13-Teilschnitten
+geliefert: ~~Terrain-Grundrenderer~~ (umgesetzt, Iteration 14 — Schritt I,
+Detail unten); Rest: Dekor-/Entity-Sprites, Klippen-/Wasserfall-Ebenen,
+Kampf-/Quest-UI).
 
 Schritt D im Detail (Kultur-Sets): Völker sind keine neuen Bauteil-Arten,
 sondern **Sets aus bestehenden Klassen** — das hält den Baukasten klein.
@@ -647,6 +654,76 @@ die Brücke**: der Realm wird zum Ansager von Welt-Abschnitten, der Client
 * **Grenze:** echter Iso-Renderer (L13), Sonder-Abschnitte aus der DB,
   Portal/Übergang in Höhlen-Sektionen, Biome-Heißwechsel ohne Neubau.
 
+Schritt I im Detail (L13-Teilschnitt Terrain-Renderer, Iteration 14,
+19.12. — M6): L13 ist in der Roadmap breit formuliert (Kampfdarstellung,
+Führungs-Feedback, Quest-/Handels-/Post-UI in finaler Form) und wird in
+Teilschnitten geliefert. **Dieser erste Teilschnitt malt den Boden**:
+der Testclient ersetzt die Platzhalterfelder der WORLD-Übergabe durch
+echte Iso-Kacheln aus dem ausgelieferten Atlas — ohne neuen
+Server-Vertrag, ohne neue KI-Bilder (§ 7 Grundregel), ohne Eingriff in
+`testclient/art/` (Auslieferungen laufen weiterhin über den Nutzer,
+Abnahme Punkt P).
+
+* **Atlas-Index-Vertrag (Handreichung Version 2):** der ausgelieferte
+  Block-1-Atlas (`testclient/art/tileset/iso/2026-12-16_terrain/
+  iso_atlas.png`, 62 Kacheln in einer Zeile, je 64 px + 2 px Steg,
+  Höhe 72) liegt in **alphabetischer Kachelnamen-Reihenfolge** — wie ihn
+  das Werkzeug speichert. Die 62 Namen sind amtlich rekonstruiert:
+  Werkzeug-Stand `6990744` (16.12.) mit Spec von dort, aber ohne die
+  Roh-Texturen von `dielen`/`platten` (die gab es am Auslieferungstag
+  noch nicht — sie wurden übersprungen, deshalb 62 statt 64); die ersten
+  und letzten Atlaspositionen decken sich bildlich mit den beschrifteten
+  Zellen des ausgelieferten `vorschau_kacheln.png` (Atlas und Vorschau
+  stammen aus Läufen desselben Namensbestands). Die Export-Datei
+  `content/world/biome_andora.json` enthält ab Version 2 den festen
+  Block `terrain_atlas` (`datei`, `md5`, `kacheln` mit Name + Raster
+  64×32/64×64) plus die Rang-Tabelle (`rang`) des Ufer-Systems; der
+  Realm liest die zusätzlichen Schlüssel ignorant (Value-Parsing),
+  der Client prüft die Atlas-MD5 vor dem ersten Strich und fällt bei
+  Abweichung sichtbar auf die Platzhalterfelder zurück. Neue
+  Atlas-Auslieferungen ersetzen den Block bei der Übergabe (Punkt P).
+* **Feld-Parität (Client↔Werkzeug):** der Client portiert
+  `karten_generator` wörtlich (`hash1`/`hash2`/`rausch_1d`/`fbm_feld`,
+  Band- und Spiegelungsregeln, `seed_von` = SHA-256[0:8] über dem
+  UTF-8-Text) auf IEEE-doubles — Godot 3 rechnet `float` als double und
+  holt `sin`/`atan2`/`hypot`/`pow` aus demselben glibc wie Python. Die
+  Übereinstimmung ist **kein Protocol-Vertrag** (§ 7 Schritt H), sondern
+  eine geprüfte Eigenschaft: der Offline-Paritätsnachweis vergleicht das
+  Materialgitter des Clients mit dem des Werkzeugs für das goldene
+  Fenster (25 Abschnitte à 12×10) und meldet Zellentellungen; Ziel 0.
+* **Autoshape-Entscheidungstafel (diskrete Atlas-Kacheln):** pro Kachel
+  mit Material `m` gelten — wie im Werkzeug-Maler — die vier Kanten-
+  nachbarn (`min_u` = x−1, `max_u` = x+1, `min_v` = y−1, `max_v` = y+1)
+  und vier Ecknachbarn (`nw` = (−1,−1) … `se` = (+1,+1)) als „flacher",
+  wenn ihr Rang (`rang`-Tabelle) niedriger ist. Genau ein flacher
+  Kantennachbar ⇒ `kante_<nm>_auf_<m>_<d>`; nur ein flacher Ecknachbar (seine
+  zwei Seitenkanten sind nicht flach) ⇒ `ecke_<nm>_auf_<m>_<c>`; mehrere
+  Einbauten ⇒ der flachste Werkstoff, eine Kantenkachel an seiner
+  ersten Richtung (Ecke, wenn nur Ecken flach sind); fehlt die
+  Kombination im Atlas (kein Übergangspaar) oder liegt die Zelle am
+  Außenrand des Weltfensters (Nachbarn fehlen) ⇒ Grundraute `<m>`. Das
+  ist die **diskrete** Regel; die
+  Pixel-Blendung des Werkzeug-Malers wird nicht übernommen (der Atlas
+  trägt die Übergänge als fertige Kacheln).
+* **Iso-Projektion (Eigenzeichnung nach `tileset/STATUS.md` § 0.5):**
+  Kachelkoordinaten `fx = x_m/tile_m`, `fy = y_m/tile_m`;
+  `px = (fx − fy)·32`, `py = (fx + fy)·16` relativ zur Kameraposition
+  (Kamera = eigener Spieler, wie bisher), Sortierung `fx + fy`
+  aufsteigend, Zeichnen per `draw_texture_rect_region` aus dem Atlas
+  (Region: Index·66, y = 8 bei 32-er / 4 bei 64-er Raster). 64-er
+  Klippen-/Wasserfallkacheln verankern die Raute in der unteren Bildhälfte
+  (`rect.position = zentrum + (−32, −48)`), damit sie auf einer Linie
+  mit den Grundrauten stehen. Umschalten der Ansicht im Testclient mit
+  **F9**: Iso-Boden unter denselben Weltkoordinaten (Klick-Inverse
+  mitprojiziert), Vektorgrund (Wiese/Raster/Platzhalterfelder/Vektor-
+  deco) dann deaktiviert — Entity-Marker und Beschriftungen bleiben
+  richtig positioniert, bis spätere L13-Schnitte sie zu Sprites machen.
+* **Grenze dieses Schnitts:** nur Oberflächen-Biome (`generator =
+  karten`), nur Grund/Kante/Ecke; Klippen- und Wasserfall-Ebenen,
+  Dekorations-Sprites, Objekt-Atlas, entity-Sprites, Kampf-/Quest-UI
+  und Performance-Optimierung (Chunk-Batching, `RENDER_CAP`) folgen in
+  den L13-Folgeschnitten.
+
 ## 8. Lieferstand
 
 * **Iso-Terrain, vollständigster Durchgang: `testclient/art/tileset/iso/
@@ -654,9 +731,9 @@ die Brücke**: der Realm wird zum Ansager von Welt-Abschnitten, der Client
   **Sand** — Sand war vorher nirgends vorhanden), 57 Kacheln: Grundrauten, je
   Spec-Übergang 4 Kanten + 4 Ecken in beiden Richtungen, dazu
   `klippe_w|s|e` + `klippe_front`. Provenienz (Server, Seeds, Nahtwerte,
-  Sand-Nachzug) steht in der `README.md` dort. Kein Renderer lädt diesen
-  Atlas bisher — seit L12 zeigt der Testclient immerhin die vom Server
-  angesagten Abschnitte (Platzhalterfelder); atlasechtes Zeichnen ist L13.
+  Sand-Nachzug) steht in der `README.md` dort. Seit Iteration 14 lädt der
+  Testclient diesen Atlas und zeichnet daraus den Iso-Boden (L13-Schnitt I,
+  § 7 Schritt I; MD5-geprüft, F9).
 * **Wasserfall ebenda** (16.12., zweiter Bauschritt): `wasserfall_lippe`,
   `wasserfall_front` in drei Phasen, `wasserfall_schaum` — Regel §5 1b,
   materialisiert im selben Atlas (62 Kacheln), ohne neues KI-Bild.
@@ -684,6 +761,13 @@ die Brücke**: der Realm wird zum Ansager von Welt-Abschnitten, der Client
   ein, der L13-Client liest dieselbe Datei). Inhalt: Biome-Tabelle der
   `[biom.*]`-Abschnitte, Raummaß-Vertrag, Ableitungs-Formel, MD5 der
   Auslieferungen — byte-deterministisch, Details §7 „Schritt H im Detail".
+  **Version 2 (Iteration 14):** zusätzlich die Rang-Tabelle `rang` des
+  Ufersystems (dieselbe wie im Werkzeug-Maler, jetzt eine Modulkonstante)
+  und der eingefrorene Block `terrain_atlas` — die 62 Kachelnamen des
+  ausgelieferten Block-1-Atlanten in Atlas-Reihenfolge mit Raster und
+  Datei-MD5; der Client prüft die MD5 vor dem ersten Strich und malt nur
+  bei Deckung (Details §7 „Schritt I im Detail"). Der Realm liest die
+  zusätzlichen Schlüssel ignorant (Value-Parsing, Suite unverändert).
 * **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
   (`Abnahmen_und_Sichtests.md` Abschnitt K). Block 2 = Item-Icons 256×256
   und NPC-Sprites.

@@ -1,6 +1,6 @@
 {
- "version": 1,
- "herkunft": "tilefabrik iteration 13",
+ "version": 2,
+ "herkunft": "tilefabrik iteration 14",
  "vertrag": {
   "section": {
    "w": 12,
@@ -148,6 +148,457 @@
    "hallen": 0.09,
    "eigendeko": "stalagmit"
   }
+ },
+ "rang": {
+  "dielen": 2,
+  "erde": 2,
+  "fels": 3,
+  "gras": 4,
+  "hoehle": 2,
+  "platten": 3,
+  "sand": 1,
+  "wasser": 0
+ },
+ "terrain_atlas": {
+  "datei": "testclient/art/tileset/iso/2026-12-16_terrain/iso_atlas.png",
+  "md5": "44ac638db2ec051cf78d2ff93769d068",
+  "hinweis": "Block-1-Auslieferung 16.12. (Doku §7 Schritt I); Atlas = Kachelnamen alphabetisch sortiert, je 64 px + 2 px Steg, Zeilenhoehe 72; Region y = 8 bei Rasterhoehe 32, sonst 4. Client prueft die MD5 und faellt bei Abweichung auf Platzhalter zurueck; eine neue Auslieferung ersetzt diesen Block (Punkt P).",
+  "kacheln": [
+   {
+    "name": "ecke_erde_auf_gras_ne",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_gras_nw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_gras_se",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_gras_sw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_sand_ne",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_sand_nw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_sand_se",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_erde_auf_sand_sw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_sand_auf_gras_ne",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_sand_auf_gras_nw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_sand_auf_gras_se",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_sand_auf_gras_sw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_erde_ne",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_erde_nw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_erde_se",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_erde_sw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_gras_ne",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_gras_nw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_gras_se",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_gras_sw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_sand_ne",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_sand_nw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_sand_se",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "ecke_wasser_auf_sand_sw",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "erde",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "fels",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "gras",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_gras_max_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_gras_max_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_gras_min_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_gras_min_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_sand_max_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_sand_max_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_sand_min_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_erde_auf_sand_min_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_sand_auf_gras_max_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_sand_auf_gras_max_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_sand_auf_gras_min_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_sand_auf_gras_min_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_erde_max_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_erde_max_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_erde_min_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_erde_min_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_gras_max_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_gras_max_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_gras_min_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_gras_min_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_sand_max_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_sand_max_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_sand_min_u",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "kante_wasser_auf_sand_min_v",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "klippe_e",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "klippe_front",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "klippe_s",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "klippe_w",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "sand",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "wasser",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "wasserfall_front",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "wasserfall_front_f1",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "wasserfall_front_f2",
+    "raster": [
+     64,
+     64
+    ]
+   },
+   {
+    "name": "wasserfall_lippe",
+    "raster": [
+     64,
+     32
+    ]
+   },
+   {
+    "name": "wasserfall_schaum",
+    "raster": [
+     64,
+     32
+    ]
+   }
+  ]
  },
  "auslieferung": {
   "iso_atlas": {
