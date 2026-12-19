@@ -604,6 +604,30 @@ wahr, Parität **3000/3000** unberührt; Kompilierhärtung grün.
       oder braucht es das eigentliche Chunk-Texture-Caching (dann:
       eigener Schnitt mit Zielplattform-Werten)?
 
+### W — Item-Icons Block 2 (Nr. 51, Tilefabrik-Iteration 20, 19.12.2026)
+
+Grundlage: `testclient/art/icons/2026-12-19_icons/` (Atlas 1024×1024,
+16 Icons à 256-Zelle, `vorschau_icons.png`, README mit Provenienz).
+
+* [ ] Blattrundblick: 16 Icons auf einem Blatt — einheitlicher Stil
+      (Inkenline, Sättigung, Glanzlicht, Lichteinfall oben-links gemäß
+      `Assetplanung` §1.3)? Auffällig: nicht jedes Motiv hat denselben
+      Schlagschatten-Grad (Edelstein/Holz/Amphora mit Bodenschatten,
+      Schwert/Kräuter ohne) — bewusst so in Ordnung?
+* [ ] Einzelsicht 3×: `schwert.png` (Runde 2, Hintergrundast weg — sitzt
+      an der Klingenschneide alles sauber?), `wolfsfell.png` (Prompt sagte
+      "spread legs" — geliefert ist ein reines Fellstück ohne Läufe:
+      als Beute-Icon annehmbar?), `sack.png`/`keramik.png` (sehr schmal —
+      füllt die 256er-Zelle nur in Höhe, im Inventarschlitz okay?).
+* [ ] Familien-Abdeckung: Genügen die 16 Motive für die Testscene
+      (Dev-Items, Heiltrank, drei Beute-Arten, je ein Vertreter pro §1.3-
+      Familie), oder fehlen konkrete Wünsche (z. B. Eisenbarren statt nur
+      Gold, Broten/Käse fürs Wirtshaus)? Nachzüge laufen über `[icon.*]`.
+* [ ] Live-Nachzug (nach L12/Inventar-UI): Der Client schneidet die
+      256er-Zellen aus `icon_atlas.png` (Manifest `icon_atlas.json`) und
+      skaliert nur beim Zeichnen auf die Slotkante — Icons im
+      Inventar-/Laden-UI ohne Randflimmern oder Weichzeichnung sehen.
+
 ---
 
 ## 3. Vorbedingungen, die erst entschieden sein müssen

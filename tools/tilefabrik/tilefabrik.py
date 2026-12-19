@@ -1594,6 +1594,34 @@ def objekt_atlas(sprites, jobs, path, manifest_path, rand_zellen=16):
     return manifest
 
 
+def icon_sheet(icons, path, manifest_path, zelle=256, spalten=4):
+    """Item-Icons auf EINEM 256er-Raster (Assetplanung §4: „Freisteller,
+    1 Raster“). Je Icon: max. Zielkante 256 (build_sprites), mittig in seiner
+    Zelle; das Manifest traegt Zellindex, Pixeloffset und Zeichengroesse je
+    Namen — der Client schneidet Zellen, wie beim Objekt-Atlas gilt:
+    Einsatzgroesse ist das Blatt, nicht Nachskalieren."""
+    n = len(icons)
+    if not n:
+        return None
+    reihen = math.ceil(n / spalten)
+    sheet = Image.new("RGBA", (spalten * zelle, reihen * zelle), (0, 0, 0, 0))
+    manifest = {"zelle": zelle, "spalten": spalten, "anker": "mitte", "icons": {}}
+    for i, (key, sp) in enumerate(icons.items()):
+        if max(sp.size) > zelle:
+            raise SystemExit(f"Icon-Blatt: {key} ist {max(sp.size)} px > Zelle {zelle}")
+        c, r = i % spalten, i // spalten
+        x, y = c * zelle + (zelle - sp.width) // 2, r * zelle + (zelle - sp.height) // 2
+        sheet.alpha_composite(sp, (x, y))
+        manifest["icons"][key] = {"zelle": [c, r], "x": x, "y": y,
+                                  "zeichnung": [sp.width, sp.height], "reihe": i}
+    sheet.save(path)
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=1)
+    print(f"OK  {path} ({sheet.size[0]}x{sheet.size[1]}, {n} Icons) "
+          f"+ Manifest {len(manifest['icons'])} Eintraege", flush=True)
+    return manifest
+
+
 def vorschau_sprites(sprites, jobs, path):
     if not sprites:
         return
@@ -2902,6 +2930,8 @@ def main():
         if tiles:
             vorschau_karte(tiles, qf, sprites, jobs, os.path.join(a.out, "vorschau_karte.png"))
     if icons:
+        icon_sheet(icons, os.path.join(a.out, "icon_atlas.png"),
+                   os.path.join(a.out, "icon_atlas.json"))
         vorschau_icons(icons, os.path.join(a.out, "vorschau_icons.png"))
     if stuecke and tiles:
         vorschau_bauwerke(stuecke, anker, tiles, wand_tex, dach_tex, pfosten,

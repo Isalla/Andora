@@ -369,5 +369,72 @@ prompt = "one single natural root staircase, broad flat interlocking silver-grey
 feld   = [1, 1]
 
 # ── Icons: 256er Zielkante ───────────────────────────────────────────────────
+# Block 2 (19.12.): Testszenen-Grundumfang aus `Assetplanung_Testszene.md` §4
+# (Dev-Items tc_schwert/tc_axt/tc_leder/tc_schild + Heiltrank + Standard-Beute
+# Wolfsfell/-fleisch/Eberzahn) plus je ein Vertreter der noch nicht
+# abgedeckten Familien aus §1.3 (Erze, Edelsteine, Holz, Kräuter,
+# Schriftrollen, Säcke, Feldfrucht, Keramik). Lichteinfall oben-links und
+# Weisshintergrund kommen aus `stil_icon` (Vorgaben), nicht je Prompt.
 [icon.heiltrank]
+seed   = 383329654
 prompt = "one single glass potion bottle with glowing red healing liquid, cork stopper, simple leather strap"
+
+[icon.schwert]
+seed   = 801
+prompt = "one single short sword alone in the center, nothing else in frame, polished steel blade with shallow fuller tilted tip up, brass crossguard, wrapped brown leather grip, small round pommel"
+
+[icon.axt]
+seed   = 802
+prompt = "one single wood axe, curved polished steel axe head with wooden haft standing at a slight angle"
+
+[icon.leder]
+seed   = 803
+prompt = "one single rolled roll of tanned brown leather, tied with a thin string, soft hide texture"
+
+[icon.schild]
+seed   = 804
+prompt = "one single round wooden shield, iron boss in the middle, painted dark red rim, two leather straps implied by buckles at the edge"
+
+[icon.wolfsfell]
+seed   = 805
+prompt = "one single tanned grey wolf pelt laid out flat, thick silver-grey fur with dark tips, spread legs and tail visible"
+
+[icon.wolfsfleisch]
+seed   = 806
+prompt = "one single raw meat cut with a short white bone, deep red muscle with pale fat marbling"
+
+[icon.eberzahn]
+seed   = 807
+prompt = "one single curved ivory boar tusk, yellow-white with a rough dark root end, smooth glossy tip"
+
+[icon.goldbarren]
+seed   = 808
+prompt = "one single shiny gold ingot, trapezoid bar with bright top facet, warm metallic sheen"
+
+[icon.edelstein]
+seed   = 809
+prompt = "one single faceted blue sapphire gemstone, brilliant cut, glowing inner light, crisp facets"
+
+[icon.holzstamm]
+seed   = 810
+prompt = "one single short cut wooden log, rough brown bark, pale end grain with growth rings"
+
+[icon.krauter]
+seed   = 811
+prompt = "one single bundle of green healing herbs, broad leaves and pale roots tied together with twine"
+
+[icon.schriftrolle]
+seed   = 812
+prompt = "one single rolled parchment scroll tied with a red ribbon, small red wax seal, aged cream paper edges"
+
+[icon.sack]
+seed   = 813
+prompt = "one single linen grain sack standing upright, neck tied with rope, faint wheat ear symbol on the fabric"
+
+[icon.getreide]
+seed   = 814
+prompt = "one single bundle of golden wheat stalks tied together in the middle, full grain heads fanned out"
+
+[icon.keramik]
+seed   = 815
+prompt = "one single terracotta clay amphora pot, narrow neck two small handles, dark painted band around the belly"

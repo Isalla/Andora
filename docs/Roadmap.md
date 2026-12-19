@@ -42,7 +42,9 @@ den Haken bekommt. Größenordnung grob: S < 1 Tag, M einige Tage, L Woche+.
   (`art/tileset/iso/2026-12-16_terrain/`) und acht Objekt-Sprites
   (`art/sprites/2026-12-17_objekte/`, Eintrag 38; Endgroessen-Atlas 64×32
   nach Nutzerkritik, Eintrag 39); Sehabnahme offen (K),
-  Block 2 = Item-Icons + NPC-Sprites. **Burg-Baukasten (Iteration 9, 17.12., M1,
+  Block 2 teils geliefert (19.12., Eintrag 51: 16 Item-Icons als
+  256er-Endgroessen-Blatt `art/icons/2026-12-19_icons/`, Iteration 20,
+  Sehabnahme offen (W); NPC-Sprites offen). **Burg-Baukasten (Iteration 9, 17.12., M1,
   Eintrag 40): Turm/Zinne/Tor prozedural aus dem bestehenden Quadermauer-Werk —
   `vorschau_burg.png`, Sehabnahme offen (L). Karten-Generatoren (Iteration 10,
   17.12., M2, Eintrag 41): Biome-TOML-Abschnitte + Flüsse/Seen/Küsten aus dem
@@ -86,9 +88,11 @@ ist die Iso-Tafel `demo_scr.jpg`), B Icons selbst über den eigenen ComfyUI,
 C Reihenfolge (Block 1 Iso-Terrain + Objekt-Sprites, Block 2 Icons + NPC),
 D Artefakte ins Repo (`testclient/art/` per `.gitignore`-Ausnahme versioniert).
 **Block 1 ist geliefert (16./17.12., Eintrag 38)** — es fehlt die Sehabnahme
-(Abschnitt K dort) und dann Block 2. Die Serverseite von L11/L12 ist
-geliefert (L12, Eintrag 44 — S2C 29 WORLD); offen sind die Sehabnahmen
-K–P und der echte Client-Renderer (L13);
+(Abschnitt K dort); vom Block 2 sind die Item-Icons geliefert (19.12.,
+Eintrag 51, Sehabnahme W), die NPC-Sprites bleiben offen. Die Serverseite von L11/L12 ist
+geliefert (L12, Eintrag 44 — S2C 29 WORLD); der echte Client-Renderer steht
+in den L13-Schnitten I–VI (Einträge 45–50); offen sind die Sehabnahmen
+K–W und der Block-2-Rest (NPC-Sprites);
 die Pi- und Sichtest-Punkte stehen gebündelt in `Abnahmen_und_Sichtests.md` (L14).
 
 ## 3. Die Reihenfolge

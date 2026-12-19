@@ -49,6 +49,11 @@ M11): Weglass-Regel (unsichtbare Stücke werden nicht gezeichnet) und
 Nachzeichnungs-Bremsung (neu nur bei Kamera-/Figuren-/Phasen-Änderung) —
 bildgleich nachgewiesen (Alt- und Neu-Render bytegleiche PNGs), Pi4-Vorarbeit
 nach `Clientdarstellung_und_Performance.md` § 5.**
+**Block 2 Icon-Teil geliefert (Iteration 20, 19.12.): 16 Item-Icons 256×256
+aus dem `[icon.*]`-Zweig — `icon_sheet()` legt sie als Endgroessen-Blatt
+(`icon_atlas.png` + Manifest) ab (§ 5 Schritt 8), Lieferung
+`testclient/art/icons/2026-12-19_icons/`; NPC-Sprites bleiben offen
+(Sehabnahme Abschnitt W).**
 Werkzeug: `tools/tilefabrik/` · Vorgaben: `tools/tilefabrik/specs/andora.toml` ·
 Grundprinzip (Nutzer, 14.12.2026): **die Welt wird aus Kacheln gebaut, kein
 Parallax** (`Assetplanung_Testszene.md` §1).
@@ -250,6 +255,14 @@ Schritte in `--build`:
    gesetzt; Überstand nach oben ist eigene Blockhöhe, der Grundriss `feld`
    bleibt getrennt. Vorschau-Karten zeichnen die Endgroessen und stellen
    `referenzfigur()` (28 px) daneben — so ist der Größenfehler sofort sichtbar.
+8. **Icon-Blatt in Endgroesse** (`icon_sheet()`, Iteration 20, 19.12., zu
+   `Assetplanung` §4 „Freisteller, 1 Raster“): die fertigen Icons (Zielkante
+   256, Schritt 3) liegen zusätzlich als **ein 256×256-Raster-Blatt** vor
+   (`icon_atlas.png` + `.json`-Manifest, 4 Spalten, Icon mittig in seiner
+   Zelle, transparent). Analog zum Objekt-Atlas gilt: Einsatzgröße ist das
+   Blatt, der Client schneidet Zellen und skaliert die Assets nicht nach.
+   Das Manifest trägt Zellindex, Pixel-Offset (absolut im Blatt) und
+   Zeichengröße je Namen; eine Größenwache weist Icons > 256 px zurück.
 
 Ablieferung: Rohbestand und fertige Blätter bleiben bis zur Abnahme im
 Auftragsverzeichnis (`.tmp/pimmo/tilefabrik/…`); nach Freigabe wandern
@@ -1066,9 +1079,20 @@ Atlas- oder Weltmodell-Eingriff — geändert wird nur, *wie* gezeichnet.
   Datei-MD5; der Client prüft die MD5 vor dem ersten Strich und malt nur
   bei Deckung (Details §7 „Schritt I im Detail"). Der Realm liest die
   zusätzlichen Schlüssel ignorant (Value-Parsing, Suite unverändert).
+* **Item-Icons, Endgroessen-Blatt: `testclient/art/icons/2026-12-19_icons/`**
+  (19.12., Iteration 20 — Block 2 Icon-Teil). 16 Icons (Spec-Abschnitte
+  `[icon.*]`, Seeds 801–815 + Heiltrank): Dev-Items Schwert/Axt/Leder/Schild,
+  Heiltrank, Beute Wolfsfell/-fleisch/Eberzahn und je ein Vertreter der
+  §1.3-Familien Erze/Edelsteine/Holz/Kräuter/Schriftrollen/Säcke/Feldfrucht/
+  Keramik. Blatt `icon_atlas.png` (1024×1024, Raster 4×4 à 256) +
+  `icon_atlas.json` (§ 5 Schritt 8), Einzel-PNGs in Zielgröße und
+  KI-Rohbilder 768 (`roh/`) als Quelmaterial; Provenienz zweier Runden
+  (Schwert in Runde 2 neu: Hintergrundast, Prompt geschärft, nachgeschnitten)
+  im README dort. Sehabnahme offen (`Abnahmen_und_Sichtests.md` Abschnitt W).
 * **Offen nach Block 1:** Sehabnahme der Objekt-Sprites durch den Nutzer
-  (`Abnahmen_und_Sichtests.md` Abschnitt K). Block 2 = Item-Icons 256×256
-  und NPC-Sprites. **Deko-Ebene (Iteration 15, M7):** der
+  (`Abnahmen_und_Sichtests.md` Abschnitt K). **Block 2:** Item-Icons
+  geliefert (vorheriger Punkt), NPC-Sprites noch offen.
+  **Deko-Ebene (Iteration 15, M7):** der
   Terrain-Renderer des Testclients malt die Flora-Dekos der Biome aus
   diesem Atlas (MD5-geprüft, Grundriss 1×1, prozedural aus dem
   Abschnitts-Seed — § 7 „Schritt I, Schnitt II"); größere Motive

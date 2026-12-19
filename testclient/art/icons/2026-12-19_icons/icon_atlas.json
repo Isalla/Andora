@@ -1,0 +1,215 @@
+{
+ "zelle": 256,
+ "spalten": 4,
+ "anker": "mitte",
+ "icons": {
+  "axt": {
+   "zelle": [
+    0,
+    0
+   ],
+   "x": 60,
+   "y": 0,
+   "zeichnung": [
+    136,
+    256
+   ],
+   "reihe": 0
+  },
+  "eberzahn": {
+   "zelle": [
+    1,
+    0
+   ],
+   "x": 256,
+   "y": 12,
+   "zeichnung": [
+    256,
+    231
+   ],
+   "reihe": 1
+  },
+  "edelstein": {
+   "zelle": [
+    2,
+    0
+   ],
+   "x": 512,
+   "y": 18,
+   "zeichnung": [
+    256,
+    220
+   ],
+   "reihe": 2
+  },
+  "getreide": {
+   "zelle": [
+    3,
+    0
+   ],
+   "x": 805,
+   "y": 0,
+   "zeichnung": [
+    182,
+    256
+   ],
+   "reihe": 3
+  },
+  "goldbarren": {
+   "zelle": [
+    0,
+    1
+   ],
+   "x": 0,
+   "y": 282,
+   "zeichnung": [
+    256,
+    203
+   ],
+   "reihe": 4
+  },
+  "heiltrank": {
+   "zelle": [
+    1,
+    1
+   ],
+   "x": 311,
+   "y": 256,
+   "zeichnung": [
+    145,
+    256
+   ],
+   "reihe": 5
+  },
+  "holzstamm": {
+   "zelle": [
+    2,
+    1
+   ],
+   "x": 512,
+   "y": 276,
+   "zeichnung": [
+    256,
+    216
+   ],
+   "reihe": 6
+  },
+  "keramik": {
+   "zelle": [
+    3,
+    1
+   ],
+   "x": 813,
+   "y": 256,
+   "zeichnung": [
+    166,
+    256
+   ],
+   "reihe": 7
+  },
+  "krauter": {
+   "zelle": [
+    0,
+    2
+   ],
+   "x": 8,
+   "y": 512,
+   "zeichnung": [
+    240,
+    256
+   ],
+   "reihe": 8
+  },
+  "leder": {
+   "zelle": [
+    1,
+    2
+   ],
+   "x": 256,
+   "y": 549,
+   "zeichnung": [
+    256,
+    181
+   ],
+   "reihe": 9
+  },
+  "sack": {
+   "zelle": [
+    2,
+    2
+   ],
+   "x": 559,
+   "y": 512,
+   "zeichnung": [
+    161,
+    256
+   ],
+   "reihe": 10
+  },
+  "schild": {
+   "zelle": [
+    3,
+    2
+   ],
+   "x": 769,
+   "y": 512,
+   "zeichnung": [
+    253,
+    256
+   ],
+   "reihe": 11
+  },
+  "schriftrolle": {
+   "zelle": [
+    0,
+    3
+   ],
+   "x": 0,
+   "y": 768,
+   "zeichnung": [
+    256,
+    256
+   ],
+   "reihe": 12
+  },
+  "schwert": {
+   "zelle": [
+    1,
+    3
+   ],
+   "x": 256,
+   "y": 768,
+   "zeichnung": [
+    256,
+    256
+   ],
+   "reihe": 13
+  },
+  "wolfsfell": {
+   "zelle": [
+    2,
+    3
+   ],
+   "x": 517,
+   "y": 768,
+   "zeichnung": [
+    246,
+    256
+   ],
+   "reihe": 14
+  },
+  "wolfsfleisch": {
+   "zelle": [
+    3,
+    3
+   ],
+   "x": 782,
+   "y": 768,
+   "zeichnung": [
+    228,
+    256
+   ],
+   "reihe": 15
+  }
+ }
+}
